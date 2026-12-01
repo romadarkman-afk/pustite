@@ -4,19 +4,7 @@ extends Control
 ## kind: day, night, door, talisman, marks, jobs, events, roles, campaign.
 
 const COVER_PATH := "res://assets/ui/campaign_cover.png"
-const GROUND_DAY := preload("res://assets/village/realistic/ground_day.jpg")
-const GROUND_NIGHT := preload("res://assets/village/realistic/ground_night.jpg")
-const GROUND_MILL := preload("res://assets/village/realistic/ground_mill_day.jpg")
-const GROUND_STATION := preload("res://assets/village/realistic/ground_station_day.jpg")
-const GROUND_MONASTERY := preload("res://assets/village/realistic/ground_monastery_night.jpg")
-const HOUSE_DAY := preload("res://assets/village/realistic/house_day.png")
-const HOUSE_NIGHT := preload("res://assets/village/realistic/house_night.png")
-const DOOR_CLOSED := preload("res://assets/ui/door_closed.png")
-const CHARMS := [
-	preload("res://assets/village/talisman.png"),
-	preload("res://assets/village/talisman_cracked.png"),
-	preload("res://assets/village/talisman_broken.png")
-]
+const CHARMS: PackedStringArray = ["talisman", "talisman_cracked", "talisman_broken"]
 
 var kind: String = "day"
 var figures: Array[VillagerFigure] = []
@@ -25,6 +13,8 @@ var _font: Font
 var _book: LookBook
 var _t := 0.0
 var _cover: Texture2D
+var _ground: Texture2D
+var _building: Texture2D
 
 
 func setup(k: String) -> void:
@@ -37,6 +27,18 @@ func setup(k: String) -> void:
 
 
 func _ready() -> void:
+	var key := "ground"
+	match kind:
+		"jobs": key = "ground_mill"
+		"roles", "campaign": key = "ground_station"
+		"talisman", "events": key = "ground_monastery"
+	var photo := VillageView.ground_photo_path(key)
+	_ground = load(photo) as Texture2D if ResourceLoader.exists(photo) else load(
+		"res://assets/village/realistic/" + key + "_day.jpg") as Texture2D
+	match kind:
+		"day": _building = load("res://assets/village/realistic/house_day.png") as Texture2D
+		"night", "talisman": _building = load("res://assets/village/realistic/house_night.png") as Texture2D
+		"door": _building = load("res://assets/ui/door_closed.png") as Texture2D
 	_build()
 	_layout()
 
@@ -157,12 +159,7 @@ func _draw() -> void:
 	var h := size.y
 	var night := _is_night()
 	# Та же карта, что в партии: кадрирование без растягивания.
-	var ground: Texture2D = GROUND_NIGHT if night else GROUND_DAY
-	match kind:
-		"jobs": ground = GROUND_MILL
-		"roles", "campaign": ground = GROUND_STATION
-		"talisman", "events": ground = GROUND_MONASTERY
-	var source := Rect2(Vector2.ZERO, ground.get_size())
+	var source := Rect2(Vector2.ZERO, _ground.get_size())
 	var target_ratio := w / maxf(h, 1.0)
 	var source_ratio := source.size.x / maxf(source.size.y, 1.0)
 	if source_ratio > target_ratio:
@@ -173,8 +170,8 @@ func _draw() -> void:
 		var cropped_height := source.size.x / target_ratio
 		source.position.y = (source.size.y - cropped_height) * 0.5
 		source.size.y = cropped_height
-	draw_texture_rect_region(ground, Rect2(Vector2.ZERO, size), source)
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.025, 0.03, 0.25))
+	var grade := Color(0.52, 0.63, 0.83) if night else Color(0.86, 0.87, 0.86)
+	draw_texture_rect_region(_ground, Rect2(Vector2.ZERO, size), source, grade)
 	var corner := StyleBoxFlat.new()
 	corner.bg_color = Color(0, 0, 0, 0)
 	corner.border_color = ThemeFactory.EDGE
@@ -182,25 +179,25 @@ func _draw() -> void:
 	corner.set_corner_radius_all(12)
 	match kind:
 		"day":
-			_house(Rect2(w * 0.08, h * 0.30, w * 0.22, h * 0.30), false)
-			_house(Rect2(w * 0.70, h * 0.30, w * 0.22, h * 0.30), false)
+			_house(Rect2(w * 0.08, h * 0.30, w * 0.22, h * 0.30))
+			_house(Rect2(w * 0.70, h * 0.30, w * 0.22, h * 0.30))
 			_speech(Vector2(w * 0.14, maxf(35.0, h * 0.20)), L.t("howto.art_accuse"))
 		"night":
-			_house(Rect2(w * 0.10, h * 0.28, w * 0.28, h * 0.34), true)
-			_house(Rect2(w * 0.62, h * 0.28, w * 0.28, h * 0.34), true)
+			_house(Rect2(w * 0.10, h * 0.28, w * 0.28, h * 0.34))
+			_house(Rect2(w * 0.62, h * 0.28, w * 0.28, h * 0.34))
 			_draw_night_location()
 		"door":
-			var door_size := DOOR_CLOSED.get_size()
+			var door_size := _building.get_size()
 			door_size *= minf(w * 0.27 / door_size.x, h * 0.53 / door_size.y)
-			draw_texture_rect(DOOR_CLOSED, Rect2(Vector2((w - door_size.x) * 0.5, h * 0.75 - door_size.y), door_size), false)
+			draw_texture_rect(_building, Rect2(Vector2((w - door_size.x) * 0.5, h * 0.75 - door_size.y), door_size), false)
 
 		"talisman":
 			# те же обереги, что у двери в игре: целый, треснувший, расколотый
-			_house(Rect2(w * 0.30, h * 0.43, w * 0.40, h * 0.48), true)
+			_house(Rect2(w * 0.30, h * 0.43, w * 0.40, h * 0.48))
 			var charm_size := clampf(h * 0.25, 36.0, 62.0)
 			for i in range(3):
 				var c := Vector2(w * (0.22 + 0.28 * i), h * 0.24)
-				draw_texture_rect(CHARMS[i], Rect2(c - Vector2.ONE * charm_size * 0.5, Vector2.ONE * charm_size), false)
+				PhotoArt.draw_icon(self, CHARMS[i], c, charm_size)
 		"jobs":
 			_draw_job_examples()
 		"campaign":
@@ -217,12 +214,7 @@ func _draw_night_location() -> void:
 	var text_w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var label_y := maxf(4.0, size.y * 0.28 - 26.0)
 	var r := Rect2(size.x * 0.5 - (text_w + 18.0) * 0.5, label_y, text_w + 18.0, 24.0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("211813", 0.92)
-	sb.border_color = Color(ThemeFactory.BLOOD, 0.9)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(5)
-	draw_style_box(sb, r)
+	PhotoArt.panel(self, r, &"leather", Color(1.22, 0.88, 0.82))
 	draw_string(_font, Vector2(r.position.x + 9.0, r.position.y + 16.0), label,
 		HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 18.0, 13, ThemeFactory.BLOOD)
 
@@ -232,16 +224,11 @@ func _draw_job_examples() -> void:
 	var kinds: Array[JobDef.Kind] = [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.LAMP,
 		JobDef.Kind.FISH, JobDef.Kind.TALISMAN, JobDef.Kind.BOX]
 	var keys: Array[String] = ["water", "wood", "lamp", "fish", "talisman", "box"]
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color("211811", 0.78)
-	box.border_color = ThemeFactory.LAMP_D
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(4)
 	var width := minf(154.0, size.x * 0.31)
 	for i in range(kinds.size()):
 		var center := Vector2(size.x * (float(i % 3) + 0.5) / 3.0, size.y * (0.15 if i < 3 else 0.36))
 		var r := Rect2(center - Vector2(width * 0.5, 14.0), Vector2(width, 28.0))
-		draw_style_box(box, r)
+		PhotoArt.panel(self, r, &"wood", Color(1.26, 1.12, 0.98))
 		JobLayer.draw_job_icon(self, kinds[i], Vector2(r.position.x + 13.0, center.y))
 		var label := L.t("job." + keys[i] + ".title")
 		var font_size := 12
@@ -251,23 +238,17 @@ func _draw_job_examples() -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, width - 27.0, font_size, ThemeFactory.BONE)
 
 
-func _house(r: Rect2, lit: bool) -> void:
-	var tex: Texture2D = HOUSE_NIGHT if lit else HOUSE_DAY
-	var dimensions := tex.get_size()
+func _house(r: Rect2) -> void:
+	var dimensions := _building.get_size()
 	dimensions *= minf(r.size.x / dimensions.x, r.size.y * 1.45 / dimensions.y)
 	var image_rect := Rect2(Vector2(r.get_center().x - dimensions.x * 0.5, r.end.y - dimensions.y), dimensions)
-	draw_texture_rect(tex, image_rect, false)
+	draw_texture_rect(_building, image_rect, false)
 
 
 func _speech(anchor: Vector2, text: String) -> void:
 	var tw := minf(size.x - 32.0, _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)
 	var r := Rect2(clampf(anchor.x - tw * 0.5 - 9.0, 6.0, size.x - tw - 24.0), maxf(5.0, anchor.y - 30.0), tw + 18.0, 24.0)
 	var tail_x := clampf(anchor.x, r.position.x + 8.0, r.end.x - 8.0)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = ThemeFactory.PANEL_2
-	sb.border_color = ThemeFactory.EDGE
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(8)
-	draw_style_box(sb, r)
+	PhotoArt.panel(self, r, &"leather")
 	draw_colored_polygon(PackedVector2Array([Vector2(tail_x - 5, r.end.y - 1), Vector2(tail_x + 5, r.end.y - 1), Vector2(tail_x, r.end.y + 6)]), ThemeFactory.PANEL_2)
 	draw_string(_font, Vector2(r.position.x + 9, r.position.y + 16), text, HORIZONTAL_ALIGNMENT_LEFT, tw, 13, ThemeFactory.BONE)

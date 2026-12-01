@@ -21,7 +21,7 @@ const DEFS := {
 		"fallback": "res://assets/folk/npc_stationmaster.png", "spot": Vector2(488, 266),
 		"topics": ["list", "train", "night"]},
 }
-const LABEL_SIZE := 15
+const LABEL_SIZE := 12
 
 var npc_id := ""
 var who := ""
@@ -152,11 +152,27 @@ func _draw_over(ci: CanvasItem) -> void:
 	if npc_id != "miller":
 		ci.draw_rect(Rect2(lamp - Vector2(3.5, 5), Vector2(7, 10)), Color(1.0, 0.82, 0.45, 0.95))
 		ci.draw_rect(Rect2(lamp - Vector2(3.5, 5), Vector2(7, 10)), Art.INK, false, 1.4)
-	# имя в золотой рамке: хозяин места, не житель
-	var lr := label_rect_local()
-	var gold := ThemeFactory.LAMP
-	Art.shape(ci, Art.rrect(lr, lr.size.y * 0.5), Color(0.1, 0.07, 0.04, 0.82), Color(gold, 0.9 + 0.1 * _glow), 2.2 + _glow)
-	ci.draw_string(_font, Vector2(lr.position.x + 9.0, lr.end.y - 5.0), who, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, gold)
+	var crowd := get_parent() as Crowd
+	if crowd == null or crowd.view == null:
+		return
+	var field := crowd.view._field.grow(-6.0)
+	var transform := get_global_transform_with_canvas()
+	if not field.grow(8.0).has_point(transform.origin):
+		return
+	if not crowd.view.show_all_markers and _glow <= 0.0:
+		var center := Vector2(0.0, 8.5)
+		ci.draw_circle(center, 5.0, Color("231810"), true, -1.0, true)
+		ci.draw_arc(center, 5.0, 0.0, TAU, 12, Color(ThemeFactory.LAMP_D, 0.90), 1.0, true)
+		return
+	var rect := label_rect_local()
+	var origin := transform * rect.position
+	var far := transform * rect.end
+	var screen_rect := Rect2(origin, far - origin)
+	var safe_position := origin.clamp(field.position, (field.end - screen_rect.size).max(field.position))
+	rect.position += transform.affine_inverse().basis_xform(safe_position - origin)
+	PhotoArt.panel(ci, rect, &"wood", Color(1.20, 1.06, 0.91))
+	ci.draw_string(_font, Vector2(rect.position.x + 8.0, rect.end.y - 5.0), who, HORIZONTAL_ALIGNMENT_LEFT,
+		-1, LABEL_SIZE, ThemeFactory.BONE)
 
 
 func _lantern_position() -> Vector2:

@@ -43,10 +43,8 @@ func build() -> void:
 	var result := Game.chapter_result
 	if not result.is_empty():
 		summary.add_child(chapter_card(result, true))
-	summary.add_child(_verdict_card(true))
-	var earned := int(Game.progress_result.get("gained", 0))
-	if earned > 0:
-		summary.add_child(W.label(L.t("end.earned", {"xp": earned}), &"Speaker"))
+	else:
+		summary.add_child(_verdict_card(true))
 	if return_page < 0:
 		for i in range(summary.get_child_count()):
 			Juice.pop_in(summary.get_child(i) as Control, i * 0.19)
@@ -79,9 +77,6 @@ func build() -> void:
 		details.add_child(chapter_card(result))
 	details.add_child(_verdict_card())
 	_add_details(details, won)
-	var fit := func() -> void: fit_actions.call_deferred(footer)
-	scroll.resized.connect(fit)
-	body.minimum_size_changed.connect(fit)
 	if return_page >= 0:
 		_rewards_played = true
 		_cast_played = true
@@ -172,7 +167,6 @@ func _show_page(index: int) -> void:
 				if portrait != null:
 					portrait.modulate.a = 1.0
 					create_tween().tween_property(portrait, "modulate:a", 0.60, 0.45)
-	fit_actions.call_deferred(footer)
 
 
 func _exit_buttons(quick: bool = false) -> void:
@@ -406,7 +400,7 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 func _final_night(box: Control, btn: Button) -> void:
 	btn.disabled = true
 	var choice: String = await ScenePlayer.play(self, Scenes.final_door(), m)
-	if not is_instance_valid(box):
+	if choice == ScenePlayer.CANCELLED or not is_instance_valid(box):
 		return
 	var shown_final := false
 	if Save.comics_on and (not Juice.instant or SlidePlayer.instant_play):
@@ -416,7 +410,9 @@ func _final_night(box: Control, btn: Button) -> void:
 		if not is_instance_valid(box):
 			return
 	if not shown_final:
-		await ScenePlayer.play(self, Scenes.final_shore() if choice == "open" else Scenes.final_train(), m)
+		var final_scene := await ScenePlayer.play(self, Scenes.final_shore() if choice == "open" else Scenes.final_train(), m)
+		if final_scene == ScenePlayer.CANCELLED:
+			return
 	if not is_instance_valid(box):
 		return
 	box.add_child(final_card(m, choice))
@@ -506,7 +502,7 @@ func _chapter_buttons(res: Dictionary, quick: bool = false) -> void:
 
 
 ## Конец главы (Task 55): картинка исхода, если она есть, заголовок и кто дожил до утра.
-## Картинки: assets/scenes/end_people.png (люди выстояли), assets/scenes/end_upyri.png (посёлок пал).
+## Иллюстрации обоих исходов для карточки и заставки итога.
 const END_ART := {true: "res://assets/scenes/end_people.jpg", false: "res://assets/scenes/end_upyri.jpg"}
 const SLIDE_SEC := 6.0          ## сколько держится каждый слайд финала
 var slides: Control             ## заставка финала поверх экрана; null — закрыта
@@ -529,12 +525,14 @@ func ending_card(people_won: bool, won: bool) -> PanelContainer:
 		art.name = "EndArt"
 		art.texture = load(art_path)
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var fit_art := func() -> void:
-			art.custom_minimum_size.y = clampf(size.y * 0.22, 112.0, 260.0)
-		resized.connect(fit_art)
-		fit_art.call()
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(art)
+		var fit_art := func() -> void: fit_illustration.call_deferred(art, 112.0, 0.57, 0.94)
+		resized.connect(fit_art)
+		scroll.resized.connect(fit_art)
+		art.visibility_changed.connect(fit_art)
+		fit_art.call()
 	var alive: Array[Villager] = m.alive()
 	var survivors := W.label(L.t("end.survivors", {"list": alive}) if not alive.is_empty() else L.t("end.nobody"), &"Small")
 	survivors.name = "Survivors"

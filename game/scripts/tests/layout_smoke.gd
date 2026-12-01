@@ -87,7 +87,8 @@ static func _check_menu_layout(tree: SceneTree, problems: PackedStringArray) -> 
 	if L.code == "ru":
 		checks += _expect(problems, title is TextureRect and (title as TextureRect).texture != null,
 			"720×1280: логотип меню не загружен")
-	checks += _expect(problems, art_a != null and art_a.texture != null and art_b != null and art_b.texture != null
+	checks += _expect(problems, art_a != null and art_a.texture != null and art_a.visible and art_b != null
+		and art_a.get_global_rect().size.x >= vp.x - 1.0 and art_a.get_global_rect().size.y >= vp.y - 1.0
 		and shade != null and shade.get_global_rect().size.x >= vp.x - 1.0,
 		"720×1280: слайд-шоу заставок не заполнило фон экрана")
 	checks += _expect(problems, modes != null and modes.columns == 1 and modes.get_child_count() == 4,

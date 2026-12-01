@@ -31,10 +31,33 @@ func mood_duration() -> float:
 
 
 func build() -> void:
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	body.alignment = BoxContainer.ALIGNMENT_BEGIN
 	var r := m.report
 	var deaths := r.deaths()
+	var art := TextureRect.new()
+	art.name = "MorningView"
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chapter := String(Game.chapter.get("id", ""))
+	var path: String = ScenePlayer.PORTRAIT_PLATES.river
+	if chapter == "a1c2" or chapter.begins_with("a2") or chapter.begins_with("a3") or chapter.begins_with("a4"):
+		path = Scenes.art(chapter)
+	elif m.village.ground == "ground_monastery":
+		path = Scenes.art("a3c1")
+	elif m.village.ground == "ground_station":
+		path = Scenes.art("a4c1")
+	elif m.village.ground == "ground_mill":
+		path = Scenes.art("a2c1")
+	if ResourceLoader.exists(path):
+		art.texture = load(path) as Texture2D
+		body.add_child(art)
+		var fit := func() -> void: fit_illustration.call_deferred(art, 96.0, 0.49, 0.92)
+		resized.connect(fit)
+		scroll.resized.connect(fit)
+		fit.call()
+	else:
+		art.free()
 	var head := W.label(
 		L.t("mo.all_alive") if deaths.is_empty()
 		else (L.t("mo.one_dead") if deaths.size() == 1 else L.t("mo.dead_n", {"n": deaths.size()})),
@@ -99,7 +122,6 @@ func build() -> void:
 			clear_chapter_strip()
 		_details.visible = open
 		toggle.text = L.t("mo.hide_details" if open else "mo.details")
-		body.alignment = BoxContainer.ALIGNMENT_BEGIN if open else BoxContainer.ALIGNMENT_CENTER
 		if not open:
 			scroll.scroll_vertical = 0)
 	bell_lines()
@@ -137,20 +159,20 @@ func _scene_then_reveal(r: NightReport) -> void:
 	if not sc.is_empty() and not you_died():
 		scene_shown = String(sc.id)
 		var choice: String = await ScenePlayer.play(self, sc, m)
-		if not is_instance_valid(self):
+		if choice == ScenePlayer.CANCELLED:
 			return
 		scene_chosen(sc, choice)
 		var reply := Scenes.first_morning_reply(m, sc, choice)
 		if not reply.is_empty():
-			await ScenePlayer.play(self, reply, m)
-			if not is_instance_valid(self):
+			var reply_result := await ScenePlayer.play(self, reply, m)
+			if reply_result == ScenePlayer.CANCELLED:
 				return
-	if m.day == 1 and not you_died() and not Game.scenes_done.has("chapter_crossroads"):
+	if m.day == 1 and scene_shown != "a2c1_ledger" and not you_died() and not Game.scenes_done.has("chapter_crossroads"):
 		Game.scenes_done["chapter_crossroads"] = true
 		var crossroads := Scenes.chapter_crossroads(m, String(Game.chapter.get("id", "")), Game.director)
 		if not crossroads.is_empty():
 			var answer: String = await ScenePlayer.play(self, crossroads, m)
-			if not is_instance_valid(self):
+			if answer == ScenePlayer.CANCELLED:
 				return
 			if Game.director != null:
 				Game.director.crossroads_answer(m.get_villager(int(crossroads.target)), answer)
@@ -161,7 +183,7 @@ func _scene_then_reveal(r: NightReport) -> void:
 			promise_scene_shown = true
 			Game.scenes_done["promise_reckoning_%d" % m.day] = true
 			var response: String = await ScenePlayer.play(self, reckoning, m)
-			if not is_instance_valid(self):
+			if response == ScenePlayer.CANCELLED:
 				return
 			if Game.director != null:
 				Game.director.promise_reckoning(m.get_villager(int(reckoning.target)), response)
@@ -170,7 +192,7 @@ func _scene_then_reveal(r: NightReport) -> void:
 		if not kept.is_empty():
 			Game.scenes_done["promise_kept_%d" % m.day] = true
 			var thanks: String = await ScenePlayer.play(self, kept, m)
-			if not is_instance_valid(self):
+			if thanks == ScenePlayer.CANCELLED:
 				return
 			if Game.director != null:
 				Game.director.promise_kept_response(m.get_villager(int(kept.target)), thanks)
@@ -205,6 +227,11 @@ static func morning_scene(mm: Match, r: NightReport) -> Dictionary:
 	var ch := String(Game.chapter.get("id", ""))
 	if not mm.player().alive:
 		return _grief_scene(mm, r)
+	if ch == "a2c1" and mm.day == 1 and not Game.scenes_done.has("mill_ledger"):
+		var ledger := Scenes.mill_ledger(mm, Game.director)
+		if not ledger.is_empty():
+			Game.scenes_done["mill_ledger"] = true
+			return ledger
 	if ch == "a1c3" and not Game.board_done:
 		Game.board_done = true
 		return Scenes.board(mm)
@@ -230,11 +257,9 @@ static func morning_scene(mm: Match, r: NightReport) -> Dictionary:
 		Game.scenes_done["lights"] = true
 		return Scenes.headlights(mm)
 	# акт IV (TASK-034): союзник на перроне
-	if ch == "a4c3" and not Game.scenes_done.has("betray") and mm.day >= 2 and Game.director != null:
-		var ally := mm.get_villager(Game.director.ally_id)
-		if ally != null and ally.alive:
-			Game.scenes_done["betray"] = true
-			return Scenes.betrayal(mm, ally)
+	if ch == "a4c3" and not Game.scenes_done.has("betray") and mm.day >= 2 and Game.director != null and not mm.train_betrayal().is_empty():
+		Game.scenes_done["betray"] = true
+		return Scenes.betrayal(mm, mm.get_villager(mm.betrayer_id))
 	if ch == "a3c3" and not Game.scenes_done.has("trial") and mm.day >= 2:
 		Game.scenes_done["trial"] = true
 		return Scenes.trial(mm)
@@ -264,9 +289,14 @@ static func scene_chosen(sc: Dictionary, choice: String) -> void:
 		"a1c3_board":
 			if d != null and not choice.is_empty():
 				d.board_answer(Game.m.get_villager(int(sc.get("teller", -1))), choice)
-		"a2c2_grave":
+		"a2c1_ledger":
+			if d != null and not choice.is_empty():
+				d.ledger_first_answer(Game.m.get_villager(int(sc.get("target", -1))), choice)
+		"a2c2_grave", "a2c2_ledger":
 			if d != null:
 				d.grave_found(int(sc.get("hunter", -1)))
+				if id == "a2c2_ledger" and not choice.is_empty():
+					d.ledger_reckoning(Game.m.get_villager(int(sc.get("target", -1))), choice)
 		"a2c3_flood":
 			if choice.begins_with("h"):
 				Game.m.flood_choice = int(choice.substr(1))

@@ -108,10 +108,13 @@ var resource_done_by_kind := PackedInt32Array()
 var resource_total_by_kind := PackedInt32Array()
 var resource_day_sum := 0.0
 var resource_day_count := 0
+var resource_prepared_mask := 0       ## виды припасов, подготовленные хотя бы в один день главы
 var resource_day_active := false
 var resource_report_visible := false
 var resource_tips_seen: Dictionary = {}
 var provision_legacy := ""
+const PROVISION_KINDS: PackedInt32Array = [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.LAMP, JobDef.Kind.FISH]
+const PROVISION_MASK := 15
 
 ## Подражатель (со второй ночи): тварь стучит в одну из дверей голосом жителя,
 ## который сейчас в другом доме или уже погиб. Впустили — забирает одного из тех, кто внутри.
@@ -225,6 +228,7 @@ var trust := TRUST_START
 var trust_mute_day := -1            ## в этот день голос игрока не считается
 var trust_log: Array[Dictionary] = []   ## {"day", "d", "why"} — для проверок и разбора
 var player_on_trial := false        ## «Крипта»: Игнат судит игрока (TASK-029)
+var flood_spare_ward := false       ## разрешение мельника взять запасной оберег при половодье
 ## Акт IV (TASK-033, 034): список на поезд. Ставится до start().
 var train_on := false
 var train_list: Array[Dictionary] = []   ## {"who": id, "by": id, "day": n, "secret": bool}
@@ -360,6 +364,7 @@ func start(cfg: GameConfig, seed_value: int = 0) -> void:
 	resource_total_by_kind.fill(0)
 	resource_day_sum = 0.0
 	resource_day_count = 0
+	resource_prepared_mask = 0
 	resource_day_active = false
 	resource_report_visible = false
 	resource_tips_seen.clear()
@@ -748,12 +753,12 @@ func job_available(ji: int) -> bool:
 
 ## Количество каждого припаса считается отдельно от ремонта оберегов.
 func _resource_slot(kind: int) -> int:
-	match kind:
-		JobDef.Kind.WATER: return 0
-		JobDef.Kind.WOOD: return 1
-		JobDef.Kind.LAMP: return 2
-		JobDef.Kind.FISH: return 3
-	return -1
+	return PROVISION_KINDS.find(kind)
+
+
+static func provision_bit(kind: int) -> int:
+	var index := PROVISION_KINDS.find(kind)
+	return (1 << index) if index >= 0 else 0
 
 
 func resource_kind_key(kind: int) -> String:
@@ -829,7 +834,28 @@ func resource_info_lines() -> Array:
 		var fish_count := mini(resource_count(JobDef.Kind.FISH), FISH_MAX)
 		out.append(["", L.t("supply.info.fish", {"done": resource_count(JobDef.Kind.FISH), "total": fish_total,
 			"hope": roundi(100.0 * fish_count * FISH_HOPE_PER), "despair": roundi(100.0 * fish_count * FISH_DESPAIR_PER)})])
+	if chapter_id in ["a1c3", "a2c1"] and not has_ledger_scene():
+		out.append(["info", L.t("sc.ledger.supply_hint")])
 	return out
+
+
+func has_ledger_scene() -> bool:
+	for event: WorldLog.Event in world.events:
+		if event.kind == WorldLog.Kind.CHOICE and String(event.info.get("scene", "")) == "a2c1_ledger":
+			return true
+	return false
+
+
+func _resource_day_readiness() -> int:
+	var mask := 0
+	for i in range(resource_done_by_kind.size()):
+		if resource_done_by_kind[i] > 0:
+			mask |= 1 << i
+	return mask
+
+
+func resource_readiness() -> int:
+	return resource_prepared_mask | (_resource_day_readiness() if resource_day_active else 0)
 
 
 func resource_average() -> float:
@@ -855,6 +881,7 @@ func resource_grade() -> String:
 func _record_resource_day() -> void:
 	if not resource_day_active:
 		return
+	resource_prepared_mask |= _resource_day_readiness()
 	resource_day_sum += resource_ratio()
 	resource_day_count += 1
 	resource_day_active = false
@@ -1252,6 +1279,20 @@ func train_add(by: Villager, who: Villager, secret: bool = false) -> bool:
 	return true
 
 
+func train_betrayal() -> Dictionary:
+	if not train_on or betrayer_id < 0:
+		return {}
+	var author := get_villager(betrayer_id)
+	if author == null or not author.alive:
+		return {}
+	for entry: Dictionary in train_list:
+		if bool(entry.get("secret", false)) and int(entry.get("by", -1)) == author.id:
+			var rider := get_villager(int(entry.get("who", -1)))
+			if rider != null and rider.is_upyr:
+				return entry
+	return {}
+
+
 ## Вычеркнуть из списка. Игрок — одного в день; вычеркнутого обратно не впишут.
 func train_strike(by: Villager, who: Villager) -> bool:
 	if not train_on or by == null or who == null or not on_train(who.id):
@@ -1316,6 +1357,10 @@ func _start_flood() -> void:
 	config.capacity += FLOOD_EXTRA
 	talisman[flooded_house] = TALISMAN_MAX       # залитый дом не чинят
 	_log("day", "log.flood", {"house": house_name(flooded_house)})
+	if flood_spare_ward and talisman[saved] < TALISMAN_MAX:
+		talisman[saved] = TALISMAN_MAX
+		_log("day", "sc.ledger.ward_done", {"house": house_name(saved)})
+		clues.add("find", -1, L.t("sc.ledger.ward_done", {"house": house_name(saved)}), {"mystery": "mill_ledger", "house": saved})
 
 
 ## Куда идти вместо залитого дома: следующий сухой.

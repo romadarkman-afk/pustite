@@ -1,0 +1,50 @@
+class_name FolkMotion
+extends RefCounted
+## Опора и мах считаются по пройденному пути в единицах посёлка.
+
+enum View { FRONT, SIDE, REAR }
+
+const WALK_CYCLE := 46.0
+const RUN_CADENCE := 2.65
+
+
+static func view_for(direction: Vector2, previous: View) -> View:
+	var threshold := 0.86 if previous == View.SIDE else 1.14
+	if absf(direction.x) >= absf(direction.y) * threshold:
+		return View.SIDE
+	return View.REAR if direction.y < 0.0 else View.FRONT
+
+
+static func cycle_distance(speed: float) -> float:
+	return maxf(WALK_CYCLE, speed / RUN_CADENCE)
+
+
+## x — сдвиг подошвы вдоль пути, y — высота стопы над землёй.
+static func foot(cycle: float, span: float) -> Vector2:
+	var phase := fposmod(cycle, 1.0)
+	if phase < 0.5:
+		return Vector2(span * (0.25 - phase), 0.0)
+	var swing := (phase - 0.5) * 2.0
+	var reach := (smoothstep(0.0, 1.0, swing) - 0.5) * span * 0.5
+	return Vector2(reach, sin(PI * swing) * clampf(span * 0.10, 3.0, 6.0))
+
+
+## x/y — сдвиг кисти относительно обычного хвата, z — угол инструмента.
+static func working_hand(tool: String, phase: float) -> Vector3:
+	var cycle := fposmod(phase, 1.0)
+	var wave := sin(TAU * cycle)
+	match tool:
+		"axe":
+			var arc := smoothstep(0.0, 0.62, cycle) * (1.0 - smoothstep(0.62, 0.89, cycle))
+			return Vector3(2.0 + 7.0 * (1.0 - arc), -13.5 * arc + 3.5 * (1.0 - arc), lerpf(0.76, -1.05, arc))
+		"bucket":
+			var lift := 0.5 - 0.5 * cos(TAU * cycle)
+			return Vector3(2.0 + 4.0 * lift, 6.0 - 11.0 * lift, -0.18 + 0.38 * lift)
+		"can":
+			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
+			return Vector3(4.0 + 6.0 * pour, -4.0 - 3.0 * pour, pour * 0.88)
+		"oar":
+			return Vector3(3.0 + 5.0 * wave, -3.0 - 4.0 * cos(TAU * cycle), 0.22 - 0.48 * wave)
+		"chalk":
+			return Vector3(5.0 + 1.4 * wave, -7.0 - 2.3 * cos(TAU * 2.0 * cycle), -0.27 + wave * 0.51)
+	return Vector3.ZERO

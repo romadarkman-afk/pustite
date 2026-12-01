@@ -25,9 +25,20 @@ var _sound_i := 0
 var _paused := false
 var _done := false
 var _in_choice := false
+var _view: Control
 var _art: TextureRect
+var _previous_art: TextureRect
+var _art_motion: Tween
+var _art_blend: Tween
 var _portrait_box: CenterContainer
 var _portrait_tween: Tween
+var _portrait_subject: Variant
+const PORTRAIT_PLATES := {
+	"river": "res://assets/scenes/story_river_dawn.webp",
+	"house": "res://assets/scenes/story_house_lamplight.webp",
+	"threshold": "res://assets/scenes/story_threshold_night.webp"
+}
+const PORTRAIT_ART_DIR := "res://assets/scenes/story_"
 const PORTRAIT_EDGE := """
 shader_type canvas_item;
 uniform float edge_start = 0.0;
@@ -48,21 +59,32 @@ var _who: Label
 var _text: Label
 var _sub: PanelContainer
 var _choices: VBoxContainer
+var _skip_button: Button
 var _hold_key: StringName
-var _music_before: StringName
+var _music_before: Dictionary
 var _amb_before: StringName
 
 
+const CANCELLED := "scene_cancelled"
+
+
 static func play(parent: Control, sc: Dictionary, mm: Match = null) -> String:
+	if not is_instance_valid(parent) or parent.is_queued_for_deletion():
+		return CANCELLED
+	# Screen.build() может вызвать сцену перед тем, как ScreenHost добавит экран.
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	if not is_instance_valid(parent) or not parent.is_inside_tree() or parent.is_queued_for_deletion():
+		return CANCELLED
+	if parent is Screen and (parent as Screen).is_locked():
+		return CANCELLED
 	var p := ScenePlayer.new()
 	p.scene = sc
 	p.m = mm
-	parent.add_child.call_deferred(p)
-	await p.tree_entered
-	await parent.get_tree().process_frame
-	if not is_instance_valid(p):
-		return ""
+	parent.add_child(p)
 	p._build()
+	if p._done:
+		return p.choice_id
 	var c: String = await p.finished
 	return c
 
@@ -71,28 +93,34 @@ func _build() -> void:
 	name = "Scene_" + String(scene.get("id", ""))
 	_hold_key = StringName("scene_%d" % get_instance_id())
 	Game.hold(_hold_key)
-	_music_before = Sfx.music_name
+	_music_before = Sfx.capture_music()
 	_amb_before = Sfx.ambience_name
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_view = Control.new()
+	_view.name = "CinematicView"
+	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_view.clip_contents = true
+	add_child(_view)
 	_dim = ColorRect.new()
 	_dim.color = Color(0.035, 0.025, 0.02, 0.8)
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_cover(_dim)
-	add_child(_dim)
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_view.add_child(_dim)
+	_previous_art = TextureRect.new()
+	_previous_art.name = "PreviousArt"
+	_setup_art(_previous_art)
+	_previous_art.hide()
+	_view.add_child(_previous_art)
 	_art = TextureRect.new()
 	_art.name = "Art"
-	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cover(_art)
-	add_child(_art)
+	_setup_art(_art)
+	_view.add_child(_art)
 	_portrait_box = CenterContainer.new()
 	_portrait_box.name = "Portrait"
 	_portrait_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_portrait_box.anchor_top = 0.09
-	_portrait_box.anchor_bottom = 0.76
+	_portrait_box.anchor_top = 0.055
+	_portrait_box.anchor_bottom = 0.80
 	_portrait_box.offset_bottom = 0
 	_portrait_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_portrait_box)
@@ -100,12 +128,10 @@ func _build() -> void:
 	_fog.color = Color(0.7, 0.74, 0.8, 0.0)
 	_fog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cover(_fog)
-	add_child(_fog)
-	move_child(_fog, _portrait_box.get_index())
+	_view.add_child(_fog)
 	_wx = WeatherOverlay.new()
 	_wx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_wx)
+	_view.add_child(_wx)
 	var vignette := TextureRect.new()
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0, 0, 0, 0))
@@ -121,8 +147,7 @@ func _build() -> void:
 	vignette.stretch_mode = TextureRect.STRETCH_SCALE
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cover(vignette)
-	add_child(vignette)
+	_view.add_child(vignette)
 	# субтитры: по одной реплике внизу, в зоне большого пальца
 	_sub = W.panel(&"Sheet")
 	_sub.name = "Subtitles"
@@ -148,37 +173,42 @@ func _build() -> void:
 	var hint := W.label(L.t("scene.tap"), &"Hint")
 	hint.name = "TapHint"
 	box.add_child(hint)
+	if bool(scene.get("show_skip", false)):
+		_skip_button = W.button(L.t("ui.skip"), &"Ghost", ThemeFactory.COMPACT_TOUCH)
+		_skip_button.name = "SkipScene"
+		_skip_button.add_theme_font_size_override("font_size", ThemeFactory.fs(16))
+		_skip_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		_skip_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_skip_button.offset_right = -12.0
+		_skip_button.offset_left = _skip_button.offset_right - ceilf(W.button_need(_skip_button))
+		_skip_button.offset_top = 12.0
+		_skip_button.offset_bottom = _skip_button.offset_top + ThemeFactory.COMPACT_TOUCH
+		_skip_button.pressed.connect(skip)
+		add_child(_skip_button)
 	resized.connect(_position_subtitles)
-	_sub.resized.connect(_position_subtitles)
+	get_viewport().size_changed.connect(_position_subtitles)
 	gui_input.connect(_on_input)
 	_next_frame()
 
 
+func _setup_art(rect: TextureRect) -> void:
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
 func _position_subtitles() -> void:
-	var closeup := _portrait_box.get_child_count() > 0 and not _art.visible
-	_sub.offset_bottom = -clampf(size.y * 0.11, 24.0, 126.0) if closeup else 0.0
-	if not closeup:
-		_portrait_box.anchor_top = 0.09
-		_portrait_box.anchor_bottom = 0.76
-		_portrait_box.offset_top = 0.0
-		_portrait_box.offset_bottom = 0.0
-		return
-	var portrait := _portrait_box.get_child(0) as Control
-	var bottom := maxf(_sub.get_rect().position.y, size.y * 0.42)
-	var height := minf(bottom * 0.9, minf(size.y * 0.52, size.x * 0.98))
-	portrait.custom_minimum_size = Vector2(minf(size.x * 0.91, height * 1.06), height)
-	_portrait_box.anchor_top = 0.0
-	_portrait_box.anchor_bottom = 0.0
-	_portrait_box.offset_top = bottom - height
-	_portrait_box.offset_bottom = bottom
-
-
-func _cover(c: Control) -> void:
-	c.offset_left = -3000 if c != _art else 0
-	if c != _art:
-		c.offset_top = -3000
-		c.offset_right = 3000
-		c.offset_bottom = 3000
+	_sub.offset_bottom = -clampf(size.y * 0.035, 10.0, 33.0)
+	_view.size = get_viewport_rect().size
+	_view.global_position = Vector2.ZERO
+	_art.pivot_offset = _view.size * Vector2(0.50, 0.40)
+	_previous_art.pivot_offset = _art.pivot_offset
+	if _portrait_box.get_child_count() > 0:
+		var portrait := _portrait_box.get_child(0) as Control
+		var height := minf(size.y * 0.61, size.x * 1.26)
+		portrait.custom_minimum_size = Vector2(minf(size.x * 0.90, height * 1.06), height)
+		_portrait_box.pivot_offset = _portrait_box.size * Vector2(0.5, 0.58)
 
 
 func frames() -> Array:
@@ -199,44 +229,134 @@ func _next_frame() -> void:
 	_t = 0.0
 	_sound_i = 0
 	line_i = -1
-	# картинка: есть — на весь экран с медленным наездом; нет — посёлок под затемнением
-	var tex: Texture2D = null
+	var who: Variant = f.get("portrait", null)
+	var light := String(f.get("light", "night"))
+	var weather := String(f.get("weather", ""))
 	var art_path := String(f.get("art", ""))
-	if not art_path.is_empty() and ResourceLoader.exists(art_path):
-		tex = load(art_path) as Texture2D
+	var full_portrait := cinematic_portrait(who as Villager, light) if who is Villager else ""
+	if art_path.is_empty():
+		if not full_portrait.is_empty():
+			art_path = full_portrait
+		elif who != null:
+			art_path = _portrait_background(light)
+	var tex := load(art_path) as Texture2D if not art_path.is_empty() and ResourceLoader.exists(art_path) else null
+	var zoom: Array = f.get("zoom", [1.012, 1.055])
+	var dur := _frame_len(f)
+	var integrated := tex != null and not full_portrait.is_empty() and art_path == full_portrait
+	_show_art(tex, _light(light).lerp(Color.WHITE, 0.65 if integrated else 0.20), zoom, dur)
+	_show_portrait(who if not integrated else null, light, dur)
+	_fog.color.a = 0.06 if weather == "fog" else 0.0
+	_position_subtitles()
+	var scene_weather := Weather.EMPTY if light == "warm" else chapter_weather()
+	_wx.apply(WeatherOverlay.state_for_frame(weather) if weather == "rain" else scene_weather, _night_of(light))
+	if not Juice.instant and frame_i == 0:
+		modulate.a = 0.0
+		create_tween().tween_property(self, "modulate:a", 1.0, 0.35)
+	_next_line()
+
+
+func cinematic_portrait(resident: Villager, light: String) -> String:
+	if resident == null or VillagerFigure.named_sprite(resident) == 0:
+		return ""
+	var id := String(scene.get("id", ""))
+	var chapter := String(Game.chapter.get("id", ""))
+	if resident.story_id == 0 and (id == "a1c1_river" or (id == "a1c1_morning_reply" and light == "dawn")):
+		return PORTRAIT_ART_DIR + "marina_bank.webp"
+	if resident.story_id == 2 and light == "warm":
+		return PORTRAIT_ART_DIR + "lida_lamplight.webp"
+	if resident.story_id == 9 and chapter == "a1c2" and light == "dawn":
+		return PORTRAIT_ART_DIR + "nina_dawn.webp"
+	return ""
+
+
+func _portrait_background(light: String) -> String:
+	if light == "warm":
+		return PORTRAIT_PLATES.house
+	if light == "night" or String(scene.get("id", "")).contains("knock"):
+		return PORTRAIT_PLATES.threshold
+	var chapter := String(Game.chapter.get("id", ""))
+	if not chapter.is_empty() and not chapter.begins_with("a1"):
+		return Scenes.art(chapter)
+	return PORTRAIT_PLATES.river
+
+
+func _show_art(tex: Texture2D, tint: Color, zoom: Array, dur: float) -> void:
+	if _art_motion != null:
+		_art_motion.kill()
+	if _art_blend != null:
+		_art_blend.kill()
+	var same_art := tex != null and _art.texture == tex
+	var animate := not Juice.instant and not Save.simplified_graphics
+	var has_old := _art.texture != null and not Juice.instant and not same_art
+	_previous_art.visible = has_old
+	if has_old:
+		_previous_art.texture = _art.texture
+		_previous_art.scale = _art.scale
+		_previous_art.modulate = Color(_art.modulate, 1.0)
+	else:
+		_previous_art.texture = null
 	_art.texture = tex
 	_art.visible = tex != null
-	_dim.color.a = 1.0 if tex != null or not bool(scene.get("show_world", false)) else 0.70
-	var zoom: Array = f.get("zoom", [1.0, 1.08])
-	_art.pivot_offset = get_viewport_rect().size * 0.5
-	_art.scale = Vector2.ONE * float(zoom[0])
-	_art.modulate = _light(String(f.get("light", "night")))
-	var dur := _frame_len(f)
-	if not Juice.instant and tex != null:
-		var tw := create_tween()
-		tw.tween_property(_art, "scale", Vector2.ONE * float(zoom[1]), dur)
-	# Крупный портрет: пропорции исходника и свободное место для выбора внизу.
+	_dim.color = Color(0.038, 0.036, 0.034, 1.0 if tex != null or not bool(scene.get("show_world", false)) else 0.66)
+	if not same_art or not animate:
+		_art.scale = Vector2.ONE * maxf(1.0, float(zoom[0]))
+		_art.modulate = Color(tint, 0.0 if has_old else 1.0)
+	if has_old:
+		_art_blend = create_tween()
+		if tex == null:
+			_art_blend.tween_property(_previous_art, "modulate:a", 0.0, 0.42)
+		else:
+			_art_blend.tween_property(_art, "modulate:a", 1.0, 0.42)
+		_art_blend.tween_callback(func() -> void:
+			_previous_art.hide()
+			_previous_art.texture = null)
+	if animate and tex != null:
+		_art_motion = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE)
+		_art_motion.tween_property(_art, "scale", Vector2.ONE * maxf(1.0, float(zoom[1])), dur)
+		if same_art:
+			_art_motion.tween_property(_art, "modulate", Color(tint, 1.0), 0.42)
+
+
+func _show_portrait(who: Variant, light: String, duration: float) -> void:
+	if who == _portrait_subject and _portrait_box.get_child_count() > 0:
+		var current := _portrait_box.get_child(0) as TextureRect
+		current.modulate = _light(light).lerp(Color.WHITE, 0.36)
+		return
+	_portrait_subject = who
 	if _portrait_tween != null:
 		_portrait_tween.kill()
 	for child: Node in _portrait_box.get_children():
 		_portrait_box.remove_child(child)
 		child.queue_free()
-	var who: Variant = f.get("portrait", null)
-	var available := get_viewport_rect().size
-	var portrait_h := minf(available.y * 0.45, 525.0)
-	var portrait_size := Vector2(minf(available.x * 0.84, portrait_h * 1.06), portrait_h)
+	var pic := _build_portrait(who, light)
+	if pic == null:
+		return
+	_portrait_box.add_child(pic)
+	_portrait_box.scale = Vector2.ONE
+	_portrait_box.modulate.a = 1.0
+	if not Juice.instant and not Save.simplified_graphics:
+		_portrait_box.modulate.a = 0.0
+		_portrait_tween = _portrait_box.create_tween().set_parallel(true)
+		_portrait_tween.tween_property(_portrait_box, "modulate:a", 1.0, 0.36)
+		_portrait_tween.tween_property(_portrait_box, "scale", Vector2.ONE * 1.024, maxf(2.0, duration))
+
+
+func _build_portrait(who: Variant, light: String) -> TextureRect:
 	var pic: TextureRect = null
+	var tint := _light(light).lerp(Color.WHITE, 0.36)
 	if who is Villager:
-		pic = W.portrait(who as Villager, portrait_size, Color(0.92, 0.92, 0.95))
+		pic = W.portrait(who as Villager, Vector2(180, 300), tint)
 		if pic.texture != null:
 			var full := pic.texture.get_size()
 			var closeup := AtlasTexture.new()
 			closeup.atlas = pic.texture
-			closeup.region = Rect2(full * Vector2(0.17, 0.0), full * Vector2(0.66, 0.55))
+			closeup.region = Rect2(full * Vector2(0.14, 0.01), full * Vector2(0.72, 0.57))
 			closeup.filter_clip = true
 			pic.texture = closeup
 			_soft_portrait_edge(pic, closeup.region.size)
 			var living := pic as LivingPortrait
+			living.state = ""
+			living.lying = false
 			if living.blink_texture != null:
 				var blink := AtlasTexture.new()
 				blink.atlas = living.blink_texture
@@ -248,29 +368,11 @@ func _next_frame() -> void:
 		pic.texture = load(String(who)) as Texture2D
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.custom_minimum_size = portrait_size
-	if pic != null:
-		if tex == null:
-			_dim.color = Color(0.045, 0.054, 0.069, 0.98)
-		_portrait_box.add_child(pic)
-		# Наезд целой фигуры не искажает голову и конечности.
-		if not Juice.instant and not Save.simplified_graphics:
-			pic.pivot_offset = portrait_size * 0.5
-			_portrait_tween = _portrait_box.create_tween()
-			_portrait_box.pivot_offset = _portrait_box.size * 0.5
-			_portrait_box.scale = Vector2.ONE * 0.96
-			_portrait_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-			_portrait_tween.tween_property(_portrait_box, "scale", Vector2.ONE * 1.035, maxf(2.0, dur))
-	_fog.color.a = (0.10 if pic != null else 0.18) if String(f.get("weather", "")) == "fog" else 0.0
-	_position_subtitles()
-	var kind := String(f.get("weather", ""))
-	var light := String(f.get("light", "night"))
-	# явная погода кадра важнее; иначе идёт погода главы (снег зимой, дождь осенью)
-	_wx.apply(WeatherOverlay.state_for_frame(kind) if kind == "rain" else chapter_weather(), _night_of(light))
-	if not Juice.instant:
-		modulate.a = 0.0 if frame_i == 0 else modulate.a
-		create_tween().tween_property(self, "modulate:a", 1.0, 0.35)
-	_next_line()
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.modulate = tint
+		if pic.texture != null:
+			_soft_portrait_edge(pic, pic.texture.get_size())
+	return pic
 
 
 func _soft_portrait_edge(pic: TextureRect, source: Vector2) -> void:
@@ -336,6 +438,8 @@ func _end_frames() -> void:
 		_finish("")
 		return
 	_in_choice = true
+	if is_instance_valid(_skip_button):
+		_skip_button.hide()
 	_who.visible = false
 	_text.text = String(ch.get("prompt", ""))
 	for c: Node in _choices.get_children():
@@ -370,7 +474,7 @@ func _finish(c: String) -> void:
 	Game.release(_hold_key)
 	if bool(scene.get("restore_sound", true)):
 		Sfx.set_ambience(_amb_before, 0.8)
-		Sfx.set_music(_music_before, 0.8)
+		Sfx.restore_music(_music_before, 0.8)
 	finished.emit(c)
 	if Juice.instant:
 		queue_free()
@@ -406,6 +510,8 @@ func _on_input(e: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_view) and _view.global_position != Vector2.ZERO:
+		_view.global_position = Vector2.ZERO
 	if _done or _in_choice or _paused or frame_i < 0 or frame_i >= frames().size():
 		return
 	_t += delta
@@ -479,4 +585,4 @@ func _exit_tree() -> void:
 	if not _done:
 		_done = true
 		Game.release(_hold_key)
-		finished.emit(choice_id)
+		finished.emit(CANCELLED)

@@ -1,16 +1,18 @@
 class_name VillagerFigure
 extends Node2D
-## Исходный рисунок на сетке: шаг двигает ноги и рукава, ступни задают глубину.
-## Подписи остаются ровными. Цвет одежды одинаков на поле и у двери.
+## Спрайт разворачивается вдоль маршрута, сетка двигает суставы и руки.
+## Корень фигуры остаётся на земле вместе с подписью и глубиной.
 
 signal arrived
 
 enum State { IDLE, RUN, SCARED, DEAD, GONE }
+enum ShelterPosition { OUTSIDE, THRESHOLD, INSIDE, EXITING }
 
 var who: String = ""
 var look: LookDef
 var is_player: bool = false
 var state: State = State.IDLE
+var shelter_position := ShelterPosition.OUTSIDE
 var body: Node2D
 
 var _t: float = 0.0
@@ -20,6 +22,8 @@ var _blink_in: float = 2.0
 var _eyes_closed := false
 var _font: Font
 var _tw: Tween
+var _door_fade: Tween
+var _departing := false
 var eye_level: int = 0
 var badges: PackedStringArray = []
 var pact: bool = false
@@ -47,6 +51,11 @@ var turn: float = 0.0       ## куда повёрнута голова: −1 в
 var _walk: float = 0.0
 var _work: float = 0.0
 var _walk_weight: float = 0.0
+var _gait_span := FolkMotion.WALK_CYCLE
+var _gait_dir := Vector2.RIGHT
+var _view: FolkMotion.View = FolkMotion.View.FRONT
+var _gait_frame := -1
+var _route_speed := 0.0
 var _last_position := Vector2.INF
 var _render_tilt := 0.0
 var _tap_glow := 0.0
@@ -55,8 +64,6 @@ var identity_color := Color.WHITE
 const IDENTITY_COLORS := [Color("bb7440"), Color("a83e59"), Color("4676b0"), Color("3e8b7c"),
 	Color("ad913e"), Color("8461a6"), Color("c2b190"), Color("527e49"), Color("ae6048"),
 	Color("4c91ab"), Color("936581"), Color("8c984f"), Color("ab8598")]
-const STRIDE_LENGTH := 64.0            ## длина двойного шага (левая и правая нога), единиц посёлка
-const MAX_CADENCE := 2.3               ## двойных шагов в секунду: быстрее ноги не мелькают, бегущий растягивает шаг
 static var _foot_shadow_texture: Texture2D
 var _turn_t: float = 0.0
 var _knock_t: float = 0.0
@@ -73,9 +80,16 @@ var _rig_live := false                 ## фотография двигаетс�
 var _rig_key := ""
 var _rig_info_cur: Dictionary = {}
 var _rig_pushed := ""
-var _rig_leg_len := 38.0
 var _rig_face := 0.0
 var _rig_chest := Vector2.ZERO         ## на сколько сдвинулась грудь: значок едет вместе с ней
+var _rig_grip := Vector2.ZERO
+var _lamp_grip := Vector2.ZERO
+var _work_side := 1.0
+var _rig_dimensions := Vector2(52.0, 85.0)
+var _arm_offset := Vector2.ZERO
+var _work_item: Sprite2D
+var _player_lamp: Sprite2D
+var _brooch: Sprite2D
 var _idle_rng := RandomNumberGenerator.new()
 var _glance_in := 2.0                  ## когда следующий взгляд в сторону
 var _glance_t := 0.0
@@ -117,29 +131,45 @@ var brooch_id := "none"
 ## Двигается кодом: дыхание, шаг, наклон, дрожь; эмоция — знак над головой.
 const FOLK_DIR := "res://assets/folk/"
 const FOLK_REALISTIC_DIR := "res://assets/folk/realistic/"
+const FIELD_SPRITES := FOLK_REALISTIC_DIR + "field/"
+const ITEM_SPRITES := FOLK_REALISTIC_DIR + "items/"
+const GAIT_SPRITES := FOLK_REALISTIC_DIR + "gait/"
+const GAIT_FRAMES := 8
+const VIEW_SUFFIX := ["front", "side", "rear"]
 const FOLK_FEMALE: PackedInt32Array = [1, 3, 6, 9, 10, 11, 12]
 const FOLK_MALE: PackedInt32Array = [2, 4, 5, 7, 8, 13, 14, 15, 16]
 ## Герой игрока — с фонарём в руке; варианты шапок лежат рядом как hero_m_<hat> / hero_f_<hat>.
 const HERO_M := 101
 const HERO_F := 102
 const HERO_HAT_IDS: PackedStringArray = ["top_hat", "beret", "straw", "ushanka", "flower", "jester"]
-## Где фонарь на картинке героя: доля ширины от середины и доля высоты от земли.
 ## Гости кампании — свои картинки assets/folk/guest_<id>.png.
 const GUEST_SPRITES := {"soldier": 201, "widow": 202, "merchant": 203, "worker": 204, "clerk": 205}
-const HERO_LANTERN := {HERO_M: Vector2(0.41, 0.66), HERO_F: Vector2(0.40, 0.66)}
+const GAIT_BY_VIEW := {
+	FolkMotion.View.SIDE: [5, 12, 201, HERO_M, HERO_F],
+	FolkMotion.View.REAR: [12],
+}
+const SOLDIER_RUN_MIN_SPEED := 120.0
+const HERO_LANTERN := [HERO_M, HERO_F]
+const CARRIED_LAMP_HEIGHT := 0.24
+const CARRIED_LAMP_HANDLE := Vector2(0.5, 0.085)
+const CARRIED_LAMP_WICK_Y := 0.67
+const WORK_PROP_HEIGHTS := {"bucket": 0.24, "axe": 0.34, "can": 0.23, "oar": 0.49, "chalk": 0.085}
+const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.10), "axe": Vector2(0.40, 0.73),
+	"can": Vector2(0.21, 0.43), "oar": Vector2(0.40, 0.33), "chalk": Vector2(0.47, 0.62)}
 static var _folk_tex: Dictionary = {}
 static var _hero_hat_tex: Dictionary = {}
+static var _field_tex: Dictionary = {}
+static var _item_tex: Dictionary = {}
 var sprite_id: int = 0
 var hero_hat_id: String = "own"
 var tag: Node2D               ## слой подписи над всем посёлком
 var _tag_in_field := true
 var label_shift := Vector2.ZERO ## небольшое смещение плашки, чтобы имена не перекрывались
 var marks_left := false        ## у правого края отметки переходят на левую сторону фигуры
+var map_show_name := true
 
 const CAST_KX := 0.4        ## те же числа, что у теней домов (VillageView.SHADOW_KX / SHADOW_KY)
 const CAST_KY := 0.17
-const REAL_REACH := 11.0       ## на сколько единиц посёлка стопа уходит вперёд и назад от оси на шаге (рост 88)
-const REAL_SKIRT_SWING := 0.14 ## размах подола у платья до земли, рад
 const REAL_SWAY := 1.0         ## таз уходит вбок над опорной ногой, единиц
 const REAL_LEAN := 0.04        ## наклон верха вперёд на ходу, рад
 const WALK_SPEED := 105.0   ## единиц посёлка в секунду: шаг взрослого, 1 единица около 2 см
@@ -172,6 +202,15 @@ func setup(name: String, l: LookDef, player: bool) -> void:
 	_door_rig.show_behind_parent = true
 	_door_rig.visible = false
 	body.add_child(_door_rig)
+	_work_item = Sprite2D.new()
+	_work_item.visible = false
+	body.add_child(_work_item)
+	_player_lamp = Sprite2D.new()
+	_player_lamp.visible = false
+	body.add_child(_player_lamp)
+	_brooch = Sprite2D.new()
+	_brooch.visible = false
+	body.add_child(_brooch)
 	set_identity_color(0 if player else absi(name.hash()) % IDENTITY_COLORS.size())
 	# имя, отметки и стрелка «Вы» — поверх домов и колодца: житель у угла дома не теряет подпись
 	tag = Node2D.new()
@@ -257,23 +296,59 @@ static var _blink_tex: Dictionary = {}
 
 static func blink_tex(id: int) -> Texture2D:
 	if not _blink_tex.has(id):
-		var file := "hero_m" if id == HERO_M else ("hero_f" if id == HERO_F else "f%d" % id)
-		if GUEST_SPRITES.values().has(id):
-			file = "guest_" + String(GUEST_SPRITES.find_key(id))
-		var path := FOLK_REALISTIC_DIR + file + "_blink.png"
+		var path := FOLK_REALISTIC_DIR + _folk_file(id) + "_blink.png"
 		_blink_tex[id] = load(path) if ResourceLoader.exists(path) else null
 	return _blink_tex[id]
 
 
 static func folk_tex(id: int) -> Texture2D:
 	if not _folk_tex.has(id):
-		var file := "hero_m" if id == HERO_M else ("hero_f" if id == HERO_F else "f%d" % id)
-		if GUEST_SPRITES.values().has(id):
-			file = "guest_" + String(GUEST_SPRITES.find_key(id))
+		var file := _folk_file(id)
 		var realistic := FOLK_REALISTIC_DIR + file + ".png"
 		var original := FOLK_DIR + file + ".png"
 		_folk_tex[id] = load(realistic if ResourceLoader.exists(realistic) else original)
 	return _folk_tex[id]
+
+
+static func _folk_file(id: int) -> String:
+	if GUEST_SPRITES.values().has(id):
+		return "guest_" + String(GUEST_SPRITES.find_key(id))
+	return "hero_m" if id == HERO_M else ("hero_f" if id == HERO_F else "f%d" % id)
+
+
+static func directional_tex(id: int, angle: FolkMotion.View, hat: String = "own") -> Texture2D:
+	if angle == FolkMotion.View.FRONT and not HERO_LANTERN.has(id):
+		return null
+	var suffix: String = VIEW_SUFFIX[angle]
+	var variant := "_" + hat if HERO_LANTERN.has(id) and hat != "own" else ""
+	var path := FIELD_SPRITES + _folk_file(id) + variant + "_" + suffix + ".png"
+	return _cached_field_texture(path)
+
+
+static func _has_gait(id: int, angle: FolkMotion.View) -> bool:
+	var sprites: Variant = GAIT_BY_VIEW.get(angle)
+	return sprites != null and sprites.has(id)
+
+
+static func gait_tex(id: int, angle: FolkMotion.View, frame: int) -> Texture2D:
+	if not _has_gait(id, angle) or frame < 0 or frame >= GAIT_FRAMES:
+		return null
+	return _cached_field_texture("%s%s/%s_%d.png" % [GAIT_SPRITES, _folk_file(id), VIEW_SUFFIX[angle], frame])
+
+
+static func _cached_field_texture(path: String) -> Texture2D:
+	if not _field_tex.has(path):
+		_field_tex[path] = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	return _field_tex[path]
+
+
+static func item_texture(kind: String, id: String) -> Texture2D:
+	if id in ["", "none", "own"]:
+		return null
+	var path := ITEM_SPRITES + kind + "_" + id + ".png"
+	if not _item_tex.has(path):
+		_item_tex[path] = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	return _item_tex[path]
 
 
 ## Вариант портрета героя с выбранной шапкой. Пустой ресурс позволит тесту поймать недостающий файл.
@@ -338,30 +413,30 @@ static func pick_sprite(l: LookDef, used: Dictionary) -> int:
 func set_sprite(id: int) -> void:
 	sprite_id = id
 	if lantern_light != null:
-		lantern_light.position = _hero_lantern_pos()
+		lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
 	body.queue_redraw()
 
 
 func set_hero_hat(id: String) -> void:
 	hero_hat_id = id if id == "own" or HERO_HAT_IDS.has(id) else "own"
 	if lantern_light != null:
-		lantern_light.position = _hero_lantern_pos()
+		lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
 	body.queue_redraw()
 
 
 ## Свет фонаря — там, где фонарь у героя на картинке; у жителя, нарисованного кодом, — в правой руке.
 func _hero_lantern_pos() -> Vector2:
 	if not HERO_LANTERN.has(sprite_id):
-		return Vector2(25 * S, -28 * S)
-	var tex := _hero_texture()
-	var h := FIG_TOP * (look.height if look != null else 1.0) * 0.97
-	if tex != folk_tex(sprite_id):
-		h *= float(tex.get_height()) / float(folk_tex(sprite_id).get_height())
+		return Vector2(24 * S, -41 * S)
+	var tex := _active_texture()
+	if tex == null:
+		return Vector2(24 * S, -41 * S)
+	var h := _sprite_height(tex)
 	var w := h * tex.get_width() / tex.get_height()
 	var r := lantern_rect(tex)
 	if r.size.x <= 0.0:
-		var k: Vector2 = HERO_LANTERN[sprite_id]
-		return Vector2(w * k.x, -h * k.y)
+		var hand := _separate_lamp_hand() - Vector2(0.5, 1.0)
+		return hand * Vector2(w, h) + Vector2(0.0, _lamp_handle_to_wick(h))
 	var c := r.get_center()
 	return Vector2((c.x - 0.5) * w, (c.y - 1.0) * h)
 
@@ -372,7 +447,33 @@ func _hero_texture() -> Texture2D:
 		var t := hero_hat_texture(sprite_id, hero_hat_id)
 		if t != null:
 			return t
-	return folk_tex(sprite_id)
+	var front := directional_tex(sprite_id, FolkMotion.View.FRONT)
+	return front if front != null else folk_tex(sprite_id)
+
+
+func _active_texture() -> Texture2D:
+	if not door_portrait:
+		if _gait_frame >= 0 and state == State.RUN and hero_hat_id == "own":
+			var frame := gait_tex(sprite_id, _view, _gait_frame)
+			if frame != null:
+				return frame
+		var directional := directional_tex(sprite_id, _view, hero_hat_id if is_player else "own")
+		if directional != null:
+			return directional
+	return _hero_texture() if is_player and not door_portrait else folk_tex(sprite_id)
+
+
+func _sprite_height(tex: Texture2D) -> float:
+	var height := FIG_TOP * (look.height if look != null else 1.0) * 0.97
+	if is_player and HERO_LANTERN.has(sprite_id) and hero_hat_id != "own":
+		if tex.resource_path.begins_with(FIELD_SPRITES):
+			# Поворотные спрайты собраны с отдельным запасом над головой.
+			var original := hero_hat_texture(sprite_id, hero_hat_id)
+			if original != null:
+				height *= float(original.get_height()) / float(folk_tex(sprite_id).get_height())
+		elif tex != folk_tex(sprite_id):
+			height *= float(tex.get_height()) / float(folk_tex(sprite_id).get_height())
+	return height
 
 
 static var _lantern_rects: Dictionary = {}
@@ -386,6 +487,10 @@ static func lantern_rect(tex: Texture2D) -> Rect2:
 	var key := tex.resource_path if tex.resource_path != "" else str(tex.get_instance_id())
 	if _lantern_rects.has(key):
 		return _lantern_rects[key]
+	# На этих исходниках рука поднята, но место под фонарь справа пустое.
+	if key == FOLK_REALISTIC_DIR + "hero_f_top_hat.png" or key == FOLK_REALISTIC_DIR + "hero_f.png":
+		_lantern_rects[key] = Rect2()
+		return Rect2()
 	var r := Rect2()
 	var img := tex.get_image()
 	if img != null:
@@ -393,8 +498,14 @@ static func lantern_rect(tex: Texture2D) -> Rect2:
 			img.decompress()
 		var lo := Vector2i(img.get_width(), img.get_height())
 		var hi := Vector2i(-1, -1)
-		for y in range(int(img.get_height() * 0.25), int(img.get_height() * 0.85), 2):
-			for x in range(int(img.get_width() * 0.72), img.get_width(), 2):
+		var directional := tex.resource_path.begins_with(FIELD_SPRITES)
+		var right_margin := int(img.get_width() * (0.62 if directional else 0.72))
+		var left_margin := int(img.get_width() * 0.38) if directional else 0
+		# Стекло ниже кисти. Тёплые точки на коже и рукаве не входят в маску.
+		for y in range(int(img.get_height() * 0.39), int(img.get_height() * 0.77), 2):
+			for x in range(0 if directional else right_margin, img.get_width(), 2):
+				if x >= left_margin and x < right_margin:
+					continue
 				var c := img.get_pixel(x, y)
 				if c.a > 0.5 and c.r > 0.85 and c.g > 0.55 and c.b < 0.6 and c.r - c.b > 0.35:
 					lo = Vector2i(mini(lo.x, x), mini(lo.y, y))
@@ -618,6 +729,8 @@ func current_face() -> String:
 func look_at_x(x: float, seconds: float = 2.5) -> void:
 	var t := clampf((x - position.x) / 160.0, -1.0, 1.0) * 0.8
 	_turn_t = seconds
+	if state == State.IDLE and absf(t) > 0.27 and not working and not door_portrait:
+		_face_route(Vector2(signf(t), 0.0))
 	if absf(t - turn) > 0.05:
 		turn = t
 		body.queue_redraw()
@@ -686,10 +799,10 @@ func stroll(offset: Vector2, pause: float) -> bool:
 	strolling = true
 	stroll_count += 1
 	_stroll_move = true
-	arrived.connect(_stroll_rest.bind(pause), CONNECT_ONE_SHOT)
-	walk_to(target)
+	var started := walk_to(target, _stroll_rest.bind(pause))
 	_stroll_move = false
-	return true
+	strolling = started
+	return started
 
 
 func _stroll_rest(pause: float) -> void:
@@ -700,14 +813,15 @@ func _stroll_rest(pause: float) -> void:
 		strolling = false
 		return
 	_stroll_move = true
-	arrived.connect(func() -> void: strolling = false, CONNECT_ONE_SHOT)
-	walk_to(_home)
+	if not walk_to(_home, func() -> void: strolling = false):
+		strolling = false
 	_stroll_move = false
 
 
 ## Стоит без дела: можно шепнуть ему или начать действие.
 func is_free() -> bool:
-	return state == State.IDLE and not working and not cold and not strolling and _talk_t <= 0.0 and fidget == "" and (_emotion_t <= 0.0 or emotion == "")
+	return state == State.IDLE and shelter_position == ShelterPosition.OUTSIDE and not working and not cold \
+		and not strolling and _talk_t <= 0.0 and fidget == "" and (_emotion_t <= 0.0 or emotion == "")
 
 
 func _next_fidget_in() -> float:
@@ -745,16 +859,9 @@ func label_width() -> float:
 	return _font.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size()).x
 
 
-func _map_view() -> Node2D:
+func _map_view() -> VillageView:
 	var parent := get_parent()
-	if parent == null:
-		return null
-	for property: Dictionary in parent.get_property_list():
-		if String(property.get("name", "")) == "view":
-			var candidate: Variant = parent.get("view")
-			if candidate is Node2D and candidate.has_method("frame_to"):
-				return candidate as Node2D
-	return null
+	return (parent as Crowd).view if parent is Crowd else null
 
 
 func label_rect_local() -> Rect2:
@@ -815,8 +922,16 @@ func set_highlight(on: bool) -> void:
 
 ## Где стрелка метки «Вы» — для самотестов, в координатах экрана.
 func marker_rect_global() -> Rect2:
-	var h := look.height if look != null else 1.0
-	return _tag_global_rect(Rect2(-9, -FIG_TOP * h - 26, 18, 16))
+	var tip := _highlight_tip()
+	return _tag_global_rect(Rect2(tip - Vector2(9.0, 12.0), Vector2(18.0, 12.0)))
+
+
+func _highlight_tip() -> Vector2:
+	var height := _rig_dimensions.y if _rig_live else FIG_TOP * (look.height if look != null else 1.0)
+	var top := Vector2(0.0, -height)
+	if body != null and tag != null and is_inside_tree():
+		top = tag.get_global_transform_with_canvas().affine_inverse() * (body.get_global_transform_with_canvas() * top)
+	return top + Vector2(0.0, -8.0 + 2.0 * sin(_t * 5.0))
 
 
 ## Зона касания в координатах экрана: не меньше 84×108 px (≈ 48 dp), даже если фигурка мелкая.
@@ -906,90 +1021,96 @@ const LOOK_HEIGHT_MAX := 1.07
 # =============================================================
 # Состояния
 # =============================================================
-## delay — сколько секунд постоять, прежде чем сорваться (житель не сразу услышал колокол).
-func run_to(target: Vector2, dur: float = 0.75, delay: float = 0.0, door_house: int = -1) -> void:
-	if state == State.DEAD or state == State.GONE:
-		return
+## Поворот рассчитывается для каждого отрезка, в том числе при обходе стены.
+func run_to(target: Vector2, dur: float = 0.75, delay: float = 0.0, door_house: int = -1,
+		finished: Callable = Callable()) -> bool:
 	strolling = false
+	return _move_path(_path_to(target, door_house), dur, delay, finished)
+
+
+## Для шага фактическая длина маршрута определяет длительность.
+func walk_to(target: Vector2, finished: Callable = Callable()) -> bool:
+	if not _stroll_move:
+		strolling = false
+	var path := _path_to(target)
+	return _move_path(path, _path_length(path) / WALK_SPEED, 0.0, finished)
+
+
+func _move_path(path: PackedVector2Array, duration: float, delay: float, finished: Callable) -> bool:
+	if state == State.DEAD or state == State.GONE or shelter_position == ShelterPosition.INSIDE:
+		return false
 	if _tw != null:
 		_tw.kill()
-	var path := _path_to(target, door_house)
+		_tw = null
 	if path.is_empty():
-		path.append(position)
-	if Juice.instant:
-		position = target if path.is_empty() else path[path.size() - 1]
 		_settle_idle()
-		arrived.emit()
-		return
+		return false
+	var target := path[path.size() - 1]
+	var total := _path_length(path)
+	if Juice.instant or total < 0.25:
+		position = target
+		_finish_motion(finished)
+		return true
+	_turn_t = 0.0
+	turn = 0.0
+	_route_speed = total / maxf(duration, 0.012)
+	_last_position = position
 	if delay > 0.0:
 		_settle_idle()
 	else:
 		state = State.RUN
-	var destination: Vector2 = target if path.is_empty() else path[path.size() - 1]
-	if absf(destination.x - position.x) > 3.0:
-		_face = -1.0 if destination.x < position.x else 1.0
 	_tw = create_tween()
 	if delay > 0.0:
 		_tw.tween_interval(delay)
 		_tw.tween_callback(func() -> void: state = State.RUN)
-	var total := _path_length(path)
-	var move_time := maxf(0.05, dur)
-	var from := position
-	for point: Vector2 in path:
-		var segment := from.distance_to(point)
-		if segment > 0.5:
-			_tw.tween_property(self, "position", point, maxf(0.03, move_time * segment / maxf(total, 0.001))).set_trans(Tween.TRANS_LINEAR)
-		from = point
-	_tw.tween_callback(func() -> void:
-		_settle_idle()
-		arrived.emit())
+	var here := position
+	for point in path:
+		var offset := point - here
+		var length := offset.length()
+		if length > 0.01:
+			_tw.tween_callback(_face_route.bind(offset))
+			_tw.tween_property(self, "position", point, maxf(0.012, duration * length / total)).set_trans(Tween.TRANS_LINEAR)
+		here = point
+	_tw.tween_callback(_finish_motion.bind(finished))
+	return true
 
 
-## Идти шагом с постоянной скоростью — длина пути решает, сколько идти.
-func walk_to(target: Vector2) -> void:
-	if not _stroll_move:
-		strolling = false
-	var path := _path_to(target)
-	var destination: Vector2 = target if path.is_empty() else path[path.size() - 1]
-	var duration := clampf(_path_length(path) / WALK_SPEED, 0.25, 4.0)
-	if state == State.DEAD or state == State.GONE:
+func _face_route(offset: Vector2) -> void:
+	var new_view := FolkMotion.view_for(offset, _view)
+	var side := _face
+	if absf(offset.x) > maxf(absf(offset.y) * 0.25, 0.01):
+		side = signf(offset.x)
+	if new_view == _view and side == _face:
 		return
-	if _tw != null:
-		_tw.kill()
-	if Juice.instant:
-		position = destination
-		_settle_idle()
-		arrived.emit()
-		return
-	if absf(destination.x - position.x) > 3.0:
-		_face = -1.0 if destination.x < position.x else 1.0
-	state = State.RUN
-	_tw = create_tween()
-	var total := _path_length(path)
-	var from := position
-	for point: Vector2 in path:
-		var segment := from.distance_to(point)
-		if segment > 0.5:
-			_tw.tween_property(self, "position", point, maxf(0.03, duration * segment / maxf(total, 0.001))).set_trans(Tween.TRANS_LINEAR)
-		from = point
-	_tw.tween_callback(func() -> void:
-		_settle_idle()
-		arrived.emit())
+	_view = new_view
+	_face = side
+	if lantern_light != null:
+		lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
+	body.queue_redraw()
+
+
+func _finish_motion(callback: Callable) -> void:
+	_settle_idle()
+	if callback.is_valid():
+		callback.call()
+	arrived.emit()
 
 
 func _path_to(target: Vector2, door_house: int = -1) -> PackedVector2Array:
-	var parent := get_parent()
-	if parent is Crowd:
-		return (parent as Crowd).walk_route(position, target, door_house)
+	if not target.is_finite():
+		return PackedVector2Array()
+	var holder := get_parent()
+	if holder is Crowd:
+		return (holder as Crowd).walk_route(position, target, door_house)
 	return PackedVector2Array([target])
 
 
 func _path_length(path: PackedVector2Array) -> float:
 	var total := 0.0
-	var from := position
-	for point: Vector2 in path:
-		total += from.distance_to(point)
-		from = point
+	var here := position
+	for point in path:
+		total += here.distance_to(point)
+		here = point
 	return total
 
 
@@ -999,6 +1120,12 @@ func set_working(on: bool, t: String = "") -> void:
 		working = on
 		tool = t if on else ""
 		_work = 0.0
+		if working and is_player:
+			_view = FolkMotion.View.FRONT
+			lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
+		elif working and _view == FolkMotion.View.REAR:
+			_face_route(Vector2(_face, 0.0))
+		_work_item.hide()
 		body.queue_redraw()
 
 
@@ -1045,19 +1172,79 @@ func die() -> void:
 
 
 func walk_off(dir: float) -> void:
-	if state == State.GONE:
+	if state == State.GONE or _departing:
 		return
-	state = State.GONE
+	_departing = true
 	if Juice.instant:
+		state = State.GONE
 		visible = false
+		return
+	var crowd := get_parent() as Crowd
+	var exit := position + Vector2(dir * 240.0, 30.0)
+	if crowd != null:
+		exit = crowd.walk_clamp(exit)
+	if not walk_to(exit, _fade_out_of_village):
+		_fade_out_of_village()
+
+
+func _fade_out_of_village() -> void:
+	state = State.GONE
+	_door_fade = create_tween()
+	_door_fade.tween_property(self, "modulate:a", 0.0, 0.28)
+	_door_fade.tween_callback(hide)
+
+
+func wait_at_shelter() -> void:
+	shelter_position = ShelterPosition.THRESHOLD
+
+
+func enter_shelter(point: Vector2, animated: bool, opened: Callable = Callable()) -> void:
+	if shelter_position == ShelterPosition.INSIDE:
+		return
+	wait_at_shelter()
+	var cross_threshold := func() -> void:
+		if opened.is_valid():
+			opened.call()
+		if animated and not Juice.instant:
+			_door_fade = create_tween()
+			_door_fade.tween_property(self, "modulate:a", 0.0, 0.21)
+			_door_fade.tween_callback(_sit_inside)
+		else:
+			_sit_inside()
+	if animated and not Juice.instant and point.is_finite() and position.distance_to(point) <= 95.0:
+		if run_to(point, 0.36, 0.0, -1, cross_threshold):
+			return
+	# При открытии главы и тихом обновлении поля люди уже находятся внутри по состоянию матча.
+	# Анимация издалека не должна переносить видимого человека прямо через стену.
+	if animated:
 		return
 	if _tw != null:
 		_tw.kill()
-	_face = signf(dir)
-	_tw = create_tween().set_parallel(true)
-	_tw.tween_property(self, "position", position + Vector2(dir * 520.0, 30.0), 2.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	_tw.tween_property(self, "modulate:a", 0.0, 2.2)
-	_tw.chain().tween_callback(func() -> void: visible = false)
+		_tw = null
+	_sit_inside()
+
+
+func _sit_inside() -> void:
+	shelter_position = ShelterPosition.INSIDE
+	state = State.IDLE
+	hide()
+
+
+func exit_shelter(point: Vector2, target: Vector2) -> void:
+	if not point.is_finite():
+		return
+	restore_alive(point)
+	shelter_position = ShelterPosition.EXITING
+	if not Juice.instant:
+		modulate.a = 0.0
+		_door_fade = create_tween()
+		_door_fade.tween_property(self, "modulate:a", 1.0, 0.23)
+	if not walk_to(target, _finish_exit):
+		_finish_exit()
+
+
+func _finish_exit() -> void:
+	shelter_position = ShelterPosition.OUTSIDE
 
 
 ## Модель матча имеет приоритет над старой анимацией ухода или смерти.
@@ -1065,8 +1252,19 @@ func restore_alive(target: Vector2) -> void:
 	if _tw != null and _tw.is_running():
 		_tw.kill()
 	_tw = null
+	if _door_fade != null:
+		_door_fade.kill()
+		_door_fade = null
+	shelter_position = ShelterPosition.OUTSIDE
+	_departing = false
 	state = State.IDLE
 	position = target
+	_last_position = target
+	_walk_weight = 0.0
+	_view = FolkMotion.View.FRONT
+	_gait_frame = -1
+	if lantern_light != null:
+		lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
 	visible = true
 	modulate.a = 1.0
 	if body != null:
@@ -1074,6 +1272,7 @@ func restore_alive(target: Vector2) -> void:
 		body.modulate.a = 1.0
 		body.position = Vector2.ZERO
 		body.scale = Vector2(_face, 1.0)
+		body.queue_redraw()
 	if tag != null:
 		tag.visible = true
 	_redraw()
@@ -1109,16 +1308,29 @@ func _process(delta: float) -> void:
 					marks_left = next_marks_left
 					tag.queue_redraw()
 	_t += delta
-	var travelled := position.distance_to(_last_position) if _last_position != Vector2.INF else 0.0
+	var offset := position - _last_position if _last_position.is_finite() else Vector2.ZERO
+	var travelled := offset.length()
 	_last_position = position
 	if _knock_t > 0.0:
 		_knock_t = maxf(0.0, _knock_t - delta)
 		_anim_step(delta)
-	var walk_target := clampf(travelled / maxf(delta, 0.001) / WALK_SPEED, 0.0, 1.0) if state == State.RUN and not Juice.instant else 0.0
-	_walk_weight = lerpf(_walk_weight, walk_target, 1.0 - exp(-12.0 * delta))
-	if state == State.RUN and travelled > 0.0 and not Juice.instant:
+	var walk_target := 1.0 if state == State.RUN and travelled > 0.0 and not Juice.instant else 0.0
+	_walk_weight = move_toward(_walk_weight, walk_target, delta * (18.0 if walk_target > 0.0 else 6.5))
+	var next_frame := -1
+	if walk_target > 0.0:
 		var speed := travelled / maxf(delta, 0.001)
-		_walk = fmod(_walk + travelled / maxf(STRIDE_LENGTH, speed / MAX_CADENCE), 1.0)
+		var previous_foot := floori(_walk * 2.0)
+		_gait_span = FolkMotion.cycle_distance(speed)
+		_gait_dir = offset / travelled
+		_walk = fmod(_walk + travelled / _gait_span, 1.0)
+		if previous_foot != floori(_walk * 2.0) and get_parent() is Crowd:
+			(get_parent() as Crowd).play_footfall(self)
+		var suitable_speed := sprite_id != GUEST_SPRITES.soldier or _route_speed >= SOLDIER_RUN_MIN_SPEED
+		if suitable_speed and hero_hat_id == "own" and _has_gait(sprite_id, _view):
+			next_frame = floori(_walk * GAIT_FRAMES)
+	if next_frame != _gait_frame:
+		_gait_frame = next_frame
+		body.queue_redraw()
 	var pose: Dictionary = pose_now()[1]
 	var tilt_target := float(pose.get("lean", 0.0)) * 0.45 + float(pose.get("tilt", 0.0)) * 0.25
 	var tilt_before := _render_tilt
@@ -1127,6 +1339,8 @@ func _process(delta: float) -> void:
 		body.queue_redraw()
 	if _rig_live and _rig_mat != null:
 		_rig_step(delta, pose)
+	if _work_item.visible or _player_lamp.visible or _brooch.visible:
+		_place_items(pose)
 	if highlight:
 		_redraw()
 	if _emotion_t > 0.0:
@@ -1247,7 +1461,7 @@ func _fidget_pose(pose: Dictionary) -> String:
 ## Движение обновляется каждый игровой кадр. CanvasItem объединяет запросы до отрисовки,
 ## поэтому отдельный предел 24 Гц давал заметные рывки при лимите игры 60 кадров.
 func _anim_step(_delta: float) -> void:
-	if _rig_live and not door_portrait and not (is_player and brooch_id != "none"):
+	if _rig_live and not door_portrait:
 		return       # фотографию двигает шейдер, перерисовывать тело не нужно
 	body.queue_redraw()
 	queue_redraw()
@@ -1307,9 +1521,10 @@ func _draw_tag() -> void:
 	if state != State.DEAD:
 		_draw_marks()
 	if highlight and state != State.DEAD:
-		var hh := look.height if look != null else 1.0
-		var y0 := -FIG_TOP * hh - 10.0 + 3.0 * sin(_t * 5.0)
-		tag.draw_colored_polygon(PackedVector2Array([Vector2(-9, y0 - 12), Vector2(9, y0 - 12), Vector2(0, y0)]), ThemeFactory.LAMP)
+		var tip := _highlight_tip()
+		tag.draw_colored_polygon(PackedVector2Array([tip + Vector2(-9.0, -12.0), tip + Vector2(9.0, -12.0), tip]), ThemeFactory.LAMP)
+	if not map_show_name:
+		return
 	var lr := label_rect_local()
 	var label_anchor := Vector2(
 		clampf(0.0, lr.position.x + 5.0, lr.end.x - 5.0),
@@ -1318,17 +1533,10 @@ func _draw_tag() -> void:
 	if label_anchor.length_squared() > 26.0 * 26.0:
 		tag.draw_line(Vector2.ZERO, label_anchor, Color(ThemeFactory.EDGE, 0.68), 1.15)
 	var col := ThemeFactory.LAMP if is_player else Color(1, 1, 1, 0.95 if state != State.DEAD else 0.45)
-	var plaque_alpha := 0.9 if state != State.DEAD else 0.55
-	var wood := Color(0.16, 0.105, 0.07, plaque_alpha)
-	var edge := Color(ThemeFactory.LAMP_D, 0.67 if state != State.DEAD else 0.4)
-	var shadow_rect := lr.grow(1.0)
-	shadow_rect.position += Vector2(1.0, 2.0)
-	Art.shape(tag, Art.rrect(shadow_rect, 4.0), Color(0.015, 0.012, 0.01, 0.65), Color(0, 0, 0, 0), 0.0)
-	Art.shape(tag, Art.rrect(lr, 4.0), wood, edge, 1.6)
-	Art.shape(tag, Art.rrect(lr.grow(-3.0), 2.5), Color(0, 0, 0, 0), Color(ThemeFactory.BONE, 0.16), 0.8)
-	tag.draw_line(Vector2(lr.position.x + 7.0, lr.position.y + 3.0), Vector2(lr.end.x - 7.0, lr.position.y + 3.0), Color(ThemeFactory.LAMP, 0.28), 0.8)
-	for nail_x: float in [lr.position.x + 4.0, lr.end.x - 4.0]:
-		tag.draw_circle(Vector2(nail_x, lr.get_center().y), 1.2, Color(ThemeFactory.LAMP_D, 0.8))
+	var plaque_shade := Color(0.83, 0.84, 0.86, 0.70) if state == State.DEAD else Color.WHITE
+	if is_player:
+		plaque_shade = Color(1.3, 1.12, 0.92)
+	PhotoArt.panel(tag, lr, &"wood", plaque_shade)
 	if state != State.DEAD:
 		tag.draw_line(Vector2(lr.position.x + 9, lr.end.y - 2.0), Vector2(lr.end.x - 9, lr.end.y - 2.0), Color(identity_color, 0.9 + 0.1 * _tap_glow), 2.0 + _tap_glow)
 	var w := _font.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size()).x
@@ -1402,31 +1610,14 @@ func _draw_marks() -> void:
 
 ## Отметки рисуются одними и теми же функциями на поле и в пояснении «что значат значки».
 static func paint_pact(ci: CanvasItem, c: Vector2) -> void:
-	var ring := PackedVector2Array()
-	for i in range(23):
-		var a := TAU * i / 22.0
-		ring.append(c + Vector2(cos(a) * 17.0, sin(a) * 6.5))
-	ci.draw_polyline(ring, Color(ThemeFactory.LAMP, 0.85), 2.0)
+	PhotoArt.draw_icon(ci, "mark_pact", c, 19.0, Color(1.16, 1.10, 0.88))
 
 
 ## Глаз подозрения; возвращает число штрихов над ним.
 static func paint_eye(ci: CanvasItem, c: Vector2, level: int, s: float = 1.0) -> int:
 	var col: Color = EYE_COLORS[clampi(level, 0, 4)]
-	ci.draw_colored_polygon(_oval(c, Vector2(12.0, 9.0) * s), Color("141417", 0.82))
-	var open := (2.5 + level * 1.1) * s
-	var pts := PackedVector2Array()
-	for i in range(9):
-		var t := float(i) / 8.0
-		pts.append(c + Vector2((t - 0.5) * 18.0 * s, -sin(t * PI) * open))
-	for i in range(7, 0, -1):
-		var t := float(i) / 8.0
-		pts.append(c + Vector2((t - 0.5) * 18.0 * s, sin(t * PI) * open))
-	ci.draw_colored_polygon(pts, Color(col, 0.25))
-	var outline := pts.duplicate()
-	outline.append(pts[0])
-	ci.draw_polyline(outline, col, 1.6)
-	ci.draw_circle(c, minf(open, 2.2 + level * 0.6), col)
-	ci.draw_circle(c, 1.2 * s, Color("0d1214"))
+	PhotoArt.draw_icon(ci, "mark_eye", c + Vector2(0.0, 2.0) * s, 27.5 * s,
+		Color.WHITE.lerp(Color(col.lightened(0.35), 1.0), 0.50))
 	# штрихи над глазом: сколько штрихов, столько уровней подозрения — различимо без цвета
 	var n := 0
 	for seg: PackedVector2Array in eye_strokes(level, c, s):
@@ -1439,34 +1630,12 @@ static func paint_eye(ci: CanvasItem, c: Vector2, level: int, s: float = 1.0) ->
 static func paint_badge(ci: CanvasItem, b: String, c: Vector2, icon_scale: float = 1.0, origin: Vector2 = Vector2.ZERO) -> int:
 	var badge_scale := MARK_SCALE * icon_scale
 	ci.draw_set_transform(origin + c * (1.0 - badge_scale), 0.0, Vector2.ONE * badge_scale)
-	var x := c.x
-	var y := c.y
-	var accent := ThemeFactory.LAMP
-	match b:
-		"liar", "death", "sabotage": accent = Color("e0533f")
-	# Знак виден на тёмной подложке; цветная рамка не конкурирует с рисунком.
 	var frame := badge_outline(b, c)
-	ci.draw_colored_polygon(frame, Color("141417", 0.90))
-	match b:
-		"street":
-			ci.draw_colored_polygon(_oval(Vector2(x - 3.2, y + 2.5), Vector2(2.6, 4.2)), ThemeFactory.LAMP)
-			ci.draw_colored_polygon(_oval(Vector2(x + 3.2, y - 3.0), Vector2(2.6, 4.2)), ThemeFactory.LAMP)
-		"liar":
-			ci.draw_polyline(PackedVector2Array([Vector2(x - 5.5, y + 5.5), Vector2(x - 5.5, y - 1), Vector2(x, y - 6.5),
-				Vector2(x + 5.5, y - 1), Vector2(x + 5.5, y + 5.5), Vector2(x - 5.5, y + 5.5)]), ThemeFactory.BONE, 1.6)
-			ci.draw_line(Vector2(x - 7, y + 7), Vector2(x + 7, y - 7), accent, 2.2)
-		"death":
-			ci.draw_circle(Vector2(x, y + 2.5), 4.6, accent)
-			ci.draw_colored_polygon(PackedVector2Array([Vector2(x - 4.2, y + 1), Vector2(x + 4.2, y + 1), Vector2(x, y - 7)]), accent)
-		"fake":   # пустое ведро
-			ci.draw_polyline(PackedVector2Array([Vector2(x - 5, y - 4), Vector2(x - 3.6, y + 5.5), Vector2(x + 3.6, y + 5.5), Vector2(x + 5, y - 4)]), ThemeFactory.BONE, 1.6)
-			ci.draw_arc(Vector2(x, y - 4), 5.0, PI, TAU, 8, ThemeFactory.BONE, 1.2)
-		"tunnel":   # люк
-			ci.draw_rect(Rect2(x - 6, y - 3, 12, 8), Color("8a5a3a"))
-			ci.draw_rect(Rect2(x - 6, y - 3, 12, 8), ThemeFactory.BONE, false, 1.2)
-			ci.draw_circle(Vector2(x + 3, y + 1), 1.4, ThemeFactory.BONE)
-		"sabotage":   # трещина
-			ci.draw_polyline(PackedVector2Array([Vector2(x - 1, y - 7), Vector2(x + 3, y - 2), Vector2(x - 2.5, y + 1.5), Vector2(x + 2, y + 7)]), accent, 2.0)
+	var edge := ThemeFactory.LAMP_D
+	if b in ["liar", "death", "sabotage"]:
+		edge = Color("aa5d46")
+	Art.shape(ci, frame, Color("171513", 0.77), Color(edge, 0.48), 1.15)
+	PhotoArt.draw_icon(ci, "mark_" + b, c, 22.0, Color(1.29, 1.20, 1.07))
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	return frame.size()
 
@@ -1491,6 +1660,9 @@ func _draw_body() -> void:
 	# Так шапка остаётся видна на поле; загруженный PNG-вариант сохранит исходный стиль.
 	var missing_hero_hat := is_player and hero_hat_id != "own" and hero_hat_texture(sprite_id, hero_hat_id) == null
 	if sprite_id <= 0 or missing_hero_hat:
+		_work_item.hide()
+		_player_lamp.hide()
+		_brooch.hide()
 		Folk.figure(body, Vector2.ZERO, S, look, fp[0], fp[1], Folk.palette(look))
 		if is_player:
 			_draw_brooch(Vector2(-4, -FIG_TOP * 0.63))
@@ -1498,18 +1670,12 @@ func _draw_body() -> void:
 	_draw_sprite(fp[0], fp[1])
 
 
-## Сетка исходного рисунка сохраняет лицо, одежду и обводку.
+## Каждая сторона спрайта сохраняет возраст и одежду исходного персонажа.
 func _draw_sprite(face: String, pose: Dictionary) -> void:
-	var tex := folk_tex(sprite_id)
-	if is_player and hero_hat_id != "own":
-		var hat_tex := hero_hat_texture(sprite_id, hero_hat_id)
-		if hat_tex != null:
-			tex = hat_tex
-	var h := FIG_TOP * (look.height if look != null else 1.0) * 0.97
-	if tex != folk_tex(sprite_id):
-		# картинки героя в шапке нарезаны в одном масштабе с героем без шапки:
-		# рост тела тот же, выше становится только шапка
-		h *= float(tex.get_height()) / float(folk_tex(sprite_id).get_height())
+	var tex := _active_texture()
+	if tex == null:
+		return
+	var h := _sprite_height(tex)
 	var w := h * tex.get_width() / tex.get_height()
 	var bob := 0.0
 	var rot := _render_tilt
@@ -1531,20 +1697,15 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 			_draw_realistic_sprite(tex, h, w, pose)
 		else:
 			_draw_field_rig(tex, h, w, pose)
-	if is_player:
-		_draw_brooch(Vector2(-w * 0.13, -h * 0.68) + (_rig_chest if _rig_live and not door_portrait else Vector2.ZERO))
-	if pose.get("lantern", false) and not pose.has("tool"):
-		if HERO_LANTERN.has(sprite_id):
-			_apply_lantern_tint(tex)    # фонарь нарисован на картинке героя: меняем цвет его стекла
-		else:
-			Folk._lantern(body, Vector2(w * 0.4, -h * 0.46), S, Art.INK, 2.8 * S, pose.get("lantern_style", {}))
-	if pose.get("point", false):
-		# рука-указатель: от плеча вперёд, в сторону взгляда
-		var a := Vector2(w * 0.28, -h * 0.68)
-		var b := a + Vector2(26, -3)
-		body.draw_line(a, b, Art.INK, 6.0, true)
-		body.draw_line(a, b, Color("d8b090"), 3.6, true)
-		body.draw_colored_polygon(PackedVector2Array([b + Vector2(0, -5), b + Vector2(9, 0), b + Vector2(0, 5)]), ThemeFactory.LAMP)
+	var bake_lamp := is_player and HERO_LANTERN.has(sprite_id) and lantern_rect(tex).has_area()
+	if bake_lamp:
+		_apply_lantern_tint(tex)
+		lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
+	elif _lantern_tex != null:
+		_lantern_tex = null
+		_refresh_fx()
+	_select_items(bake_lamp, pose)
+	_place_items(pose)
 	body.draw_set_transform(Vector2.ZERO)
 	if pose.get("emote", false):
 		_emote_mark(face, Vector2(-w * 0.32, -h + 2.0))
@@ -1578,7 +1739,9 @@ func _push_rig_anatomy(h: float, w: float) -> void:
 	_rig_mat.set_shader_parameter("fig", Vector2(w, h))
 	_rig_mat.set_shader_parameter("anat", Vector4(float(info.hip), float(info.ramp), float(info.neck), float(info.cx)))
 	_rig_mat.set_shader_parameter("anat2", Vector4(float(info.legs), float(info.blend), float(info.hipw), float(info.foot)))
-	_rig_leg_len = (1.0 - float(info.hip)) * h
+	_rig_mat.set_shader_parameter("wrist_at", _rig_grip)
+	_rig_mat.set_shader_parameter("rig_gait", 0.0 if _rig_key.begins_with(GAIT_SPRITES) else 1.0)
+	_rig_mat.set_shader_parameter("protect_profile", _view == FolkMotion.View.SIDE and not _rig_key.begins_with(GAIT_SPRITES))
 
 
 ## Углы ног, наклон пояса и поворот головы на этот кадр. Ноги качаются по очереди (мах вперёд с подъёмом стопы, потом опора),
@@ -1591,17 +1754,16 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	var walking := _walk_weight
 	var idle := 1.0 - walking
 	var phase := _walk * TAU
-	var swing := REAL_SKIRT_SWING
-	var lift_amp := 1.6
-	if legs_k > 0.0:
-		swing = clampf(asin(minf(0.9, REAL_REACH / maxf(_rig_leg_len, 6.0))), 0.14, 0.34)
-		lift_amp = clampf(0.09 * _rig_leg_len, 1.2, 3.2)
-	var sa := sin(phase) * walking
-	var ang_l := swing * sa
-	var ang_r := -swing * sa
-	var lift_l := lift_amp * maxf(0.0, cos(phase)) * walking
-	var lift_r := lift_amp * maxf(0.0, -cos(phase)) * walking
-	var drop := _rig_leg_len * (1.0 - cos(swing * absf(sa)))
+	var left := FolkMotion.foot(_walk, _gait_span)
+	var right := FolkMotion.foot(_walk + 0.5, _gait_span)
+	var local_forward := Vector2(_gait_dir.x * _face, _gait_dir.y)
+	var lstep := (left.x * local_forward - Vector2(0.0, left.y)) * walking
+	var rstep := (right.x * local_forward - Vector2(0.0, right.y)) * walking
+	var ang_l := 0.0
+	var ang_r := 0.0
+	var lift_l := 0.0
+	var lift_r := 0.0
+	var drop := 1.05 * absf(cos(phase * 2.0)) * walking
 	var sway := REAL_SWAY * (0.55 + 0.45 * legs_k) * cos(phase) * walking + sin(_t * 0.43 + _phase * 1.7) * 0.7 * idle
 	var breath := (0.5 + 0.5 * sin(_t * 1.7 + _phase)) * (0.85 * idle + 0.35 * walking)
 	var bend := _render_tilt * 1.6 + REAL_LEAN * walking + 0.004 * sin(_t * 1.7 + _phase)
@@ -1650,7 +1812,16 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	elif face == "shocked" or face == "scared":
 		bend -= 0.04
 	if pose.has("work"):
-		bend += 0.07 * sin(float(pose.get("work", 0.0)) * TAU)
+		var motion := FolkMotion.working_hand(tool, _work)
+		_arm_offset = Vector2(motion.x * _work_side, motion.y)
+		bend += 0.10 * sin(_work * TAU)
+	elif pose.get("point", false):
+		_arm_offset = Vector2(13.0, -10.0)
+	else:
+		_arm_offset = Vector2(-3.3 * sin(phase), -1.2 * sin(phase * 2.0)) * walking
+		if not is_player and _rig_key.begins_with(GAIT_SPRITES):
+			# В кадре уже сняты качание рук, ткань и перенос трости.
+			_arm_offset = Vector2.ZERO
 	if pose.has("shiver"):
 		sway += sin(_t * 18.0 + _phase) * 0.35
 	# действия от скуки
@@ -1672,15 +1843,60 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 				lift_r += 1.5 * maxf(0.0, sin(fp * TAU * 2.0)) * env * (0.5 + 0.5 * legs_k)
 			"warm":
 				sway += 0.3 * sin(_t * 5.0 + _phase) * env
-	var chest_dist := (float(info.get("hip", 0.55)) - 0.32) * _rig_leg_len / maxf(1.0 - float(info.get("hip", 0.55)), 0.2)
+	var chest_dist := (float(info.get("hip", 0.55)) - 0.32) * _rig_dimensions.y
 	_rig_chest = Vector2(sway + bend * chest_dist, drop - breath * clampf(1.0 - 0.32 / maxf(float(info.get("hip", 0.55)), 0.2), 0.0, 1.0))
 	_rig_mat.set_shader_parameter("legs_anim", Vector4(ang_l, ang_r, lift_l, lift_r))
+	_rig_mat.set_shader_parameter("foot_travel", Vector4(lstep.x, lstep.y, rstep.x, rstep.y))
 	_rig_mat.set_shader_parameter("body_anim", Vector4(drop, sway, breath * 1.0, bend))
-	_rig_mat.set_shader_parameter("head_anim", Vector4.ZERO)
+	_rig_mat.set_shader_parameter("wrist_travel", _arm_offset)
+	var head_tilt := turn * _face * 0.030 if _view != FolkMotion.View.REAR and walking < 0.1 else 0.0
+	_rig_mat.set_shader_parameter("head_anim", Vector4(head_tilt, head_tilt * 14.0, 0.0, 0.0))
 	if _face != _rig_face:
 		_rig_face = _face
 		if not door_portrait:
 			_place_cast_shadow_rig()
+
+
+func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
+	_work_item.texture = item_texture("tool", tool) if not door_portrait and pose.has("work") else null
+	_work_item.visible = _work_item.texture != null
+	var spare_hand := not working or HERO_LANTERN.has(sprite_id)
+	_player_lamp.texture = item_texture("lantern", lantern_id) if is_player and not bake_lamp and spare_hand else null
+	_player_lamp.visible = _player_lamp.texture != null
+	_brooch.texture = item_texture("brooch", brooch_id) if is_player and (_view != FolkMotion.View.REAR or door_portrait) else null
+	_brooch.visible = _brooch.texture != null
+
+
+func _place_items(pose: Dictionary) -> void:
+	if _work_item.visible:
+		var motion := FolkMotion.working_hand(tool, float(pose.get("work", 0.0)))
+		var wrist := _rig_grip + Vector2(motion.x * _work_side, motion.y) + _rig_chest * 0.62
+		_set_item_geometry(_work_item, wrist, float(WORK_PROP_HEIGHTS[tool]), WORK_PROP_GRIPS[tool], motion.z * _work_side)
+	if _player_lamp.visible:
+		var sway := 0.08 * sin(_walk * TAU) * _walk_weight
+		var handle := _lamp_grip + _rig_chest * 0.65
+		_set_item_geometry(_player_lamp, handle, CARRIED_LAMP_HEIGHT, CARRIED_LAMP_HANDLE, sway)
+		var wick := handle + Vector2(0.0, _lamp_handle_to_wick(_rig_dimensions.y)).rotated(sway)
+		lantern_light.position = wick * Vector2(_face, 1.0)
+	if _brooch.visible:
+		var at := Vector2(-_rig_dimensions.x * 0.13, -_rig_dimensions.y * 0.68) + _rig_chest
+		_set_item_geometry(_brooch, at, 0.076, Vector2(0.5, 0.5), 0.0)
+
+
+func _set_item_geometry(sprite: Sprite2D, at: Vector2, height: float, grip: Vector2, angle: float) -> void:
+	var size := sprite.texture.get_size()
+	sprite.position = at
+	sprite.scale = Vector2.ONE * _rig_dimensions.y * height / size.y
+	sprite.offset = (Vector2(0.5, 0.5) - grip) * size
+	sprite.rotation = angle
+
+
+func _separate_lamp_hand() -> Vector2:
+	return Vector2(0.88, 0.324) if sprite_id == HERO_F else Vector2(0.76, 0.32)
+
+
+static func _lamp_handle_to_wick(height: float) -> float:
+	return height * CARRIED_LAMP_HEIGHT * (CARRIED_LAMP_WICK_Y - CARRIED_LAMP_HANDLE.y)
 
 
 ## Значок на груди героя — маленький, потёртый металл, как всё в посёлке:
@@ -1727,11 +1943,17 @@ static func _grid_lines(steps: int, extra: Array) -> PackedFloat32Array:
 
 ## Сетка фигуры. Строки лежат гуще у пояса и шеи, столбцы у оси ног: там шейдер меняет вес вершин.
 func _build_sprite_rig(tex: Texture2D, h: float, w: float) -> void:
-	var key := "%s|%.2f|%.2f" % [tex.resource_path, w, h]
+	var captured_gait := tex.resource_path.begins_with(GAIT_SPRITES)
+	var family := tex.resource_path.get_base_dir().path_join(VIEW_SUFFIX[_view]) if captured_gait else tex.resource_path
+	var key := "%s|%.2f|%.2f" % [family, w, h]
 	if _rig_key == key and not _door_base.is_empty():
+		if captured_gait and _door_rig.texture != tex:
+			_door_rig.texture = tex
+			_cast_poly.texture = tex
 		return
 	_rig_key = key
-	var info := rig_info(tex)
+	_rig_dimensions = Vector2(w, h)
+	var info := rig_info(directional_tex(sprite_id, _view) if captured_gait else tex)
 	_rig_info_cur = info
 	var cx := 0.5 + float(info.cx)
 	var blend := float(info.blend)
@@ -1751,6 +1973,23 @@ func _build_sprite_rig(tex: Texture2D, h: float, w: float) -> void:
 		10: Vector2(0.94, 0.49), 11: Vector2(0.7, 0.48), 12: Vector2(0.74, 0.44),
 		13: Vector2(0.9, 0.54), 14: Vector2(0.92, 0.54), 15: Vector2(0.92, 0.54), 16: Vector2(0.9, 0.56)}
 	var wrist: Vector2 = hands.get(sprite_id, Vector2(0.88, 0.5))
+	var active_wrist := wrist
+	var lamp := lantern_rect(tex) if is_player and HERO_LANTERN.has(sprite_id) else Rect2()
+	if is_player and HERO_LANTERN.has(sprite_id):
+		var front := not captured_gait and not tex.resource_path.ends_with("_side.png") and not tex.resource_path.ends_with("_rear.png")
+		var lamp_on_right := not lamp.has_area() or lamp.get_center().x > 0.5
+		_work_side = -1.0 if lamp_on_right else 1.0
+		if front:
+			active_wrist = Vector2(0.13, 0.55) if sprite_id == HERO_M else Vector2(0.49, 0.36)
+		else:
+			active_wrist = Vector2(0.61, 0.54)
+		_lamp_grip = (_separate_lamp_hand() - Vector2(0.5, 1.0)) * _rig_dimensions
+	elif not door_portrait and _view == FolkMotion.View.SIDE:
+		active_wrist = Vector2(0.67, 0.50)
+	if not HERO_LANTERN.has(sprite_id):
+		_work_side = 1.0
+		_lamp_grip = (active_wrist - Vector2(0.5, 1.0)) * _rig_dimensions
+	_rig_grip = (active_wrist - Vector2(0.5, 1.0)) * _rig_dimensions
 	for yy in rows:
 		for xx in columns:
 			var x := float(xx)
@@ -1942,6 +2181,10 @@ func set_lantern(id: String) -> void:
 	lantern_id = id
 	if lantern_light != null:
 		lantern_light.color = Cosmetics.lantern(id).light
+	if is_player and HERO_LANTERN.has(sprite_id):
+		# Примерка может измениться, пока поле скрыто и отрисовка ещё не вызвана.
+		_lantern_tex = _active_texture()
+		_refresh_fx()
 	body.queue_redraw()
 
 

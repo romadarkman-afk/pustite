@@ -1206,8 +1206,8 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 			knock_ok = knock_ok and (not v.is_upyr or v.fed)
 		knock_ok = knock_ok and humans >= 1
 	ok += _expect(fails, knock_ok and String(Game.chapter.get("id", "")) == "a1c1", "новичок после «Играть» не у двери со стуком (%s)" % [Nav.host.current])
-	ok += _expect(fails, Nav.village._ground_is_composite and not Nav.village._backdrop.visible,
-		"фон главы рисует второй лес поверх составной карты")
+	ok += _expect(fails, Nav.village._ground_is_composite and Nav.village._backdrop.visible and not Nav.village._forest.visible,
+		"составная карта не закрывает горизонт или рисует второй лес")
 	ok += _expect(fails, Time.get_ticks_msec() - t0 < 10000, "до стука дольше 10 секунд")
 	ok += _expect(fails, Nav.village.crowd.figures.size() == Game.m.villagers.size(), "глава со стука началась без жителей на поле")
 	if ds != null:
@@ -1958,6 +1958,11 @@ static func field() -> void:
 			inside = false
 	ok += _expect(fails, inside, "житель стоит за пределами площади или внутри фасада здания")
 
+	Game.proceed()
+	await _settle(tree)
+	Game.hold(&"test_field_motion")
+	var active_life := cr.day_life
+	cr.day_life = false
 	# дыхание: 16 замеров за 2 секунды — размах масштаба тела. Вдох длится ~3,7 с: за одну секунду
 	# у вершины вдоха размах бывал ровно 0.010, и тест ложно падал.
 	var probe: VillagerFigure = cr.figures[1]
@@ -1985,8 +1990,8 @@ static func field() -> void:
 	ok += _expect(fails, hi < 1.01 and lo > 0.99, "перемещение растягивает и сжимает корпус (%.2f / %.2f)" % [hi, lo])
 	ok += _expect(fails, probe.position.distance_to(target) < 1.0, "житель не добежал до точки: %s → %s, маршрут %s" % [probe.position, target, cr.walk_route(probe.position, target)])
 
-	Game.proceed()
-	await _settle(tree)
+	cr.day_life = active_life
+	Game.release(&"test_field_motion")
 	Save.mark_hint("night")     # подсказка первой ночи держит колокол — здесь проверяем сам бег
 	Game.end_day()
 	await _settle(tree)
@@ -3331,7 +3336,9 @@ static func howto() -> void:
 			"перед первой партией показано %d карточек вместо основных %d" % [h.page_count(), HowToScreen.CORE])
 		for pg in range(h.page_count()):
 			var ar := h.art.get_global_rect()
-			ok += _expect(fails, h.page == pg and ar.size.y >= 140.0 and ar.size.y <= minf(255.0, host_h), "карточка %d: неподходящая высота картинки %d px" % [pg + 1, int(ar.size.y)])
+			var art_cap := minf(420.0, host_h * 0.51)
+			ok += _expect(fails, h.page == pg and ar.size.y >= 140.0 and ar.size.y <= art_cap,
+				"карточка %d: высота иллюстрации %d превышает бюджет %d" % [pg + 1, int(ar.size.y), int(art_cap)])
 			var inside := true
 			for f: VillagerFigure in h.art.figures:
 				if not ar.grow(2.0).encloses(f.body_rect_global()):
@@ -3435,6 +3442,10 @@ static func howto() -> void:
 			ok += _expect(fails, Game.director.campaign_memory_scene().is_empty(), "сцена использует событие текущей главы")
 			Save.campaign_memory = saved_memory
 
+	Nav.show_menu()
+	await _settle(tree)
+	ok += _expect(fails, Nav.host.current is MenuScreen and Game.m == null and not Game.held(),
+		"выход с открытой сюжетной сцены оставил партию или паузу")
 	print("=== «Как играть»: %d проверок ===" % (ok + fails.size()))
 	if fails.is_empty():
 		print("ИТОГ: OK — показывается один раз перед первой партией и открывается из меню")
@@ -3475,6 +3486,9 @@ static func night() -> void:
 	if _text_sheet(day_screen) == null:
 		day_screen._question_prompt_open = false
 		day_screen.append_line(question)
+		ok += _expect(fails, _text_sheet(day_screen) == null and day_screen._question_button.visible,
+			"реплика открыла окно без действия или не оставила кнопку ответа")
+		day_screen._question_button.pressed.emit()
 	await _frames(tree, 3)
 	ok += _expect(fails, _text_sheet(day_screen) != null and Game.held_by(&"dialog"), "вопрос перед ночью не открылся или не остановил время")
 
@@ -3702,7 +3716,9 @@ static func weather() -> void:
 		var expected := PackedStringArray(WeatherLayer.wanted(day_state).keys())
 		expected.sort()
 		ok += _expect(fails, names == expected, "%s: эмиттеры %s, ожидались %s" % [id, names, expected])
-		ok += _expect(fails, layer.get_child_count() == names.size(), "%s: в слое %d узлов при %d эмиттерах" % [id, layer.get_child_count(), names.size()])
+		var emitters := layer.get_child_count() + view.far_weather.get_child_count()
+		ok += _expect(fails, emitters == names.size(),
+			"%s: в ближнем и дальнем слоях %d узлов при %d эмиттерах" % [id, emitters, names.size()])
 		for key: String in names:
 			ok += _expect(fails, layer.amount_of(key) >= 1 and layer.amount_of(key) <= WeatherLayer.MAX_PARTICLES,
 				"%s: у %s %d частиц" % [id, key, layer.amount_of(key)])
@@ -3815,7 +3831,9 @@ static func weather() -> void:
 		var hn: Npc = view.crowd.npcs[id]
 		ok += _expect(fails, hn.get_child_count() >= 2, "хозяин места %s без отдельного спрайта" % id)
 	view.set_weather(Weather.EMPTY.duplicate())
-	ok += _expect(fails, not view.ground_fx.visible and not view.sky_fx.visible, "без погоды слои земли и облаков видны")
+	ok += _expect(fails, view.ground_fx.visible == (view.water_image() != null) and not view.sky_fx.visible
+		and float(view.ground_fx._mat.get_shader_parameter("wet")) == 0.0,
+		"выключение погоды убрало течение или оставило сырость и облака")
 
 	# повтор без утечек
 	for i in range(30):
@@ -3839,7 +3857,9 @@ static func weather() -> void:
 	# выключенная погода не оставляет следов
 	Weather.enabled = false
 	view.set_weather(Weather.state("a3c1", 3))
-	ok += _expect(fails, layer.get_child_count() == 0 and view.snow_cover == 0.0 and not view.ground_fx.visible, "выключенная погода оставила эмиттеры или снег")
+	ok += _expect(fails, layer.get_child_count() == 0 and view.snow_cover == 0.0
+		and float(view.ground_fx._mat.get_shader_parameter("cover")) == 0.0,
+		"выключенная погода оставила эмиттеры или снег")
 	Weather.enabled = true
 	view.set_weather(Weather.EMPTY.duplicate())
 	await _frames(tree, 2)
@@ -4007,6 +4027,7 @@ static func checkpoint() -> void:
 	ok += _expect(fails, Game.has_day_checkpoint(), "снимок второго дня не записан до закрытия")
 	var continue_screen := CrashScreen.new()
 	ok += _expect(fails, continue_screen.title() == L.t("crash.saved_title"), "обычный перезапуск со снимком не предлагает продолжение дня")
+	continue_screen.free()
 	Nav.show_menu()
 	await _settle(tree)
 	ok += _expect(fails, Game.m == null and Game.has_day_checkpoint(), "выход в меню удалил снимок")
@@ -4293,16 +4314,18 @@ static func sound() -> void:
 	if settings_tile != null:
 		settings_tile.pressed.emit()
 	await _settle(tree)
-	ok += _expect(fails, Sfx.played.has(&"tap"), "нажатие плитки настроек не воспроизвело отклик")
+	ok += _expect(fails, Sfx.played.has(&"ui_select"), "настройки не воспроизвели звук выбора")
 	ok += _expect(fails, Nav.host.current is SettingsScreen and Sfx.music_name == menu_song_before,
 		"открытие настроек оборвало песню меню")
 	Nav.show_menu()
 	await _settle(tree)
 	ok += _expect(fails, bool(Nav._menu_horror.call("is_menu_active")), "возврат из настроек не восстановил режим меню")
 	Sfx.played.clear()
+	var before_start_music := Sfx.music_name
+	var before_start_ambience := Sfx.ambience_name
 	Nav._new_game_audio_cue()
-	ok += _expect(fails, Sfx.played.has(&"latch") and Sfx.music_name == &"" and Sfx.ambience_name == &"",
-		"начало новой игры без металлического засова и короткой тишины")
+	ok += _expect(fails, Sfx.played.has(&"latch") and Sfx.music_name == before_start_music and Sfx.ambience_name == before_start_ambience,
+		"щелчок засова перед справочником обрывает музыку или отсутствует")
 	Nav.show_menu()
 	await _settle(tree)
 	Nav.show_settings()
@@ -4570,17 +4593,18 @@ static func village() -> void:
 			church = house
 			break
 	if church != null:
-		var church_rect := v.house_rect(church)
-		var route_from := Vector2(church.pos.x, church_rect.position.y - 20.0)
-		var route_to := Vector2(church.pos.x, church.pos.y + 45.0)
-		var route := cr.walk_route(route_from, route_to)
-		var walls := cr._walk_walls()
+		var terrain := cr.navigation()
+		var house_index := v.def.shelters.find(church)
+		var base := terrain.obstacles[house_index].bounds
+		var route_from := terrain.nearest_ground(Vector2(base.position.x - 12.0, base.get_center().y))
+		var route_to := terrain.nearest_ground(Vector2(base.end.x + 12.0, base.get_center().y))
+		var route := terrain.path(route_from, route_to)
 		var route_clear := not route.is_empty()
 		var previous := route_from
 		for point: Vector2 in route:
-			route_clear = route_clear and cr._segment_clear(previous, point, walls)
+			route_clear = route_clear and terrain.segment_clear(previous, point)
 			previous = point
-		route_ok = route.size() > 1 and route_clear
+		route_ok = not terrain.segment_clear(route_from, route_to) and route.size() > 1 and route_clear
 	ok += _expect(fails, route_ok, "маршрут проходит сквозь фасад церкви или не обходит его")
 	var well_from := v.def.well + Vector2(-59, 0)
 	var well_to := v.def.well + Vector2(59, 0)
@@ -4632,7 +4656,8 @@ static func village() -> void:
 	ok += _expect(fails, left_edge <= 1.0, "камера открыла левый край подложки посёлка")
 	Nav.handle_intent(Intent.FIELD_TAP, {"pos": v.to_global(Vector2(900, 380))}, day)
 	await _frames(tree, 4)
-	ok += _expect(fails, me.position.x <= VillageView.SAFE_X.y + 0.5, "игрок ушёл за край посёлка (x=%d)" % int(me.position.x))
+	ok += _expect(fails, cr.navigation().bounds().has_point(me.position) and me.position.x < 900.0,
+		"игрок ушёл за проходную границу посёлка (x=%d)" % int(me.position.x))
 	var draw_bounds_right := v._ground_draw_rect()
 	var right_edge := v.position.x + draw_bounds_right.end.x * v.scale.x
 	ok += _expect(fails, right_edge >= v._vp_w - 1.0, "камера открыла правый край подложки посёлка")
@@ -5396,15 +5421,24 @@ static func bell() -> void:
 	ok += _expect(fails, m.phase != Match.Phase.NIGHT, "без игрока ночь не пошла дальше")
 
 	# 10. Запоздалый бег бота: стоит, пока не услышал колокол, потом бежит
+	await _new_day(tree)
+	Game.hold(&"test_delayed_run")
 	Juice.instant = false
-	var probe: VillagerFigure = cr.figures[m.alive_bots()[0].id]
+	var probe: VillagerFigure = cr.figures[Game.m.alive_bots()[0].id]
 	var p0 := probe.position
-	probe.run_to(p0 + Vector2(60, 0), 0.4, 0.6)
+	var to := Vector2.INF
+	for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+		var candidate := cr.walk_clamp(p0 + 60.0 * direction)
+		if candidate.distance_to(p0) > 40.0 and not cr.walk_route(p0, candidate).is_empty():
+			to = candidate
+			break
+	var started := probe.run_to(to, 0.4, 0.6)
 	await tree.create_timer(0.3).timeout
 	var still := probe.position.distance_to(p0) < 0.5
 	await tree.create_timer(1.2).timeout
 	Juice.instant = true
-	ok += _expect(fails, still and probe.position.distance_to(p0 + Vector2(60, 0)) < 1.0, "задержка перед бегом не работает")
+	Game.release(&"test_delayed_run")
+	ok += _expect(fails, started and still and probe.position.distance_to(to) < 1.0, "задержка перед бегом не работает")
 
 	print("=== колокол: %d проверок ===" % (ok + fails.size()))
 	if fails.is_empty():

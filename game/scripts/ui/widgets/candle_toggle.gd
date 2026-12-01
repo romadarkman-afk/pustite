@@ -1,7 +1,7 @@
 class_name CandleToggle
 extends Button
 ## TASK-073: свеча в шапке двери. Тап меняет огонь по кругу: обычный, выше, ниже.
-## Огонь на кнопке той же высоты, что и в комнате, поэтому состояние видно без текста.
+## Размер язычка света и яркость меняются вместе с огнём в комнате.
 
 const LEVEL_SCALE: Array[float] = [0.65, 1.0, 1.4]
 
@@ -25,12 +25,9 @@ func _process(delta: float) -> void:
 
 
 func _paint() -> void:
-	var c := Vector2(size.x * 0.5, size.y * 0.58)
+	var c := Vector2(size.x * 0.5, size.y * 0.50)
 	var k: float = LEVEL_SCALE[level + 1]
 	var wav := sin(_time * 8.1) * 0.10 + sin(_time * 13.7) * 0.06
-	var h := 15.0 * k * (1.0 + wav)
-	draw_rect(Rect2(c.x - 4.0, c.y, 8.0, 20.0), Color(0.62, 0.52, 0.42))
-	draw_colored_polygon(PackedVector2Array([
-		c + Vector2(-5, 1), c + Vector2(-3, -h * 0.55), c + Vector2(wav * 6.0, -h),
-		c + Vector2(3, -h * 0.5), c + Vector2(5, 1)]), Color(1.0, 0.55, 0.18, 0.95))
-	draw_circle(c + Vector2(0, -2), 2.2, Color(1.0, 0.92, 0.58))
+	var radius := 11.0 + 8.0 * k
+	Art.glow(self, c + Vector2(0.0, -10.0), radius, Color(1.0, 0.66, 0.25, 0.15 + 0.22 * k + wav * 0.12))
+	PhotoArt.draw_icon(self, "candle", c, 41.0 + k * 8.0, Color(1.03 + k * 0.22, 0.91 + k * 0.19, 0.86 + k * 0.09))

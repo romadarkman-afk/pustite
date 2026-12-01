@@ -11,7 +11,14 @@ var back_layer: CanvasLayer
 var village_layer: CanvasLayer
 var ui: Control
 var atmos: Atmosphere
-var village: VillageView
+var village: VillageView:
+	get:
+		if _village == null:
+			_village = _create_village()
+		return _village
+var _village: VillageView
+var _field_layer: Control
+var _field_fade: Tween
 var grade_overlay: ColorRect
 var _grade_material: ShaderMaterial
 var scrim: Scrim
@@ -58,15 +65,11 @@ func _ready() -> void:
 	village_layer.layer = 0
 	village_layer.visible = false
 	add_child(village_layer)
-	var field_layer := Control.new()
-	field_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	village_layer.add_child(field_layer)
-	field_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	village = VillageView.new()
+	_field_layer = Control.new()
+	_field_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	village_layer.add_child(_field_layer)
+	_field_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	default_village = load("res://config/village_default.tres") as VillageDef
-	village.setup(default_village, Save.config.shelters, L.houses())
-	village.modulate.a = 0.0
-	field_layer.add_child(village)
 	grade_overlay = ColorRect.new()
 	grade_overlay.name = "NightGrade"
 	grade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -75,10 +78,8 @@ func _ready() -> void:
 	_grade_material.shader = NIGHT_GRADE_SHADER
 	_grade_material.set_shader_parameter("strength", 0.0)
 	grade_overlay.material = _grade_material
-	field_layer.add_child(grade_overlay)
-	village.night_changed.connect(_update_night_grade)
-	village.set_simplified_graphics(Save.simplified_graphics)
-	_update_night_grade(village.night)
+	_field_layer.add_child(grade_overlay)
+	_update_night_grade(0.0)
 	_menu_horror = MENU_HORROR_AUDIO.new()
 	_menu_horror.name = "MenuNightAudio"
 	add_child(_menu_horror)
@@ -173,10 +174,27 @@ func start() -> void:
 func set_simplified_graphics(on: bool) -> void:
 	if perf != null:
 		perf.simplified = on
-	if village == null:
+	if _village == null:
 		return
-	village.set_simplified_graphics(on)
-	_update_night_grade(village.night)
+	_village.set_simplified_graphics(on)
+	_update_night_grade(_village.night)
+
+
+## В меню есть свой фон, поэтому карту готовим при первом обращении к игровому полю.
+func _create_village() -> VillageView:
+	var match_village: VillageDef = Game.m.village if Game.m != null else default_village
+	var open: int = Game.m.config.shelters if Game.m != null else Save.config.shelters
+	var view := VillageView.new()
+	view.setup(match_village, open, L.houses(match_village.houses_key))
+	view.modulate.a = 0.0
+	view.hide()
+	view.process_mode = Node.PROCESS_MODE_DISABLED
+	_field_layer.add_child(view)
+	_field_layer.move_child(view, 0)
+	view.night_changed.connect(_update_night_grade)
+	view.set_simplified_graphics(Save.simplified_graphics)
+	_update_night_grade(view.night)
+	return view
 
 
 ## 5 секунд подряд меньше 25 кадров: упрощённая графика включается сама, один раз за установку.
@@ -315,15 +333,41 @@ func show(s: Screen) -> void:
 	if perf != null:
 		perf.reset_stats()
 	_menu_horror.call("set_menu_active", s is MenuScreen)
+	# Музыкальная тема зависит от исхода партии, ночи и связей персонажей.
+	s.m = Game.m
 	Sfx.set_ambience(s.ambience(), 2.8, s.ambience_volume_db())
 	Sfx.set_place_layer(Game.m.village.ground if Game.m != null else "",
 		Game.m.village.river if Game.m != null else false, s.ambience())
-	Sfx.set_music(s.music())
+	var score := s.music()
+	var fade := Sfx.MUSIC_FADE
+	if Game.m != null:
+		if s is WardrobeScreen and Game.m.phase == Match.Phase.OVER:
+			score = Sfx.music_name
+		elif s is VoteScreen:
+			score = &"theme_tense" if Sfx.has_sound(&"theme_tense") else Sfx.stage_music(&"night")
+			fade = 1.6
+		elif s is MorningScreen:
+			var morning := s as MorningScreen
+			if morning.you_died():
+				score = &""
+				fade = 0.7
+			elif score == &"":
+				score = &"theme_grief" if not Game.m.report.deaths().is_empty() else &"end_dawn"
+		elif s is EndScreen and score == &"":
+			var won: bool = (Game.m.winner == Match.Team.PEOPLE) != Game.m.player().is_upyr
+			score = &"end_dawn" if won else &"end_dark"
+		elif s is PrologueScreen and score == &"":
+			score = Sfx.stage_music(&"day")
+	Sfx.set_music(score, fade)
 	Sfx.heartbeat(s.heart())
 	bubbles.clear()
 	bubbles.field = Rect2()
-	village.set_selected_house(-1)
-	village.set_house_going(PackedInt32Array(), false)
+	if _village != null:
+		_village.set_selected_house(-1)
+		_village.set_house_going(PackedInt32Array(), false)
+		_village.focus_map_marker(-1, -1)
+		_village.jobs_layer.suggested_job = -1
+		_village.jobs_layer.focus_job(-1)
 	s.setup(Game.m, Game.director)
 	s.intent.connect(handle_intent.bind(s))
 	host.show_screen(s)
@@ -406,11 +450,18 @@ func _frame_field(s: Screen) -> void:
 	frame_busy -= 1
 	if not is_instance_valid(s) or s != host.current:
 		return
+	var visible_field := s.field_ratio() > 0.0 and s.door_open() < 0.0
+	if not visible_field and _village == null:
+		field_screen = s
+		return
 	var dur := 0.0 if Juice.instant else 0.6
 	village.set_open_count(Game.m.config.shelters if Game.m != null else Save.config.shelters)
-	var visible_field := s.field_ratio() > 0.0 and s.door_open() < 0.0
+	if _field_fade != null:
+		_field_fade.kill()
 	Diag.step("поле: %s" % ("кадр" if visible_field else "скрыто"))
 	if visible_field:
+		village.show()
+		village.process_mode = Node.PROCESS_MODE_INHERIT
 		var r := s.field_rect_local()
 		r.position += host.global_position
 		var me_fig: VillagerFigure = village.crowd.figures.get(0) if Game.m != null else null
@@ -424,7 +475,7 @@ func _frame_field(s: Screen) -> void:
 		village.jobs_layer.visible = is_day
 		bubbles.field = r
 		village.set_mood(s.mood().x, 0.0 if Juice.instant else s.mood_duration())
-		_tween_to(village, "modulate:a", 1.0, dur)
+		_fade_field(true, dur)
 		_tween_to(scrim, "field_top", r.position.y, dur)
 		_tween_to(scrim, "top", r.end.y, dur)
 		_tween_to(scrim, "strength", 1.0, dur)
@@ -432,9 +483,27 @@ func _frame_field(s: Screen) -> void:
 		village.follow = null
 		village.parallax = false
 		village.jobs_layer.visible = false
-		_tween_to(village, "modulate:a", 0.0, dur * 0.6)
+		_fade_field(false, dur * 0.6)
 		_tween_to(scrim, "strength", 0.0, dur * 0.6)
 	field_screen = s
+
+
+func _fade_field(on: bool, duration: float) -> void:
+	var target := 1.0 if on else 0.0
+	if duration <= 0.0 or is_equal_approx(village.modulate.a, target):
+		village.modulate.a = target
+		if not on:
+			_suspend_field()
+		return
+	_field_fade = create_tween()
+	_field_fade.tween_property(village, "modulate:a", target, duration)
+	if not on:
+		_field_fade.tween_callback(_suspend_field)
+
+
+func _suspend_field() -> void:
+	village.hide()
+	village.process_mode = Node.PROCESS_MODE_DISABLED
 
 
 ## Следы прошедшей ночи на земле: кровь и следы к дверям лежат с утра до следующей ночи,
@@ -487,17 +556,19 @@ var default_village: VillageDef            ## деревня меню и быс�
 
 ## Меню и экраны вне партии: поле пустое, на нём родная деревня.
 func _home_village() -> void:
-	village.crowd.clear()
-	village.eyes.set_enabled(false)
 	_populated_for = null
-	village.set_branches_visible(true)
-	village.set_village(default_village, Save.config.shelters, L.houses())
-	village.set_traces(PackedVector2Array(), PackedVector2Array())
-	village.set_loss_houses({})
-	village.set_rain(false)
-	village.set_weather(Weather.for_menu())
-	village.set_flood(-1)
-	Sfx.set_weather_layer(village.weather_state)
+	var menu_weather := Weather.for_menu()
+	if _village != null:
+		_village.crowd.clear()
+		_village.eyes.set_enabled(false)
+		_village.set_branches_visible(true)
+		_village.set_village(default_village, Save.config.shelters, L.houses())
+		_village.set_traces(PackedVector2Array(), PackedVector2Array())
+		_village.set_loss_houses({})
+		_village.set_rain(false)
+		_village.set_weather(menu_weather)
+		_village.set_flood(-1)
+	Sfx.set_weather_layer(menu_weather)
 	Sfx.set_life(0.0, false)
 	Sfx.set_tension(0.0)
 
@@ -528,6 +599,16 @@ func _on_phase(phase: Match.Phase) -> void:
 	village.crowd.day_jobs = Game.m.jobs
 	village.set_talismans(Game.m.talisman)
 	village.set_tunnel(Game.m.tunnel)
+	if phase == Match.Phase.DOOR and host.current is NightScreen and not Juice.instant:
+		var boarding_match := Game.m
+		var boarding_screen := host.current
+		Game.hold(&"threshold_transition")
+		village.crowd.stage_boarding(boarding_match, true)
+		await Juice.wait(0.66)
+		if Game.m == boarding_match:
+			Game.release(&"threshold_transition")
+		if Game.m != boarding_match or Game.m.phase != phase or host.current != boarding_screen:
+			return
 	village.crowd.sync(Game.m, phase)
 	village.eyes.set_enabled(phase == Match.Phase.NIGHT or phase == Match.Phase.DOOR)
 	# ночью горит столько фонарей, сколько фонарного масла удалось собрать
@@ -891,6 +972,8 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 				return
 			# Расширенная зона дела не перехватывает касание жителя.
 			if ji >= 0 and (vid < 0 or on_job_icon):
+				village.focus_map_marker(-1, -1)
+				village.jobs_layer.focus_job(ji)
 				_hint_done(sender, action)
 				if Game.m.player().is_upyr and Game.m.can_sabotage(ji):
 					(sender as DayScreen).job_actions(ji)
@@ -898,10 +981,19 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 					go_work(ji)
 				return
 			if vid < 0:
-				if day_play:
-					walk_player(data.pos)
+				if not day_play:
+					return
+				var house := village.house_at(data.pos)
+				if house >= 0 and not village.dead_house(house):
+					village.jobs_layer.focus_job(-1)
+					village.focus_map_marker(house, -1)
+					toast(L.t("day.shelter_use", {"name": village._title(house), "n": Game.m.config.capacity}))
+					return
+				walk_player(data.pos)
 				return
 			var v := Game.m.get_villager(vid)
+			village.jobs_layer.focus_job(-1)
+			village.focus_map_marker(-1, vid)
 			_hint_done(sender, action)
 			village.crowd.figures[vid].poke()
 			Juice.haptic(Juice.Haptic.TAP)
@@ -915,8 +1007,6 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 
 
 func _new_game_audio_cue() -> void:
-	Sfx.set_music(&"", 0.2)
-	Sfx.set_ambience(&"", 0.2)
 	Sfx.play(&"latch", 0.9, -5.0)
 
 
@@ -937,22 +1027,30 @@ func _pan_field(sender: Screen, dx: float) -> void:
 	village.pan_by(-dx / maxf(0.1, village.scale.x))
 
 
-func walk_player(global_pos: Vector2) -> void:
+func walk_player(global_pos: Vector2, after: Callable = Callable()) -> bool:
 	var cr := village.crowd
 	if not cr.figures.has(0):
-		return
+		return false
 	village.resume_follow()
 	_walk_gen += 1
 	Game.cancel_player_job()
 	cr.at_job.erase(0)
 	var target := cr.walk_clamp(village.to_local(global_pos))
-	(cr.figures[0] as VillagerFigure).walk_to(target)
+	var player := cr.figures[0] as VillagerFigure
+	var origin := player.position
+	var screen := host.current
+	return player.walk_to(target, func() -> void:
+		if host.current == screen and screen is DayScreen and Game.m != null and Game.m.phase == Match.Phase.DAY:
+			if player.position.distance_to(origin) >= 12.0:
+				(screen as DayScreen).movement_lesson_done()
+			if after.is_valid():
+				after.call())
 
 
 ## Игрок идёт к делу и, дойдя, берётся за него. sab — игрок-упырь идёт портить.
 func go_work(ji: int, sab: bool = false) -> void:
 	var cr := village.crowd
-	if Game.m == null or not cr.figures.has(0):
+	if Game.m == null or Game.m.phase != Match.Phase.DAY or not cr.figures.has(0) or ji < 0 or ji >= Game.m.jobs.size():
 		return
 	if not sab and not Game.m.job_available(ji):
 		toast(_done_text(ji))
@@ -964,25 +1062,25 @@ func go_work(ji: int, sab: bool = false) -> void:
 	var spot := cr.job_spot(ji, 0)
 	cr.at_job[0] = ji
 	Sfx.play(&"tap")
-	f.arrived.connect(func() -> void:
-		if gen == _walk_gen and Game.m != null and Game.m.phase == Match.Phase.DAY:
+	if not sab:
+		var kind := Game.m.jobs[ji].kind
+		var key := Game.m.resource_kind_key(kind)
+		if key.is_empty():
+			key = "box" if kind == JobDef.Kind.BOX else ("ward" if kind == JobDef.Kind.TALISMAN else "")
+		if not key.is_empty() and not Save.hint_seen("work_" + key):
+			Save.mark_hint("work_" + key)
+			toast(L.t("supply.tip." + key), 4.0)
+	var active_match := Game.m
+	var start_on_arrival := func() -> void:
+		if gen == _walk_gen and Game.m == active_match and Game.m.phase == Match.Phase.DAY:
 			if f.position.distance_to(spot) >= 2.0:
 				cr.at_job.erase(0)
 				toast(L.t("toast.job_unreachable"))
 			elif not Game.start_player_job(ji, sab):
 				toast(_done_text(ji))
-			elif not sab:
-				if host.current is DayScreen:
-					(host.current as DayScreen).work_lesson_done()
-				var kind := Game.m.jobs[ji].kind
-				var key := Game.m.resource_kind_key(kind)
-				if key.is_empty():
-					key = "box" if kind == JobDef.Kind.BOX else ("ward" if kind == JobDef.Kind.TALISMAN else "")
-				if not key.is_empty() and not Save.hint_seen("work_" + key):
-					Save.mark_hint("work_" + key)
-					toast(L.t("supply.tip." + key), 4.0)
-		, CONNECT_ONE_SHOT)
-	f.walk_to(spot)
+	if not f.walk_to(spot, start_on_arrival):
+		cr.at_job.erase(0)
+		toast(L.t("toast.job_unreachable"))
 
 
 func _done_text(ji: int) -> String:
@@ -1033,6 +1131,8 @@ func _on_job_finished(vid: int, ji: int, counted: bool, real: bool) -> void:
 		village.crowd.at_job.erase(0)
 		if counted:
 			Juice.haptic(Juice.Haptic.SUCCESS)
+			if host.current is DayScreen and not Game.m.resource_kind_key(Game.m.jobs[ji].kind).is_empty():
+				(host.current as DayScreen).work_lesson_done()
 	else:
 		village.crowd.leave_job(vid)
 
@@ -1055,12 +1155,14 @@ func _run_distance(vid: int, house: int) -> float:
 		return 200.0
 	var target := village.crowd.door_spot(house, 0)
 	var path := village.crowd.walk_route(f.position, target, house)
+	if path.is_empty():
+		return 0.0 if f.position.distance_to(target) < 2.0 else INF
 	var distance := 0.0
 	var previous := f.position
 	for point: Vector2 in path:
 		distance += previous.distance_to(point)
 		previous = point
-	return maxf(distance, f.position.distance_to(target))
+	return distance
 
 
 func _on_run() -> void:
@@ -1227,13 +1329,10 @@ func _on_back() -> void:
 
 ## Язык сменился: посёлок берёт названия домов и жителей своей страны, тема — шрифты под письменность.
 func relocalize() -> void:
-	if host.current is MenuScreen:
-		_home_village()
-	else:
-		village.titles = L.houses(village.def.houses_key)
-		village.crowd.book = L.looks()
-		_home_village()
-	village.queue_redraw()
+	if _village != null:
+		_village.crowd.book = L.looks()
+		_village.queue_redraw()
+	_home_village()
 	ThemeFactory.refresh_fonts()
 	ui.theme = ThemeFactory.build()
 

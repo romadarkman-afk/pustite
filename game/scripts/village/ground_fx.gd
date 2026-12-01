@@ -32,7 +32,6 @@ var _mat: ShaderMaterial
 var _grass: MultiMeshInstance2D
 var _grass_mat: ShaderMaterial
 var _grass_dry := false
-var _grass_key := ""
 
 
 func setup(v: VillageView, k: String) -> void:
@@ -51,7 +50,7 @@ func setup(v: VillageView, k: String) -> void:
 		_mat.set_shader_parameter("snow_tex", load(SNOW_TEX))
 		_mat.set_shader_parameter("mask_tex", mask_texture())
 		_mat.set_shader_parameter("ground_tex", view.ground_texture())
-		_mat.set_shader_parameter("area_size", area_rect.size)
+		_set_landscape_size()
 		_set_puddles()
 		_set_current()
 	else:
@@ -72,6 +71,7 @@ func refresh() -> void:
 	_mat.set_shader_parameter("area_size", area_rect.size)
 	if kind == "ground":
 		_mat.set_shader_parameter("ground_tex", view.ground_texture())
+		_set_landscape_size()
 		_set_puddles()
 		_set_current()
 		if _grass != null:
@@ -83,6 +83,13 @@ func refresh() -> void:
 ## Картинка земли, которую сейчас держит шейдер (для самотеста).
 func bound_ground() -> Texture2D:
 	return _mat.get_shader_parameter("ground_tex") as Texture2D
+
+
+func _set_landscape_size() -> void:
+	var center := view.def.square_center - area_rect.position
+	var radii := view.def.square_radii
+	_mat.set_shader_parameter("area_size", area_rect.size)
+	_mat.set_shader_parameter("square_area", Vector4(center.x, center.y, radii.x, radii.y))
 
 
 ## Бесшовный шум движка: один на запуск, 256×256.
@@ -109,14 +116,18 @@ func _set_puddles() -> void:
 
 
 func _set_current() -> void:
-	var key := view.def.ground
+	var key := view.water_mask_path
 	if not _water_masks.has(key):
 		var water := view.water_image()
 		_water_masks[key] = ImageTexture.create_from_image(water) if water != null else null
 	var mask := _water_masks[key] as Texture2D
 	_has_current = mask != null
 	_mat.set_shader_parameter("water_mask", mask)
-	_mat.set_shader_parameter("river_strength", 0.14 if _has_current and not simplified else 0.0)
+	_update_river_strength()
+
+
+func _update_river_strength() -> void:
+	_mat.set_shader_parameter("river_strength", (0.20 if simplified else 0.42) if _has_current else 0.0)
 
 
 ## Состояние погоды и время суток.
@@ -125,14 +136,16 @@ func update_state(s: Dictionary, night: float) -> void:
 	if kind == "ground":
 		var cover := float(s.get("cover", 0.0)) if active else 0.0
 		var wet := 0.0
-		if active and int(s.get("precip", Weather.Precip.NONE)) == Weather.Precip.RAIN:
+		var rain := active and int(s.get("precip", Weather.Precip.NONE)) == Weather.Precip.RAIN
+		if rain:
 			wet = clampf(float(s.get("power", 0.0)) * 1.6, 0.0, 1.0)
 		elif active:
 			wet = clampf(float(s.get("fog", 0.0)) * 0.35, 0.0, 0.5) + (0.35 if int(s.get("season", 0)) == Weather.Season.SPRING else 0.0)
 		_mat.set_shader_parameter("cover", cover)
 		_mat.set_shader_parameter("wet", wet)
+		_mat.set_shader_parameter("rain", float(s.get("power", 0.0)) if rain else 0.0)
 		_mat.set_shader_parameter("night", night)
-		var flowing := _has_current and not simplified
+		var flowing := _has_current
 		_rect.visible = cover > 0.01 or wet > 0.01 or flowing
 		_update_grass(s, night, active, cover)
 		visible = active or flowing
@@ -155,7 +168,7 @@ func set_simplified(on: bool) -> void:
 	if kind == "sky":
 		visible = visible and not on
 	else:
-		_mat.set_shader_parameter("river_strength", 0.14 if _has_current and not on else 0.0)
+		_update_river_strength()
 
 
 # =============================================================
@@ -185,7 +198,8 @@ func _build_grass(dry: bool) -> void:
 		_grass = null
 	_grass_dry = dry
 	var tex := load(GRASS_DRY if dry else GRASS_GREEN) as Texture2D
-	var spots := grass_spots(view.ground_image(), area_rect, absi(view.def.ground.hash()) + 17, MAX_TUFTS)
+	var clearing := Rect2(view.def.square_center - view.def.square_radii, view.def.square_radii * 2.0)
+	var spots := grass_spots(view.ground_image(), area_rect, absi(view.def.ground.hash()) + 17, MAX_TUFTS, clearing)
 	if tex == null or spots.is_empty():
 		return
 	var quad := QuadMesh.new()
@@ -218,7 +232,8 @@ func tuft_count() -> int:
 
 ## Где ставить траву: берём картинку земли и ищем зелёно-жёлтые пиксели вне дорожек и камня.
 ## Детерминированно: один и тот же посёлок всегда получает те же пучки.
-static func grass_spots(img: Image, rect: Rect2, seed_value: int, limit: int) -> PackedVector3Array:
+static func grass_spots(img: Image, rect: Rect2, seed_value: int, limit: int,
+		clearing: Rect2 = Rect2()) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	if img == null or img.is_empty():
 		return out
@@ -231,10 +246,15 @@ static func grass_spots(img: Image, rect: Rect2, seed_value: int, limit: int) ->
 		if out.size() >= limit:
 			break
 		var u := rng.randf()
-		var v := rng.randf()
+		var v := rng.randf_range(0.24, 1.0)
+		var at := rect.position + Vector2(u, v) * rect.size
+		if clearing.has_area():
+			var offset := (at - clearing.get_center()) / clearing.size * 2.0
+			if offset.length_squared() < 0.81:
+				continue
 		var c := img.get_pixel(clampi(int(u * iw), 0, iw - 1), clampi(int(v * ih), 0, ih - 1))
-		var greenish := c.h > 0.16 and c.h < 0.36 and c.s > 0.30 and c.v > 0.12 and c.v < 0.58
+		var greenish := c.h > 0.105 and c.h < 0.35 and c.s > 0.21 and c.v > 0.14 and c.v < 0.59
 		if not greenish:
 			continue
-		out.append(Vector3(rect.position.x + u * rect.size.x, rect.position.y + v * rect.size.y, rng.randf()))
+		out.append(Vector3(at.x, at.y, rng.randf()))
 	return out

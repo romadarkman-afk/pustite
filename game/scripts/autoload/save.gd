@@ -629,7 +629,11 @@ static func _memory_record(rec: Variant) -> Dictionary:
 	if raw_knew is Array or raw_knew is PackedInt32Array:
 		for k: Variant in raw_knew:
 			knew.append(int(k))
-	return {"ch": ch, "kind": kind, "who": int(d.who), "day": int(d.get("day", 0)), "knew": knew}
+	var clean := {"ch": ch, "kind": kind, "who": int(d.who), "day": int(d.get("day", 0)), "knew": knew}
+	var ready: Variant = d.get("ready")
+	if kind in ["provisions_steady", "provisions_mixed", "provisions_scarce"] and ready is int and ready >= 0 and ready <= Match.PROVISION_MASK:
+		clean["ready"] = ready
+	return clean
 
 
 func _migrate_config(cf: ConfigFile, from_schema: int) -> bool:

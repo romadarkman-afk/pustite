@@ -38,9 +38,10 @@ static func run() -> void:
 	ok += SelfTest._expect(fails, not bool(cfg.get_value(aab, "permissions/access_network_state", true)), "в AAB включено состояние сети")
 	ok += SelfTest._expect(fails, PackedStringArray(cfg.get_value(aab, "permissions/custom_permissions", PackedStringArray())).is_empty(), "в AAB есть свои разрешения")
 	# значки
-	for key: String in ["main_192x192", "adaptive_foreground_432x432", "adaptive_background_432x432"]:
+	for key: String in ["main_192x192", "adaptive_foreground_432x432", "adaptive_background_432x432", "adaptive_monochrome_432x432"]:
 		var ip := String(cfg.get_value(aab, "launcher_icons/" + key, ""))
 		ok += SelfTest._expect(fails, ip != "" and FileAccess.file_exists(ip), "у AAB нет значка %s" % key)
+		ok += SelfTest._expect(fails, ip == String(cfg.get_value(apk, "launcher_icons/" + key, "")), "значок %s отличается у APK и AAB" % key)
 	# ключи и пароли в файле быть не должны
 	var raw := FileAccess.get_file_as_string("res://export_presets.cfg")
 	for needle: String in ["keystore/release", "keystore/debug", "release_password", "release_user", "storepass"]:

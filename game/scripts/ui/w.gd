@@ -12,9 +12,19 @@ static func label(text: String, variation: StringName = &"Body") -> Label:
 	return l
 
 
-static func button(text: String, variation: StringName = &"Primary", min_h: int = ThemeFactory.TOUCH) -> Button:
+static func button(text: String, variation: StringName = &"Primary", min_h: int = ThemeFactory.TOUCH,
+		sound: StringName = &"auto") -> Button:
 	var b := _button(text, variation, min_h)
-	b.pressed.connect(func() -> void: Sfx.play(&"tap", randf_range(0.95, 1.08), -4.0))
+	b.pressed.connect(func() -> void:
+		var cue: StringName = b.get_meta("pressed_sound", sound)
+		if cue == &"auto":
+			cue = &"ui_select"
+			if b.toggle_mode or b.button_group != null:
+				cue = &"ui_switch"
+			elif b.theme_type_variation in [&"Primary", &"Danger"]:
+				cue = &"ui_confirm"
+		if cue != &"":
+			Sfx.play(cue))
 	return b
 
 
@@ -41,8 +51,6 @@ static func _button_state(b: Button, active: bool) -> void:
 		var old: Variant = b.get_meta("ui_state_tween")
 		if old is Tween and (old as Tween).is_running():
 			(old as Tween).kill()
-	if active:
-		Sfx.play(&"blip", 1.15, -14.0)
 	var tween := b.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	b.set_meta("ui_state_tween", tween)
 	tween.tween_property(b, "scale", Vector2.ONE * (1.018 if active else 1.0), 0.12)
@@ -104,6 +112,7 @@ static func icon_line(kind: String, text: String, variation: StringName = &"Body
 ## Кнопка «Подробнее»: открывает шторку с пояснениями. lines — функция, чтобы тексты собирались в момент нажатия.
 static func more(parent: Control, lines: Callable) -> Button:
 	var b := chip(L.t("ui.more"), &"Ghost")
+	b.set_meta("pressed_sound", &"")
 	b.name = "More"
 	b.size_flags_horizontal = Control.SIZE_SHRINK_END
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER

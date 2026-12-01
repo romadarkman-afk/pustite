@@ -21,6 +21,11 @@ uniform vec4 anat2 = vec4(0.0, 0.1, 0.07, 1.0);           // 1 если ноги
 uniform vec4 legs_anim = vec4(0.0);                       // угол левой и правой ноги (рад, плюс вперёд), подъём стопы левой и правой (единицы)
 uniform vec4 body_anim = vec4(0.0);                       // опускание всего тела (вниз плюс), смещение таза вбок, подъём груди на вдохе, наклон верха вокруг пояса (рад, плюс вперёд)
 uniform vec4 head_anim = vec4(0.0);                       // поворот головы вокруг шеи (рад), сдвиг вбок, сдвиг по высоте, резерв
+uniform vec4 foot_travel = vec4(0.0);                     // сдвиг подошв по плоскости маршрута
+uniform float rig_gait = 1.0;                            // 0 у покадровой боковой походки
+uniform bool protect_profile = false;
+uniform vec2 wrist_at = vec2(16.0, -40.0);
+uniform vec2 wrist_travel = vec2(0.0);                    // движение рабочей кисти в пикселях спрайта
 
 vec2 rot2(vec2 v, float a) {
 	float c = cos(a);
@@ -55,6 +60,16 @@ void vertex() {
 	ql = mix(ql, al + rot2(ql - al, -0.85 * legs_anim.x), ft);
 	qr = mix(qr, ar + rot2(qr - ar, -0.85 * legs_anim.y), ft);
 	p += leg * (wl * (ql - VERTEX) + wr * (qr - VERTEX));
+	float contact = smoothstep(anat.x, 1.0, y);
+	vec2 travel = mix(foot_travel.xy, foot_travel.zw, wr);
+	if (protect_profile) {
+		// Когда ботинки на исходнике перекрыты, сетка не должна менять порядок вершин.
+		float half_width = max(anat2.y * fig.x, 1.0);
+		float spread = abs(foot_travel.x - foot_travel.z);
+		float clamp_stride = min(1.0, half_width * 0.98 / max(spread, 0.01));
+		travel = mix((foot_travel.xy + foot_travel.zw) * 0.5, travel, clamp_stride);
+	}
+	p += travel * contact * rig_gait;
 	// таз уходит вбок над опорной ногой, стопы остаются на земле
 	p.x += body_anim.y * (1.0 - smoothstep(anat.x, 1.0, y));
 	// на вдохе грудь и плечи поднимаются, к поясу всё меньше
@@ -65,7 +80,9 @@ void vertex() {
 	neck += rot2(neck - waist, body_anim.w) - (neck - waist);   // шея едет вместе с наклоном корпуса
 	neck.x += body_anim.y;
 	p += head * (rot2(p - neck, head_anim.x) - (p - neck) + head_anim.yz);
-	p.y += body_anim.x;
+	p.y += body_anim.x * (1.0 - smoothstep(anat.x, 1.0, y));
+	vec2 wrist_delta = (VERTEX - wrist_at) / (fig * vec2(0.18, 0.14));
+	p += wrist_travel * exp(-dot(wrist_delta, wrist_delta));
 	VERTEX = p;
 }
 

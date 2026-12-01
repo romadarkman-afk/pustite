@@ -801,6 +801,11 @@ func chapter_lines() -> Array[ChatLine]:
 		out.append_array(act_two_lines())
 	if chapter_id != "a1c2" or m.day != 1:
 		return out
+	if Game.m == m and Game.scenes_done.has("fog_arrivals"):
+		for v: Villager in m.alive_bots():
+			if v.guest_id in ["soldier", "widow"]:
+				out.append(ChatLine.say(v, L.t("sc.fog.practice")))
+				return out
 	var river_choice := Campaign.river_choice()
 	if river_choice in ["answer", "silent"]:
 		for ferry: Villager in m.alive_bots():
@@ -971,16 +976,15 @@ func secret_listing() -> void:
 	var ally := pick_ally()
 	if ally == null:
 		return
-	ally_id = ally.id
-	m.betrayer_id = ally.id
 	var target: Villager = ally if ally.is_upyr else null
 	if target == null:
 		for u: Villager in m.alive_bots():
 			if u.is_upyr and u != ally:
 				target = u
 				break
-	if target != null:
-		m.train_add(ally, target, true)
+	if target != null and m.train_add(ally, target, true):
+		ally_id = ally.id
+		m.betrayer_id = ally.id
 
 
 ## Днём двое жителей вписывают в список тех, кому больше всех верят.
@@ -1017,17 +1021,19 @@ func on_struck(v: Villager) -> ChatLine:
 
 ## Ответ игрока союзнику на перроне: выдать деревне или прикрыть.
 func betrayal_answer(choice: String) -> void:
-	var a := m.get_villager(ally_id)
-	if a == null:
+	var entry := m.train_betrayal()
+	if entry.is_empty():
 		return
+	var a := m.get_villager(m.betrayer_id)
 	if choice == "expose":
 		_bump(a.id, 1.2)
-		for e: Dictionary in m.train_list:
-			e.secret = false                     # подпись в списке теперь видят все
+		entry.secret = false
+		var rider := m.get_villager(int(entry.who))
+		m.clues.add("vouch", rider.id, L.t("clue.train", {"me": a, "who": rider}), {"source": a.id})
 		var judge := _pick_bystander([a])
 		if judge != null:
 			scene_lines.append(_say(judge, "AGREE_ACCUSE", a))
-	else:
+	elif choice == "cover":
 		brains[a.id].private_delta[0] = brains[a.id].private_delta.get(0, 0.0) - 0.8
 		var l := ChatLine.say(a, L.t("st.covered", {"me": a}))
 		l.emotion = "relieved"
@@ -1285,6 +1291,30 @@ func crossroads_answer(resident: Villager, choice: String) -> void:
 	if response.is_empty():
 		response = "Если придёшь ко мне ночью, я открою тебе дверь." if choice == "trust" else "Я понял. Буду решать сам."
 	scene_lines.append(ChatLine.say(resident, response))
+
+
+func ledger_first_answer(keeper: Villager, choice: String) -> void:
+	if choice == "copy":
+		m.clues.add("find", -1, L.t("sc.ledger.copied"), {"mystery": "mill_ledger"})
+	elif choice == "entrust" and keeper != null and keeper.alive and brains.has(keeper.id):
+		var b: BotBrain = brains[keeper.id]
+		b.private_delta[0] = b.private_delta.get(0, 0.0) - 0.28
+		m.clues.add("say", keeper.id, L.t("sc.ledger.held", {"who": keeper}),
+			{"mystery": "mill_ledger", "source": keeper.id})
+
+
+func ledger_reckoning(keeper: Villager, choice: String) -> void:
+	if keeper == null or not keeper.alive or not brains.has(keeper.id) or choice not in ["expose", "silence"]:
+		return
+	var b: BotBrain = brains[keeper.id]
+	if choice == "expose":
+		b.private_delta[0] = b.private_delta.get(0, 0.0) + 0.5
+		b.grudge[0] = b.grudge.get(0, 0.0) + 0.2
+		m.clues.add("find", -1, L.t("sc.ledger.cleared"), {"mystery": "mill_ledger", "source": keeper.id})
+	else:
+		b.private_delta[0] = b.private_delta.get(0, 0.0) - 0.25
+		m.clues.add("say", keeper.id, L.t("sc.ledger.hidden"),
+			{"mystery": "mill_ledger", "source": keeper.id})
 
 
 func board_answer(teller: Villager, choice: String) -> void:
@@ -1600,6 +1630,9 @@ func personal_talk(vid: int, choice: int) -> Array[ChatLine]:
 		var stay := ChatLine.say(v, L.fill(Phrases.pick("WANDER_STAY", rng, {"me": v}), {}))
 		stay.emotion = "relieved"
 		out.append(stay)
+	if (chapter_id == "a1c1" and m.day <= 2 and Game.m == m and not Game.first_contact
+			and m.job_available(m.job_index(&"lamp"))):
+		out.append(ChatLine.say(v, L.t("sc.m1.lamps")))
 	return out
 
 

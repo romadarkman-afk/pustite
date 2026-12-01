@@ -10,10 +10,12 @@ var supplies: SuppliesBadge
 var supply_info_button: Button
 var _supply_row: HBoxContainer
 var _question_prompt_open := false
+var _pending_question: ChatLine
+var _question_button: Button
 var _contact_hint: Label
 var _guide_contact: Control
 var _guide_target: VillagerFigure
-var _guide_pause: StringName
+var _guide_contact_copy: Label
 
 const ACTION_HEIGHT := 50
 
@@ -80,6 +82,22 @@ func build() -> void:
 		supply_info_button.custom_minimum_size = Vector2(48, 48)
 		supply_info_button.pressed.connect(func() -> void: InfoSheet.open(self, _supply_info()))
 		_supply_row.add_child(supply_info_button)
+		var labels_button := W.button("", &"Compact", 48)
+		labels_button.name = "MapLabels"
+		labels_button.custom_minimum_size = Vector2(48, 48)
+		labels_button.tooltip_text = L.t("day.map_labels")
+		labels_button.accessibility_name = labels_button.tooltip_text
+		labels_button.toggle_mode = true
+		labels_button.set_pressed_no_signal(Nav.village.show_all_markers)
+		var labels_icon := Glyph.make("map", 24)
+		labels_icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		labels_icon.position = Vector2(-12, -12)
+		labels_button.add_child(labels_icon)
+		labels_button.toggled.connect(func(selected: bool) -> void:
+			Nav.village.set_map_markers(selected)
+			labels_icon.modulate = ThemeFactory.LAMP if selected else Color.WHITE)
+		labels_icon.modulate = ThemeFactory.LAMP if labels_button.button_pressed else Color.WHITE
+		_supply_row.add_child(labels_button)
 		update_supplies()
 	var jr := W.hbox(10)
 	journal_button = W.button(L.t("day.journal"), &"Compact", ACTION_HEIGHT)
@@ -119,6 +137,13 @@ func build() -> void:
 		skip.pressed.connect(func() -> void: commit(Intent.END_DAY))
 		footer.add_child(skip)
 		return
+	_question_button = W.wrap(W.button("", &"Row", ACTION_HEIGHT))
+	_question_button.name = "AnswerResident"
+	_question_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_question_button.hide()
+	_question_button.pressed.connect(_open_resident_question)
+	body.add_child(_question_button)
+	_question_button.visibility_changed.connect(_fit_field_spacer)
 
 	Diag.step("день-экран: чат готов, кнопки")
 	var qb: Array[Button] = []
@@ -201,15 +226,22 @@ func setup_first_contact() -> void:
 
 
 func _show_work_lesson() -> void:
-	if Game.m.jobs.is_empty():
+	if Game.m.jobs.is_empty() or Save.hint_seen("guide_supplies") or not Nav.chapter_guides():
 		return
-	show_chapter_strip("supplies", "guide.work.short", [])
+	var index := m.job_index(&"lamp")
+	var start_with_lamp := index >= 0 and m.job_available(index)
+	Nav.village.jobs_layer.suggested_job = index if start_with_lamp else -1
+	Nav.village.jobs_layer.invalidate_markers()
+	show_chapter_strip("supplies", "guide.lamp.short" if start_with_lamp else "guide.work.short", [supply_info_button])
 
 
 func work_lesson_done() -> void:
 	if Nav.chapter_guides() and Save.hint_seen("guide_contact") and not Save.hint_seen("guide_supplies"):
 		Save.mark_hint("guide_supplies")
+		Nav.village.jobs_layer.suggested_job = -1
+		Nav.village.jobs_layer.invalidate_markers()
 		clear_chapter_strip()
+		show_chapter_strip("journal", "guide.journal.short", [journal_button, diary_button])
 
 
 func _show_contact_task() -> void:
@@ -219,32 +251,53 @@ func _show_contact_task() -> void:
 	if residents.is_empty():
 		return
 	var resident := residents[0]
+	for candidate: Villager in residents:
+		if candidate.anchor_id == 0:
+			resident = candidate
+			break
 	_guide_target = Nav.village.crowd.figures.get(resident.id)
 	if is_instance_valid(_guide_target):
 		_guide_target.set_highlight(true)
-	_guide_pause = StringName("contact_%d" % get_instance_id())
-	Game.hold(_guide_pause)
+		Nav.village.focus_map_marker(-1, resident.id)
 	var speak := W.wrap(W.button(L.t("guide.talk", {"name": resident.name}), &"RowOn", ACTION_HEIGHT))
 	speak.name = "GuideContact"
-	speak.pressed.connect(func() -> void: _personal_talk(resident))
+	speak.pressed.connect(func() -> void: _meet_guide(resident))
 	var skip := W.wrap(W.button(L.t("guide.skip"), &"Ghost", ACTION_HEIGHT))
 	skip.pressed.connect(func() -> void:
 		Save.mark_hint("guide_skip")
 		_clear_contact_guide())
 	var brief := W.vbox(6)
-	brief.add_child(W.label(L.t("guide.contact.short"), &"Small"))
+	_guide_contact_copy = W.label(_contact_copy(), &"Small")
+	brief.add_child(_guide_contact_copy)
 	brief.add_child(W.fit_row([speak, skip], 6))
 	_guide_contact = brief
 	body.add_child(_guide_contact)
 	_fit_field_spacer.call_deferred()
 
 
+func _contact_copy() -> String:
+	return L.t("guide.contact.short" if Save.hint_seen("guide_move") else "guide.move.short")
+
+
+func movement_lesson_done() -> void:
+	if is_instance_valid(_guide_contact_copy) and not Save.hint_seen("guide_move"):
+		Save.mark_hint("guide_move")
+		_guide_contact_copy.text = _contact_copy()
+
+
+func _meet_guide(resident: Villager) -> void:
+	var player: VillagerFigure = Nav.village.crowd.figures.get(0)
+	if not is_instance_valid(_guide_target) or not is_instance_valid(player) or player.position.distance_to(_guide_target.position) < 58.0:
+		_personal_talk(resident)
+		return
+	var target := _guide_target.position.move_toward(player.position, 32.0)
+	if not Nav.walk_player(Nav.village.to_global(target), _personal_talk.bind(resident)):
+		_personal_talk(resident)
+
+
 func _clear_contact_guide() -> void:
 	if is_instance_valid(_guide_target):
 		_guide_target.set_highlight(false)
-	if _guide_pause != &"":
-		Game.release(_guide_pause)
-		_guide_pause = &""
 	if is_instance_valid(_guide_contact):
 		_guide_contact.hide()
 		_guide_contact.queue_free()
@@ -252,8 +305,8 @@ func _clear_contact_guide() -> void:
 
 
 func _exit_tree() -> void:
-	if _guide_pause != &"":
-		Game.release(_guide_pause)
+	if _question_prompt_open:
+		Game.release(&"dialog")
 	if is_instance_valid(_guide_target):
 		_guide_target.set_highlight(false)
 
@@ -281,7 +334,7 @@ func hint_id() -> String:
 
 
 func hint_text() -> String:
-	return L.t("day.hint")
+	return L.t("guide.move.short")
 
 
 func hint_target() -> Rect2:
@@ -298,16 +351,29 @@ func on_clock_expired() -> void:
 
 
 ## Nav вызывает при каждой новой реплике.
-func append_line(_line: ChatLine) -> void:
+func append_line(line: ChatLine) -> void:
 	_update_journal()
-	if _line.asks_player and not _question_prompt_open:
-		_question_prompt_open = true
-		_answer_npc_question.call_deferred(_line)
+	if line.asks_player and line.speaker != null and is_instance_valid(_question_button):
+		_pending_question = line
+		_question_button.text = SocialContent.question_title(line.speaker.name)
+		if body.size.x > 0.0:
+			_question_button.size.x = body.size.x
+		_question_button.show()
+
+
+func _open_resident_question() -> void:
+	if _pending_question == null or _question_prompt_open:
+		return
+	var current := _pending_question
+	_pending_question = null
+	_question_button.hide()
+	_answer_npc_question(current)
 
 
 func _answer_npc_question(line: ChatLine) -> void:
 	if not is_inside_tree() or m == null or line.speaker == null or m.phase != Match.Phase.DAY:
 		return
+	_question_prompt_open = true
 	Game.hold(&"dialog")
 	# после утраты — свои ответы: оправдаться, извиниться, промолчать (TASK-010)
 	var quick := L.arr("react.answers") if line.question_kind == "grief" else SocialContent.question_answers(line.question_kind)
@@ -330,13 +396,24 @@ func _refresh_diary_badge() -> void:
 
 
 func open_journal() -> void:
+	_reading_lesson_done()
+	Sfx.play(&"page", 1.0, -4.0, &"UI")
 	JournalSheet.open(self, m.chat)
 
 
 func open_diary() -> DiarySheet:
+	_reading_lesson_done()
+	Sfx.play(&"page", 0.94, -4.0, &"UI")
 	var sheet := DiarySheet.open(self, m, director)
 	_refresh_diary_badge()
 	return sheet
+
+
+func _reading_lesson_done() -> void:
+	if not Nav.chapter_guides() or not Save.hint_seen("guide_supplies") or Save.hint_seen("guide_journal"):
+		return
+	Save.mark_hint("guide_journal")
+	clear_chapter_strip()
 
 
 ## Экстренный сбор: удар в колокол днём. Спросить, точно ли — он один на партию.

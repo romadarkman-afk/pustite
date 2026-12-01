@@ -15,6 +15,7 @@ static func open(parent: Control, lines: Array, lesson: bool = false, extra: Con
 	s.name = "InfoSheet"
 	parent.add_child(s)
 	s._build(lines, lesson, extra)
+	Sfx.play(&"ui_notice")
 	return s
 
 
@@ -32,6 +33,7 @@ func _build(lines: Array, lesson: bool, extra: Control) -> void:
 	dim.offset_bottom = 3000
 	dim.gui_input.connect(func(e: InputEvent) -> void:
 		if not lesson and ((e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed)):
+			Sfx.play(&"ui_cancel")
 			close())
 	add_child(dim)
 	var sheet := W.panel(&"Sheet")
@@ -60,11 +62,12 @@ func _build(lines: Array, lesson: bool, extra: Control) -> void:
 	box.minimum_size_changed.connect(fit)
 	resized.connect(fit)
 	fit.call_deferred()
-	var ok := W.button(L.t("ui.next" if lesson else "ui.close"), &"RowOn" if lesson else &"Ghost")
+	var ok := W.button(L.t("ui.next" if lesson else "ui.close"), &"RowOn" if lesson else &"Ghost",
+		ThemeFactory.TOUCH, &"ui_confirm" if lesson else &"ui_cancel")
 	ok.name = "CloseInfo"
 	ok.pressed.connect(func() -> void: close())
 	if lesson:
-		var skip := W.wrap(W.button(L.t("guide.skip"), &"Ghost", ThemeFactory.COMPACT_TOUCH))
+		var skip := W.wrap(W.button(L.t("guide.skip"), &"Ghost", ThemeFactory.COMPACT_TOUCH, &"ui_cancel"))
 		skip.name = "SkipLesson"
 		skip.pressed.connect(func() -> void: close(true))
 		layout.add_child(W.fit_row([skip, ok]))

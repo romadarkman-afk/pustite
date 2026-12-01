@@ -213,6 +213,16 @@ func campaign_records(m: Match, limit: int = 40) -> Array[Dictionary]:
 					out.append({"kind": "board_" + String(e.info.get("choice", "silent")), "who": -1, "day": e.day, "knew": []})
 				elif String(e.info.get("scene", "")) == "a2c3_miller":     # тайна мельника (TASK-022)
 					out.append({"kind": "miller_" + String(e.info.get("choice", "keep")), "who": -1, "day": e.day, "knew": []})
+				elif String(e.info.get("scene", "")) == "a2c1_ledger":
+					var choice := String(e.info.get("choice", ""))
+					if choice == "copy":
+						out.append({"kind": "ledger_copy", "who": -1, "day": e.day, "knew": []})
+					elif choice == "entrust":
+						rec = {"kind": "ledger_entrust", "who": e.target}
+				elif String(e.info.get("scene", "")) == "a2c2_ledger":
+					var choice := String(e.info.get("choice", ""))
+					if choice in ["expose", "silence"]:
+						out.append({"kind": "ledger_" + choice, "who": -1, "day": e.day, "knew": []})
 				elif String(e.info.get("scene", "")) == "a4c3_betray":     # союзник на перроне (TASK-034)
 					out.append({"kind": "betray_" + String(e.info.get("choice", "cover")), "who": -1, "day": e.day, "knew": []})
 				elif String(e.info.get("scene", "")) == "a3c3_trial":      # суд в крипте (TASK-029)
@@ -250,5 +260,6 @@ func campaign_records(m: Match, limit: int = 40) -> Array[Dictionary]:
 
 ## Порядок важности записей памяти кампании: при переполнении отрезается конец.
 const RANK: PackedStringArray = ["react_revenge", "react_accuse", "react_defend", "react_withdraw", "refused_died",
+	"ledger_copy", "ledger_entrust", "ledger_expose", "ledger_silence",
 	"reckoning_confront", "reckoning_forgive", "kept_response_thank", "kept_response_doubt", "crossroads_trust", "crossroads_refuse", "story_1", "story_2", "broken", "exiled_by_you", "broke_you", "refused", "refused_you", "kept", "admitted", "listened",
 	"river_answer", "river_silent"]

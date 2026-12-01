@@ -15,6 +15,7 @@ var _whisper_in := 4.0
 var _fidget_clock := 2.0
 var _life_rng := RandomNumberGenerator.new()
 var _label_layout_clock := 0.0
+var _indoors: Dictionary[int, int] = {}
 var place_grade := Color.WHITE
 var _layout_heights: Array[float] = []    ## рост жителей текущей расстановки (имя закрыто телом того, кто стоит ближе)
 var whispers := 0               ## для самотеста
@@ -34,6 +35,7 @@ func clear() -> void:
 		f.queue_free()
 	figures.clear()
 	ring.clear()
+	_indoors.clear()
 	day_life = false
 	_fidget_clock = 2.0
 	for n: Npc in npcs.values():
@@ -86,8 +88,9 @@ func populate(m: Match) -> void:
 		heights.append(f.look.height if f.look != null else 1.0)
 	var spots := layout_day(widths, heights)
 	for i in range(figs.size()):
-		figs[i].position = spots[i]
-		ring[m.villagers[i].id] = spots[i]
+		var ground := walk_clamp(spots[i])
+		figs[i].position = ground
+		ring[m.villagers[i].id] = ground
 	for id: String in m.all_npcs():
 		if not Npc.has_def(id):
 			continue
@@ -95,6 +98,7 @@ func populate(m: Match) -> void:
 		n.setup(id)
 		n.modulate = _figure_tint()
 		add_child(n)
+		n.position = walk_clamp(n.position)
 		n.set_weather_fx(fx_frost, fx_wet)
 		npcs[id] = n
 		if npc == null:
@@ -337,7 +341,7 @@ func _layout_day(widths: Array[float], wide: bool, walls: Array[Rect2]) -> Array
 	if widths.is_empty():
 		return out
 	var w0 := maxf(widths[0], MIN_W) + GAP
-	out[0] = Vector2(c.x, a_y)
+	out[0] = walk_clamp(Vector2(c.x, a_y))
 	var a_left := c.x - w0 * 0.5
 	var a_right := c.x + w0 * 0.5
 	var b_left := c.x - WELL_GAP
@@ -460,7 +464,32 @@ func door_spots(house: int, n: int, avoid: Array[Rect2] = []) -> Array[Vector2]:
 			return got
 		if got.size() > best.size():
 			best = got
+	if best.size() < n:
+		_fill_queue(house, n, best, avoid)
 	return best
+
+
+func _fill_queue(house: int, count: int, spots: Array[Vector2], avoid: Array[Rect2]) -> void:
+	var threshold := navigation().entry(house)
+	if not threshold.is_finite():
+		return
+	var occupied := avoid.duplicate()
+	for p: Vector2 in spots:
+		occupied.append(slot_rect(p, QUEUE_COL - 2.0))
+	var walls := _walk_walls(house)
+	var candidates: Array[Vector2] = []
+	for y in range(194, 511, 12):
+		for x in range(roundi(VillageView.SAFE_X.x), roundi(VillageView.SAFE_X.y) + 1, 12):
+			candidates.append(Vector2(x, y))
+	candidates.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.distance_squared_to(threshold) < b.distance_squared_to(threshold))
+	for p: Vector2 in candidates:
+		var rect := slot_rect(p, QUEUE_COL - 2.0)
+		if _free(rect, occupied) and not _hidden(p) and not _point_in_walls(p, walls):
+			spots.append(p)
+			occupied.append(rect)
+			if spots.size() >= count:
+				return
 
 
 func _door_rows(house: int, n: int, per_row: int, avoid: Array[Rect2]) -> Array[Vector2]:
@@ -506,15 +535,24 @@ func _door_rows(house: int, n: int, per_row: int, avoid: Array[Rect2]) -> Array[
 
 ## Места очереди по порядку: первое — ближе всех к двери (там стоит хозяин), дальше — дальше.
 func queue_spots(house: int, n: int, avoid: Array[Rect2] = []) -> Array[Vector2]:
-	var spots := door_spots(house, n, avoid)
-	var door: Vector2 = view.def.shelters[house].pos
+	var door := navigation().entry(house)
+	if n <= 0 or not door.is_finite():
+		return []
+	var reserved: Array[Rect2] = avoid.duplicate()
+	var threshold := slot_rect(door, QUEUE_COL - 2.0)
+	var first := _free(threshold, reserved)
+	if first:
+		reserved.append(threshold)
+	var spots := door_spots(house, n - int(first), reserved)
 	spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(door) < b.distance_squared_to(door))
+	if first:
+		spots.push_front(door)
 	return spots
 
 
 func door_spot(house: int, k: int) -> Vector2:
 	var spots := door_spots(house, k + 1, _avoid())
-	return spots[k] if k < spots.size() else view.def.shelters[house].pos
+	return spots[k] if k < spots.size() else navigation().entry(house)
 
 
 func _avoid() -> Array[Rect2]:
@@ -527,7 +565,8 @@ func figure_at(global_pos: Vector2) -> int:
 	var best_d := INF
 	for vid: int in figures:
 		var f: VillagerFigure = figures[vid]
-		if not f.visible or f.state == VillagerFigure.State.DEAD or f.state == VillagerFigure.State.GONE:
+		if not f.visible or f.occluded or f.shelter_position == VillagerFigure.ShelterPosition.INSIDE \
+			or f.state == VillagerFigure.State.DEAD or f.state == VillagerFigure.State.GONE:
 			continue
 		var r := f.hit_rect_global()
 		if r.has_point(global_pos):
@@ -545,174 +584,79 @@ var at_job: Dictionary[int, int] = {}      ## кто сейчас у каког�
 var day_jobs: Array[JobDef] = []           ## дела сегодняшнего дня — Nav ставит в начале дня
 
 
-## Куда можно ходить: площадь с небольшим запасом по краям. Точку за её пределами
-## притягивает к краю — так фигурка не уходит в дома и за реку.
+var _terrain: VillageNavigation
+var _terrain_map: VillageDef
+var _terrain_bank := ""
+
+
+func navigation() -> VillageNavigation:
+	if _terrain == null or _terrain_map != view.def or _terrain_bank != view.water_mask_path:
+		_terrain_map = view.def
+		_terrain_bank = view.water_mask_path
+		_terrain = VillageNavigation.new()
+		_terrain.setup(view)
+	return _terrain
+
+
+func play_footfall(figure: VillagerFigure) -> void:
+	if Game.m == null or Game.m.phase not in [Match.Phase.DAY, Match.Phase.NIGHT] or not figure.at_field_edge_or_inside():
+		return
+	var player: VillagerFigure = figures.get(0)
+	if not is_instance_valid(player):
+		return
+	var distance := player.position.distance_to(figure.position)
+	if not figure.is_player and distance > 105.0:
+		return
+	var at := figure.position
+	var surface: StringName = &"step_dirt"
+	var rainy := int(view.weather_state.get("precip", Weather.Precip.NONE)) == Weather.Precip.RAIN
+	if rainy or view.water_at(at + Vector2(-12, 0)) or view.water_at(at + Vector2(12, 0)):
+		surface = &"step_wet"
+	elif view.snow_cover > 0.25:
+		surface = &"step_snow"
+	for i in view.open_count:
+		if navigation().entry(i).distance_squared_to(at) < 24.0 * 24.0:
+			surface = &"step_wood"
+			break
+	Sfx.footfall(surface, figure.is_player, distance)
+
+
 func walk_clamp(p: Vector2) -> Vector2:
-	var c := view.def.square_center
-	var r := view.def.square_radii * Vector2(1.12, 1.22)
-	var d := (p - c) / r
-	if d.length() > 1.0:
-		d = d.normalized()
-		p = c + d * r
-	p.x = clampf(p.x, VillageView.SAFE_X.x, VillageView.SAFE_X.y)
-	var walls := _walk_walls()
-	return open_ground(p, walls, c, r)
-
-
-## Рабочая точка должна быть на проходе, даже когда исходная позиция в данных карты перекрыта постройкой.
-func open_ground(p: Vector2, walls: Array[Rect2], c: Vector2, r: Vector2) -> Vector2:
-	if _point_in_walls(p, walls) or view.water_at(p):
-		var found := false
-		for radius in range(1, 33):
-			for step in range(16):
-				var a := TAU * float(step) / 16.0
-				var candidate := p + Vector2(cos(a), sin(a)) * float(radius * 6)
-				if candidate.x < VillageView.SAFE_X.x or candidate.x > VillageView.SAFE_X.y:
-					continue
-				if ((candidate - c) / r).length() > 1.0 or _point_in_walls(candidate, walls) or view.water_at(candidate):
-					continue
-				p = candidate
-				found = true
-				break
-			if found:
-				break
-	return p
+	var result := navigation().nearest_ground(p)
+	return result if result.is_finite() else navigation().nearest_ground(view.def.square_center)
 
 
 func _point_in_walls(p: Vector2, walls: Array[Rect2]) -> bool:
+	if not navigation().is_walkable(p):
+		return true
 	for wall: Rect2 in walls:
 		if wall.has_point(p):
 			return true
 	return false
 
 
-## Проложить путь по площади: фасады домов непроходимы, у нужной двери остаётся проход.
 func walk_route(from: Vector2, destination: Vector2, door_house: int = -1) -> PackedVector2Array:
+	var terrain := navigation()
 	var target := destination
-	var direct := PackedVector2Array([target])
-	var walls := _walk_walls(door_house)
-	# У декоративных построек есть нижний напуск. Добавляем его только в маршруте,
-	# когда обе точки остаются снаружи. Очередь у входа использует исходный порог.
-	for house: HouseDef in view.def.decor:
-		var extra := view.house_occlusion_rect(house).grow_individual(2.0, 0.0, 2.0, 4.0)
-		if not extra.has_point(from) and not extra.has_point(target):
-			walls.append(extra)
-	if _segment_clear(from, target, walls):
-		return direct
-
-	const CELL := 16.0
-	const GRID := Vector2i(45, 38)
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(Vector2i.ZERO, GRID)
-	grid.cell_size = Vector2(CELL, CELL)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
-	grid.update()
-	for wall: Rect2 in walls:
-		var lo := Vector2i(maxi(0, floori(wall.position.x / CELL)), maxi(0, floori(wall.position.y / CELL)))
-		var hi := Vector2i(mini(GRID.x, ceili(wall.end.x / CELL)), mini(GRID.y, ceili(wall.end.y / CELL)))
-		for y in range(lo.y, hi.y):
-			for x in range(lo.x, hi.x):
-				var id := Vector2i(x, y)
-				if wall.has_point(grid.get_point_position(id)):
-					grid.set_point_solid(id, true)
-	if view.water_image() != null:
-		for y in range(GRID.y):
-			for x in range(GRID.x):
-				var id := Vector2i(x, y)
-				if view.water_at(grid.get_point_position(id)):
-					grid.set_point_solid(id, true)
-	var start_id := _free_cell(grid, from, CELL, GRID)
-	var end_id := _free_cell(grid, target, CELL, GRID)
-	if grid.is_point_solid(start_id) or grid.is_point_solid(end_id):
-		return PackedVector2Array([from])
-	var cells: Array[Vector2i] = grid.get_id_path(start_id, end_id, true)
-	if cells.is_empty():
-		return PackedVector2Array([from])
-	var raw: Array[Vector2] = []
-	for i in range(cells.size()):
-		raw.append(grid.get_point_position(cells[i]))
-	raw.append(target)
-	var smooth := PackedVector2Array()
-	var anchor := from
-	while not raw.is_empty():
-		var far := -1
-		for i in range(raw.size() - 1, -1, -1):
-			if _segment_clear(anchor, raw[i], walls):
-				far = i
-				break
-		if far < 0:
-			return smooth if not smooth.is_empty() else PackedVector2Array([from])
-		var next: Vector2 = raw[far]
-		smooth.append(next)
-		anchor = next
-		raw = raw.slice(far + 1)
-	return smooth if not smooth.is_empty() else PackedVector2Array([from])
+	if not terrain.is_walkable(target):
+		target = terrain.entry(door_house) if door_house >= 0 else terrain.nearest_ground(target)
+	if not target.is_finite():
+		return PackedVector2Array()
+	return terrain.path(from, target)
 
 
-func _free_cell(grid: AStarGrid2D, p: Vector2, cell: float, dimensions: Vector2i) -> Vector2i:
-	var center := Vector2i(clampi(floori(p.x / cell), 0, dimensions.x - 1), clampi(floori(p.y / cell), 0, dimensions.y - 1))
-	if not grid.is_point_solid(center):
-		return center
-	for radius in range(1, 8):
-		for y in range(-radius, radius + 1):
-			for x in range(-radius, radius + 1):
-				if maxi(absi(x), absi(y)) != radius:
-					continue
-				var candidate := center + Vector2i(x, y)
-				if candidate.x >= 0 and candidate.y >= 0 and candidate.x < dimensions.x and candidate.y < dimensions.y and not grid.is_point_solid(candidate):
-					return candidate
-	return center
-
-
-const DOOR_GAP_DEPTH := 40.0    ## глубина прохода к двери: от порога вглубь, не сквозь дом
-
-
+## У опустевшего дома никого не ставим в очередь. Само основание здания остаётся
+## в физической геометрии независимо от состояния, а обычный проход перед ним открыт.
 func _walk_walls(door_house: int = -1) -> Array[Rect2]:
 	var out: Array[Rect2] = []
-	var houses: Array[HouseDef] = []
-	houses.append_array(view.def.shelters)
-	houses.append_array(view.def.decor)
-	for i in range(houses.size()):
-		var h: HouseDef = houses[i]
-		var footprint := view.house_occlusion_rect(h)
-		if i != door_house:
-			out.append(footprint)
-			continue
-		# Только выбранный вход получает проход, и только спереди: через весь дом от задней стены не пройти.
-		var door := view.door_rect(h)
-		var gap_width := maxf(door.size.x + 34.0, 48.0)
-		var gap_depth := minf(DOOR_GAP_DEPTH, footprint.size.y)
-		var gap := Rect2(door.get_center().x - gap_width * 0.5, footprint.end.y - gap_depth,
-			gap_width, gap_depth)
-		gap = gap.intersection(footprint)
-		if gap.size.x <= 0.0 or gap.size.y <= 0.0:
-			out.append(footprint)
-			continue
-		# Над проходом стена сплошная, по бокам от прохода тоже.
-		out.append(Rect2(footprint.position, Vector2(footprint.size.x, footprint.size.y - gap.size.y)))
-		if gap.position.x > footprint.position.x:
-			out.append(Rect2(Vector2(footprint.position.x, gap.position.y), Vector2(gap.position.x - footprint.position.x, gap.size.y)))
-		if gap.end.x < footprint.end.x:
-			out.append(Rect2(Vector2(gap.end.x, gap.position.y), Vector2(footprint.end.x - gap.end.x, gap.size.y)))
-	# Основание колодца лежит ниже навеса и остаётся твёрдым на всех картах.
-	out.append(Rect2(view.def.well + Vector2(-31, -34), Vector2(62, 45)))
-	# перед дверью пустого дома погибшего никто не стоит и не ходит (TASK-079)
 	for i in range(view.def.shelters.size()):
 		if i != door_house and view.dead_house(i):
 			out.append(view.dead_zone(i))
 	return out
 
 
-func _segment_clear(a: Vector2, b: Vector2, walls: Array[Rect2]) -> bool:
-	var steps := maxi(1, ceili(a.distance_to(b) / 6.0))
-	for i in range(steps + 1):
-		var p := a.lerp(b, float(i) / float(steps))
-		if view.water_at(p):
-			return false
-		for wall: Rect2 in walls:
-			if wall.has_point(p):
-				return false
-	return true
+func _segment_clear(a: Vector2, b: Vector2, _walls: Array[Rect2]) -> bool:
+	return navigation().segment_clear(a, b)
 
 
 ## Место у дела: первый работник встаёт на само место, следующие — по бокам.
@@ -735,10 +679,10 @@ func send_to_job(vid: int, ji: int) -> void:
 	at_job[vid] = ji
 	f.set_working(false)
 	var t := VillagerFigure.tool_for(day_jobs[ji].kind) if ji >= 0 and ji < day_jobs.size() else ""
-	f.arrived.connect(func() -> void:
+	if not f.walk_to(spot, func() -> void:
 		if at_job.get(vid, -1) == ji and f.position.distance_to(spot) < 2.0:
-			f.set_working(true, t), CONNECT_ONE_SHOT)
-	f.walk_to(spot)
+			f.set_working(true, t)):
+		at_job.erase(vid)
 
 
 ## Дело закончено: бот возвращается на своё место у колодца.
@@ -905,23 +849,52 @@ func _run_to_spot(vid: int, spot: Vector2, timing: Callable, door_house: int) ->
 	if f.position.distance_to(spot) <= 2.0 and f.state == VillagerFigure.State.IDLE:
 		return
 	var tm: Vector2 = timing.call(vid)
-	f.run_to(spot, tm.x, tm.y, door_house)
+	f.run_to(spot, tm.x, tm.y, door_house, f.wait_at_shelter)
+
+
+func stage_boarding(m: Match, animated: bool) -> void:
+	for seat: Match.Seat in m.seats:
+		var threshold := navigation().entry(seat.house)
+		var entry_id := seat.house
+		for resident in seat.inside():
+			if resident == null or not resident.alive or not figures.has(resident.id):
+				continue
+			_indoors[resident.id] = entry_id
+			var open_door := func() -> void: view.pulse_threshold(entry_id)
+			figures[resident.id].enter_shelter(threshold, animated, open_door if animated else Callable())
 
 
 func sync(m: Match, phase: Match.Phase) -> void:
 	stop_all_work()
 	for n: Npc in npcs.values():
 		n.visible = phase in [Match.Phase.DAY, Match.Phase.VOTE, Match.Phase.MORNING, Match.Phase.PROLOGUE]   # ночью хозяин у себя
-	var at_house: Dictionary[int, int] = {}
+	if phase in [Match.Phase.DOOR, Match.Phase.MORNING]:
+		stage_boarding(m, false)
 	for v: Villager in m.villagers:
 		var f: VillagerFigure = figures.get(v.id)
 		if f == null:
 			continue
 		if not v.alive:
+			if _indoors.has(v.id):
+				var point := navigation().entry(_indoors[v.id])
+				f.restore_alive(point if point.is_finite() else ring[v.id])
+				_indoors.erase(v.id)
 			if v.exiled:
 				f.walk_off(-1.0 if f.position.x < view.def.square_center.x else 1.0)
 			else:
 				f.die()
+			continue
+		if _indoors.has(v.id):
+			if phase == Match.Phase.DAY:
+				var house: int = _indoors[v.id]
+				_indoors.erase(v.id)
+				view.pulse_threshold(house)
+				f.exit_shelter(navigation().entry(house), ring[v.id])
+			else:
+				continue
+			f.fidgets_on = true
+			f.fidgets_managed = true
+			f.set_cold(false)
 			continue
 		if f.state in [VillagerFigure.State.DEAD, VillagerFigure.State.GONE] or not f.visible or (f.body != null and not f.body.visible):
 			f.restore_alive(ring.get(v.id, f.position))
@@ -998,7 +971,10 @@ func _layout_name_plaques() -> void:
 	if view == null or view._field.size.x <= 0.0 or view._field.size.y <= 0.0:
 		return
 	var field := view._field.grow(-5.0)
+	var focus: VillagerFigure = figures.get(view.focused_resident, figures.get(0))
+	view.focus_around_actor(focus)
 	var ordered: Array[VillagerFigure] = []
+	var actor_boxes: Dictionary[VillagerFigure, Rect2] = {}
 	var blockers := view.hidden_zones()
 	for f: VillagerFigure in figures.values():
 		if is_instance_valid(f) and f.visible and f.state != VillagerFigure.State.GONE and f.at_field_edge_or_inside():
@@ -1006,7 +982,13 @@ func _layout_name_plaques() -> void:
 			if hidden != f.occluded:
 				f.occluded = hidden
 				f.tag.queue_redraw()
+			var show_name := not hidden and (view.show_all_markers or view.show_going or f.is_player or f == focus)
+			if f.map_show_name != show_name:
+				f.map_show_name = show_name
+				f.tag.queue_redraw()
 			if not hidden:
+				actor_boxes[f] = f.body_rect_global()
+			if show_name:
 				ordered.append(f)
 	ordered.sort_custom(func(a: VillagerFigure, b: VillagerFigure) -> bool:
 		if a.is_player != b.is_player:
@@ -1015,7 +997,7 @@ func _layout_name_plaques() -> void:
 	var occupied: Array[Rect2] = []
 	for i in range(view.open_count):
 		var plaque := view.shelter_label_rect_global(i)
-		if field.intersects(plaque):
+		if view.show_shelter_marker(i) and field.intersects(plaque):
 			occupied.append(plaque.grow(2.0))
 	var view_transform := view.get_global_transform_with_canvas()
 	for house: HouseDef in view.def.shelters:
@@ -1039,7 +1021,7 @@ func _layout_name_plaques() -> void:
 				occupied.append(sign.grow(4.0))
 	var candidates: Array[Vector2] = [Vector2.ZERO]
 	var xs: Array[float] = [0.0, -48.0, 48.0, -96.0, 96.0]
-	var ys: Array[float] = [0.0, 32.0, 64.0, 96.0, -64.0]
+	var ys: Array[float] = [0.0, 20.0, 38.0, 54.0, -42.0]
 	for y: float in ys:
 		for x: float in xs:
 			candidates.append(Vector2(x, y))
@@ -1060,10 +1042,10 @@ func _layout_name_plaques() -> void:
 			for other: Rect2 in occupied:
 				if rect.intersects(other):
 					cost += 10000.0 + rect.intersection(other).get_area()
-			for other_figure: VillagerFigure in ordered:
+			for other_figure: VillagerFigure in actor_boxes:
 				if other_figure == f:
 					continue
-				var body_rect := other_figure.body_rect_global()
+				var body_rect := actor_boxes[other_figure]
 				if rect.intersects(body_rect):
 					cost += 5000.0 + rect.intersection(body_rect).get_area()
 			if cost < best_cost:

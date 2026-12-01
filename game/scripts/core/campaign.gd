@@ -54,6 +54,7 @@ static func setup_match(m: Match, ch: Dictionary) -> void:
 	m.npc_id = String(ch.get("npc", ""))
 	m.force_upyr_story = int(ch.get("force_upyr", -1))
 	m.flood_day = int(ch.get("flood", -1))
+	m.flood_spare_ward = m.chapter_id == "a2c3" and ledger_flood_aid()
 	# тайна мельника (TASK-022): промолчал — мельник помог с оберегами в монастыре
 	m.talisman_whole = int(ch.get("act", 0)) == 3 and miller_choice() == "keep"
 	# акт III (TASK-026–030)
@@ -148,6 +149,33 @@ static func apply_provision_legacy(m: Match) -> void:
 					continue
 				m.feelings.add(v.id, Feelings.F.HOPE, -0.06)
 				m.feelings.add(v.id, Feelings.F.DESPAIR, 0.14)
+
+
+## Из «Прощания» учитываем реальные завершённые порции. На старом сохранении
+## можно подготовить припасы уже у мельницы, в первый день новой главы.
+static func ledger_material(m: Match) -> int:
+	var prepared := m.resource_readiness()
+	for rec: Dictionary in Save.campaign_memory:
+		if String(rec.get("ch", "")) == "a1c3" and String(rec.get("kind", "")).begins_with("provisions_"):
+			prepared |= int(rec.get("ready", 0))
+	for kind: int in [JobDef.Kind.LAMP, JobDef.Kind.WOOD, JobDef.Kind.FISH, JobDef.Kind.WATER]:
+		if prepared & Match.provision_bit(kind):
+			return kind
+	return -1
+
+
+static func ledger_record(chapter_id: String) -> Dictionary:
+	var kinds := ["ledger_copy", "ledger_entrust"] if chapter_id == "a2c1" else ["ledger_expose", "ledger_silence"]
+	for i in range(Save.campaign_memory.size() - 1, -1, -1):
+		var rec: Dictionary = Save.campaign_memory[i]
+		if String(rec.get("ch", "")) == chapter_id and kinds.has(String(rec.get("kind", ""))):
+			return rec
+	return {}
+
+
+static func ledger_flood_aid() -> bool:
+	var first := String(ledger_record("a2c1").get("kind", ""))
+	return first == "ledger_copy" or (first == "ledger_entrust" and String(ledger_record("a2c2").get("kind", "")) == "ledger_expose")
 
 
 ## Доверие группы переходит из главы в главу акта III (TASK-030): последняя запись "trust" в памяти.
@@ -500,7 +528,7 @@ static func finish(m: Match, ch: Dictionary, d: Director = null) -> Dictionary:
 			mem.append({"kind": "trust", "who": -1, "day": m.trust, "knew": []})   # доверие группы — в следующую главу акта
 		var provision_average := m.resource_average()
 		mem.append({"kind": "provisions_" + m.resource_grade(), "who": -1,
-			"day": roundi(provision_average * 100.0), "knew": []})
+			"day": roundi(provision_average * 100.0), "knew": [], "ready": m.resource_readiness()})
 		Save.record_chapter(String(ch.id), stars, lost, lost_guests, mem, d.campaign_bonds() if d != null else {})
 	return {"passed": passed, "stars": stars, "goals": g, "lost": lost, "lost_guests": lost_guests, "id": String(ch.id),
 		"replay": replay, "best": int(Save.campaign_stars.get(String(ch.id), 0))}

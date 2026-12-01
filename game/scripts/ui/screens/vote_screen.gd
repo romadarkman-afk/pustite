@@ -15,7 +15,9 @@ func field_ratio() -> float:
 
 
 func field_height(h: float) -> float:
-	return field_after_content(h)
+	# Длинный список жителей прокручивается. Нижняя часть площади остаётся читаемой.
+	var minimum := minf(h * 0.31, size.x * 0.46)
+	return maxf(field_after_content(h), minimum)
 
 
 func title() -> String:

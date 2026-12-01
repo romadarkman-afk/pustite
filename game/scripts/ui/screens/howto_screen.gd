@@ -59,6 +59,7 @@ func build() -> void:
 	W.clear(footer)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.alignment = BoxContainer.ALIGNMENT_BEGIN if then_play else BoxContainer.ALIGNMENT_CENTER
+	body.add_theme_constant_override("separation", 11)
 	var card: Array = PAGES[page]
 	art = HowToArt.new()
 	art.setup(String(card[2]))
@@ -69,10 +70,10 @@ func build() -> void:
 	body.add_child(art)
 
 	var heading := W.label(L.t(String(card[0])), &"Title")
-	heading.add_theme_font_size_override("font_size", ThemeFactory.fs(22))
+	heading.add_theme_font_size_override("font_size", ThemeFactory.fs(25))
 	body.add_child(heading)
 	var description := W.label(L.t(String(card[1])), &"Tale")
-	description.add_theme_font_size_override("font_size", ThemeFactory.fs(19))
+	description.add_theme_font_size_override("font_size", ThemeFactory.fs(21))
 	body.add_child(description)
 	if art.kind == "marks":
 		_mark_picker(card[3])
@@ -152,11 +153,12 @@ func _mark_picker(rows: Array) -> void:
 ## Иллюстрация занимает меньше места, чтобы текст и навигация оставались видны.
 func _size_art() -> void:
 	if is_instance_valid(art):
-		var minimum := 170.0 if art.kind in ["jobs", "marks"] else 138.0
+		var minimum := 174.0 if art.kind in ["jobs", "marks"] else 155.0
 		if then_play:
 			var rows: int = (PAGES[page][3] as Array).size()
-			var share := 0.32 if rows <= 3 else 0.19
-			var limit := 202.0 if art.kind == "marks" else 255.0
+			var dense := art.kind in ["jobs", "marks"] or rows > 3
+			var share := 0.29 if dense else 0.38
+			var limit := 300.0 if dense else 390.0
 			art.custom_minimum_size.y = clampf(size.y * share, minimum, limit)
 			return
 		fit_illustration(art, minimum, 0.58, 1.04)

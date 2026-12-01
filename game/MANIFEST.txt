@@ -24,6 +24,8 @@ config/village_station.tres
 export_presets.cfg
 project.godot
 scenes/boot.tscn
+scenes/qa_major_rework.tscn
+scenes/qa_cast_rework.tscn
 scripts/ai/bot_brain.gd
 scripts/ai/director.gd
 scripts/ai/intent_parser.gd
@@ -84,6 +86,8 @@ scripts/tests/sim_chapters.gd
 scripts/tests/slide_tests.gd
 scripts/tests/story_tests.gd
 scripts/tests/layout_smoke.gd
+scripts/tests/major_rework_probe.gd
+scripts/tests/cast_rework_probe.gd
 tests/light_benchmark.gd
 tests/light_benchmark.tscn
 scripts/ui/action_sheet.gd
@@ -92,6 +96,7 @@ scripts/ui/bubbles.gd
 scripts/ui/diary_sheet.gd
 scripts/ui/fit_row.gd
 scripts/ui/glyph.gd
+scripts/ui/photo_art.gd
 scripts/ui/hint.gd
 scripts/ui/howto_art.gd
 scripts/ui/info_sheet.gd
@@ -139,6 +144,7 @@ scripts/village/art.gd
 scripts/village/crowd.gd
 scripts/village/folk.gd
 scripts/village/folk_beast.gd
+scripts/village/folk_motion.gd
 scripts/village/folk_wear.gd
 scripts/village/ground_fx.gd
 scripts/village/house_def.gd
@@ -150,6 +156,8 @@ scripts/village/look_def.gd
 scripts/village/npc.gd
 scripts/village/village_def.gd
 scripts/village/village_prop.gd
+scripts/village/village_navigation.gd
+scripts/village/village_vegetation.gd
 scripts/village/village_view.gd
 scripts/village/villager_figure.gd
 scripts/village/weather_layer.gd
@@ -158,6 +166,9 @@ shaders/cloud_shadow.gdshader
 shaders/figure_weather.gdshader
 shaders/foliage_wind.gdshader
 shaders/grass_sway.gdshader
+shaders/canopy_wind.gdshader
+shaders/ground_surface.gdshader
+shaders/menu_depth.gdshader
 shaders/ground_weather.gdshader
 shaders/night_grade.gdshader
 shaders/slide_grade.gdshader

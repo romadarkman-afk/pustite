@@ -1,8 +1,7 @@
 class_name ThemeFactory
 extends RefCounted
 ## Один Theme на всё приложение. Узлы просто ставят theme_type_variation.
-## Стиль «уютный ужас»: глубокий фиолетово-чёрный фон, стеклянные панели,
-## тёплый янтарь, мягкий округлый шрифт Nunito (лицензия OFL, fonts/Nunito-OFL.txt).
+## Материалы интерфейса: тёмное дерево, патинированный металл, кожа переплёта.
 
 const NIGHT := Color("10151b")
 const PANEL := Color(0.105, 0.080, 0.065, 0.94)
@@ -98,7 +97,7 @@ static func build() -> Theme:
 	_label(t, "Clock", ui_font, 20, FROST, 0)
 	_label(t, "Danger", ui_font, 19, BLOOD, 5)
 
-	_button(t, "Primary", LAMP, Color("2a1606"), Color("ffe1a0"), 22)
+	_button(t, "Primary", Color("754829"), Color("fff2da"), Color("e0ac70"), 22)
 	_button(t, "Ghost", Color(1, 1, 1, 0.05), BONE, Color(1, 1, 1, 0.3), 20)
 	_button(t, "Danger", Color(BLOOD, 0.12), BLOOD, BLOOD, 20)
 	_button(t, "Row", PANEL, BONE, EDGE, 20)
@@ -139,7 +138,8 @@ static func build() -> Theme:
 	t.set_stylebox("slider", "HSlider", track)
 	t.set_stylebox("grabber_area", "HSlider", filled)
 	t.set_stylebox("grabber_area_highlight", "HSlider", filled)
-	var knob := _circle(38, LAMP)
+	var gear := PhotoArt.icon("gear")
+	var knob := ImageTexture.create_from_image(_scaled_thumb(gear, 32))
 	t.set_icon("grabber", "HSlider", knob)
 	t.set_icon("grabber_highlight", "HSlider", knob)
 
@@ -183,14 +183,24 @@ static func _box(bg: Color, border: Color, radius: int = 4, pad: int = 14) -> St
 
 static func _button(t: Theme, name: StringName, bg: Color, fg: Color, edge: Color, size: int, pad: int = 14) -> void:
 	t.set_type_variation(name, "Button")
-	t.set_stylebox("normal", name, _box(bg, edge, RADIUS, pad))
-	t.set_stylebox("hover", name, _box(bg, edge, RADIUS, pad))
-	t.set_stylebox("pressed", name, _box(bg.darkened(0.2) if bg.a > 0.2 else Color(1, 1, 1, 0.14), edge, RADIUS, pad))
-	t.set_stylebox("hover_pressed", name, _box(bg.darkened(0.2) if bg.a > 0.2 else Color(1, 1, 1, 0.14), edge, RADIUS, pad))
-	t.set_stylebox("disabled", name, _box(Color(bg, bg.a * 0.35), Color(edge, edge.a * 0.35), RADIUS, pad))
-	t.set_stylebox("focus", name, StyleBoxEmpty.new())
-	var focus := _box(bg, LAMP_D, RADIUS, pad)
-	focus.set_border_width_all(3)
+	var leather := name in [&"Ghost", &"Danger", &"ChipDead", &"ChipUpyr"]
+	var surface := &"leather" if leather else &"wood"
+	var shade := Color(bg.lightened(0.50), 0.89) if bg.a > 0.3 else Color(0.8, 0.78, 0.73, 0.86)
+	if name in [&"Primary", &"RowOn", &"ChipYou"]:
+		shade = Color(1.48, 1.27, 1.0)
+	if name in [&"Danger", &"ChipUpyr"]:
+		shade = Color(1.05, 0.66, 0.62)
+	var hover := Color(shade.r * 1.19, shade.g * 1.16, shade.b * 1.11, 1.0)
+	var pressed := shade.darkened(0.24)
+	t.set_stylebox("normal", name, PhotoArt.style(surface, shade, pad))
+	t.set_stylebox("hover", name, PhotoArt.style(surface, hover, pad))
+	t.set_stylebox("pressed", name, PhotoArt.style(surface, pressed, pad))
+	t.set_stylebox("hover_pressed", name, PhotoArt.style(surface, pressed, pad))
+	t.set_stylebox("disabled", name, PhotoArt.style(surface, Color(0.56, 0.57, 0.57, 0.64), pad))
+	var focus_edge := edge.lerp(LAMP_D, 0.76)
+	focus_edge.a = 0.92
+	var focus := _box(CLEAR, focus_edge, RADIUS, pad)
+	focus.set_border_width_all(2)
 	t.set_stylebox("focus", name, focus)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(state, name, fg)
@@ -200,15 +210,16 @@ static func _button(t: Theme, name: StringName, bg: Color, fg: Color, edge: Colo
 
 static func _panel(t: Theme, name: StringName, bg: Color, edge: Color, pad: int = 14) -> void:
 	t.set_type_variation(name, "PanelContainer")
-	t.set_stylebox("panel", name, _box(bg, edge, RADIUS, pad))
+	var surface := &"wood" if name in [&"Card", &"BubbleMine"] else &"leather"
+	var shade := Color(0.96, 0.92, 0.87, bg.a)
+	if name == &"BubbleMine":
+		shade = Color(1.3, 1.10, 0.84, bg.a)
+	elif name == &"Page":
+		shade = Color(1.16, 1.00, 0.82, bg.a)
+	t.set_stylebox("panel", name, PhotoArt.style(surface, Color(shade, lerpf(shade.a, 1.0, edge.a * 0.3)), pad))
 
 
-static func _circle(d: int, col: Color) -> ImageTexture:
-	var img := Image.create_empty(d, d, false, Image.FORMAT_RGBA8)
-	var r := d * 0.5
-	for y in range(d):
-		for x in range(d):
-			var dist := Vector2(x + 0.5 - r, y + 0.5 - r).length()
-			var a := clampf(r - dist, 0.0, 1.0)
-			img.set_pixel(x, y, Color(col, a))
-	return ImageTexture.create_from_image(img)
+static func _scaled_thumb(icon: AtlasTexture, dimension: int) -> Image:
+	var image := icon.atlas.get_image().get_region(Rect2i(icon.region))
+	image.resize(dimension, dimension, Image.INTERPOLATE_LANCZOS)
+	return image

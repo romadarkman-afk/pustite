@@ -124,7 +124,7 @@ func build() -> void:
 		_reveal_nodes.append(goals)
 	if provision_card != null:
 		_reveal_nodes.append(provision_card)
-	if _comics_due() or _act_prologue_due():
+	if _comics_due() or _act_prologue_due() or _fog_arrivals_due():
 		_play_intros.call_deferred()
 
 
@@ -148,8 +148,12 @@ func _act_comics_cover() -> bool:
 	return Save.comics_on and (not Juice.instant or SlidePlayer.instant_play) and Slides.has_deck("act%d_intro" % act)
 
 
+func _fog_arrivals_due() -> bool:
+	return String(Game.chapter.get("id", "")) == "a1c2" and not Game.scenes_done.has("fog_arrivals")
+
+
 func _play_intros() -> void:
-	if not is_inside_tree():
+	if not is_inside_tree() or is_locked():
 		return
 	if _comics_due():
 		Game.scenes_done["comics_intro"] = true
@@ -168,6 +172,12 @@ func _play_intros() -> void:
 			return
 	if _act_prologue_due() and not _act_comics_cover():
 		await _play_act_prologue()
+	if is_inside_tree() and not is_locked() and _fog_arrivals_due() and Game.m == m:
+		var intro := Scenes.fog_arrivals(m)
+		if not intro.is_empty():
+			var outcome := await ScenePlayer.play(self, intro, m)
+			if outcome != ScenePlayer.CANCELLED and is_inside_tree() and Game.m == m:
+				Game.scenes_done["fog_arrivals"] = true
 
 
 func _play_act_prologue() -> void:

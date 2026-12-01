@@ -577,6 +577,85 @@ static func varied_crossroads_cast(fails: PackedStringArray) -> int:
 		"разные главы повторно выбрали одного собеседника")
 
 
+static func train_betrayal(fails: PackedStringArray) -> int:
+	var m := _match("a4c3", 7200)
+	var d := Director.new()
+	d.attach(m)
+	d.chapter_id = "a4c3"
+	var ally := d.pick_ally()
+	if ally == null:
+		return _ok(fails, false, "последний поезд: нет союзника в исходном составе")
+	for resident: Villager in m.alive_bots():
+		if not resident.is_upyr:
+			m.train_add(ally, resident)
+	d.secret_listing()
+	var ok := _ok(fails, m.train_list.size() == m.train_cap() and d.ally_id == -1 and m.betrayer_id == -1,
+		"последний поезд: при заполненном списке назначили предателя")
+
+	# Снимок прежней версии мог содержать два id без тайной записи.
+	m.betrayer_id = ally.id
+	d.ally_id = ally.id
+	var path := "user://story_train_legacy.json"
+	var saved := DayCheckpoint.write(path, m, d, {})
+	var legacy := _match("a4c3", 7200)
+	var old_director := Director.new()
+	old_director.attach(legacy)
+	var restored := saved and DayCheckpoint.apply(legacy, old_director, DayCheckpoint.read(path))
+	DayCheckpoint.clear(path)
+	ok += _ok(fails, restored and legacy.betrayer_id == ally.id and old_director.ally_id == ally.id,
+		"последний поезд: не восстановили старые данные о союзнике")
+	var old_chapter := Game.chapter
+	var old_match := Game.m
+	var old_story := Game.scenes_done
+	var previous_director := Game.director
+	Game.chapter = Campaign.chapter("a4c3")
+	Game.m = legacy
+	Game.director = old_director
+	Game.scenes_done = {}
+	legacy.day = 2
+	var report := NightReport.new()
+	ok += _ok(fails, MorningScreen.morning_scene(legacy, report).is_empty() and not Game.scenes_done.has("betray"),
+		"последний поезд: старые id запустили разговор без тайной записи")
+	old_director.betrayal_answer("expose")
+	ok += _ok(fails, old_director.scene_lines.is_empty(), "последний поезд: ложное обвинение вызвало реакцию")
+
+	m.train_list.clear()
+	m.betrayer_id = -1
+	d.ally_id = -1
+	d.secret_listing()
+	Game.m = m
+	Game.director = d
+	m.day = 2
+	var scene := MorningScreen.morning_scene(m, report)
+	var entry := m.train_betrayal()
+	ok += _ok(fails, d.ally_id == m.betrayer_id and not entry.is_empty() and scene.get("id", "") == "a4c3_betray",
+		"последний поезд: настоящая запись не запустила утренний разговор")
+	if not entry.is_empty():
+		var others := m.alive_bots().filter(func(v: Villager) -> bool: return v.id != m.betrayer_id and v.id != int(entry.who))
+		var other: Villager = others.front() if not others.is_empty() else null
+		var added := m.train_add(other, other, true)
+		MorningScreen.scene_chosen(scene, "cover")
+		ok += _ok(fails, bool(entry.secret) and not d.scene_lines.is_empty() and MorningScreen.morning_scene(m, report).is_empty(),
+			"последний поезд: прикрытие раскрыло подпись или повторило разговор")
+		var clue_count := m.clues.entries.size()
+		MorningScreen.scene_chosen(scene, "expose")
+		var clue: Dictionary = m.clues.entries.back()
+		ok += _ok(fails, added and not bool(entry.secret) and bool(m.train_list.back().secret) and m.train_betrayal().is_empty(),
+			"последний поезд: выдача раскрыла постороннюю подпись или оставила улику скрытой")
+		ok += _ok(fails, m.clues.entries.size() == clue_count + 1 and int(clue.source) == d.ally_id and int(clue.who) == int(entry.who),
+			"последний поезд: открытая подпись не попала в улики")
+		entry.secret = true
+		var struck := m.train_strike(m.player(), m.get_villager(int(entry.who)))
+		Game.scenes_done.clear()
+		ok += _ok(fails, struck and MorningScreen.morning_scene(m, report).is_empty() and not Game.scenes_done.has("betray"),
+			"последний поезд: вычеркнутая запись запустила предательство")
+	Game.chapter = old_chapter
+	Game.m = old_match
+	Game.scenes_done = old_story
+	Game.director = previous_director
+	return ok
+
+
 static func run() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var t0 := Time.get_ticks_msec()
@@ -595,6 +674,7 @@ static func run() -> void:
 	ok += promise_reckoning(fails)
 	ok += kept_promise(fails)
 	ok += varied_crossroads_cast(fails)
+	ok += train_betrayal(fails)
 	SimChapters.restore_campaign(snap)
 	for f: String in fails:
 		print("  ✗ " + f)

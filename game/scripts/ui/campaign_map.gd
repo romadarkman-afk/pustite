@@ -1,13 +1,13 @@
 class_name CampaignMap
 extends Control
-## Карта реки кампании (TASK-087): четыре места на картинке assets/ui/campaign_map.png.
+## Четыре места кампании на карте реки.
 ## У каждого места пин и подпись: название, сезон, сколько глав пройдено. Пройденное отмечено, закрытое тусклое.
 ## Нажатие на подпись сообщает акт: экран глав прокручивается к нему.
 
 signal act_picked(act: int)
 
-const MAP_PATH := "res://assets/ui/campaign_map.png"
-const RATIO := 1.5                  ## высота к ширине картинки (1024×1536)
+const MAP_PATH := "res://assets/ui/photo_campaign_map.webp"
+const RATIO := 1.5
 const PIN := 44.0
 const EDGE := 6.0
 ## Где на картинке стоит место (доли ширины и высоты) и где центр подписи (те же доли).
@@ -113,11 +113,10 @@ func _place(act: int, p: Dictionary) -> Dictionary:
 		Sfx.play(&"tap", randf_range(0.95, 1.08), -4.0)
 		act_picked.emit(act))
 	tag.add_child(hit)
-	if state != "done":
-		var style := (tag.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
-		style.border_color = ThemeFactory.LAMP if state == "current" else Color("666970")
-		style.set_border_width_all(2)
-		tag.add_theme_stylebox_override("panel", style)
+	var tag_shade := Color(1.26, 1.13, 0.91) if state == "current" else Color(0.76, 0.76, 0.76, 0.92)
+	if state == "done":
+		tag_shade = Color(0.97, 1.04, 0.98)
+	tag.add_theme_stylebox_override("panel", PhotoArt.style(&"wood", tag_shade, 8.0))
 	add_child(tag)
 	return {"act": act, "at": p.at, "label": p.label, "pin": pin, "pick": pin_hit, "tag": tag, "state": state, "pin_size": pin_size}
 

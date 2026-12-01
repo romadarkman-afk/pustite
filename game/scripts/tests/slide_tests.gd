@@ -7,8 +7,6 @@ const DECKS_MIN := 86
 const PANELS_MIN := 309
 const IMAGE_BUDGET := 160 * 1024 * 1024         ## все картинки комикса вместе: 309 кадров по 0,5 МиБ (TASK-143, фотореализм)
 const MAX_PLATE_SHARE := 0.62                   ## подпись не выше этой доли экрана
-## Звуки, которых игре ещё не хватает (TASK-124): кадры о них знают, плеер их пропускает.
-const SOUNDS_NOT_YET: PackedStringArray = ["wolf", "crow", "fire_crackle", "water_drip", "steps_snow", "chain", "match", "page", "glass", "wind_gust"]
 const BANNED: PackedStringArray = ["каша", "каши", "хаос", "жвачк", "методичк", "истерик", "дедлайн", "стероид", "минимал", "честно",
 	"нормальн", "большинств", "каждый", "каждая", "каждое", "важно понимать", "стоит отметить", "таким образом"]
 
@@ -386,7 +384,6 @@ static func texts(fails: PackedStringArray) -> int:
 static func sounds(fails: PackedStringArray) -> int:
 	var ok := 0
 	var missing: Dictionary = {}
-	var unknown_fx: Dictionary = {}
 	for id: String in Slides.deck_ids():
 		var ps := Slides.panels(id)
 		for i in range(ps.size()):
@@ -400,13 +397,13 @@ static func sounds(fails: PackedStringArray) -> int:
 				if op == "play":
 					if not Sfx.has_sound(sid):
 						missing[String(sid)] = true
-						ok += SelfTest._expect(fails, SOUNDS_NOT_YET.has(String(sid)), "%s/%d: звука %s нет и в списке «ещё не записан»" % [id, i + 1, sid])
 				elif op == "start":
 					if String(e.get("layer", "")) == "music":
 						ok += SelfTest._expect(fails, Slides.music_for(sid) != &"", "%s/%d: у музыки %s нет замены" % [id, i + 1, sid])
 					else:
 						ok += SelfTest._expect(fails, Slides.amb_for(sid) != &"", "%s/%d: у фона %s нет замены" % [id, i + 1, sid])
-	print("разовых звуков, которых ещё нет: %d (%s)" % [missing.size(), ", ".join(missing.keys())])
+	ok += SelfTest._expect(fails, missing.is_empty(), "звуковая карта ссылается на отсутствующие звуки: %s" % ", ".join(missing.keys()))
+	print("отсутствующих звуков в картах: %d" % missing.size())
 	# плеер исполняет события, неизвестное пропускает без ошибки
 	var pl := SlidePlayer.new()
 	Sfx.set_music(&"", 0.0)
@@ -433,8 +430,16 @@ static func sounds(fails: PackedStringArray) -> int:
 	pl.run_sound_event({"at": 0.0, "do": "start", "layer": "amb", "id": "нет_такого", "fade": 0.0})
 	ok += SelfTest._expect(fails, Sfx.ambience_name == &"amb_night", "неизвестный фон сбил текущий")
 	Sfx.played.clear()
-	pl.run_sound_event({"at": 0.0, "do": "play", "id": "wolf", "vol": -6.0})
+	pl.run_sound_event({"at": 0.0, "do": "play", "id": "unknown_test_sound", "vol": -6.0})
 	ok += SelfTest._expect(fails, Sfx.played.is_empty(), "звук, которого нет, что-то сыграл")
+	for sid: StringName in [&"crow", &"wolf"]:
+		var alternate := StringName(String(sid) + "_2")
+		var cue := {"at": 0.0, "do": "play", "id": String(sid), "vol": -10.0}
+		pl.run_sound_event(cue)
+		var first := int(Sfx._last_variant.get(sid, -1))
+		pl.run_sound_event(cue)
+		ok += SelfTest._expect(fails, Sfx.played.has(sid) and Sfx.has_sound(alternate) and first >= 0
+			and first != int(Sfx._last_variant.get(sid, -1)), "%s: два вызова должны играть разные записи" % sid)
 	pl.run_sound_event({"at": 0.0, "do": "play", "id": "knock", "vol": -6.0})
 	ok += SelfTest._expect(fails, Sfx.played.has(&"knock"), "knock не сыгран")
 	pl.run_sound_event({"at": 0.0, "do": "silence", "fade": 0.0})

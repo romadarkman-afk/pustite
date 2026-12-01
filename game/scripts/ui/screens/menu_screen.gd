@@ -4,13 +4,11 @@ extends Screen
 
 ## Фоновые заставки главного меню. Две картинки держим в памяти для плавного перехода.
 const MENU_ART: PackedStringArray = [
-	"res://assets/scenes/menu_winter_door.png",
-	"res://assets/slides/a1c1_intro/02.webp",
-	"res://assets/slides/prologue/01.webp",
-	"res://assets/slides/act2_intro/01.webp",
-	"res://assets/slides/act3_intro/01.webp",
-	"res://assets/slides/act4_intro/01.webp",
+	"res://assets/scenes/menu_village_frost.webp",
+	"res://assets/scenes/menu_ferry_frost.webp",
+	"res://assets/scenes/menu_pines_frost.webp",
 ]
+const ART_LIGHTS := [Vector2(0.91, 0.51), Vector2(0.94, 0.31), Vector2(0.42, 0.50)]
 
 var difficulty: String = "easy"
 var cfg: GameConfig
@@ -26,12 +24,14 @@ var _menu_bottom_margin: Control
 var _menu_buttons: Array[Button] = []
 var _snow_material: ShaderMaterial
 var _wood_snow: ShaderMaterial
+var _inactive_wood: ShaderMaterial
 var _frost: MenuFrost
 
 const SETTLED_SNOW := """
 shader_type canvas_item;
 uniform float amount : hint_range(0.0, 1.0) = 0.0;
 uniform bool plank = false;
+uniform bool inactive = false;
 varying vec4 tint;
 void vertex() {
 	tint = COLOR;
@@ -42,15 +42,22 @@ void fragment() {
 	if (amount > 0.002 && base.a > 0.05) {
 		float depth = (0.70 + 0.28 * sin(UV.x * 97.0) * cos(UV.x * 221.0)) * mix(0.015, 0.057, amount);
 		float edge = max(0.0, base.a - texture(TEXTURE, vec2(UV.x, UV.y - depth)).a);
-		float top = (1.0 - smoothstep(depth * 0.5, depth + 0.015, UV.y)) * float(plank);
+		float grain = 0.57 + 0.20 * sin(UV.x * 88.0) + 0.10 * cos(UV.x * 173.0);
+		float top = (1.0 - smoothstep(depth * 0.4, depth + 0.018, UV.y)) * grain * float(plank);
 		snow = clamp(max(edge, top) * amount, 0.0, 1.0);
 	}
-	COLOR = vec4(mix(base.rgb, vec3(0.79, 0.86, 0.92), snow), base.a) * tint;
+	float lamp = exp(-23.0 * pow(UV.x - 0.78, 2.0)) * (1.0 - smoothstep(0.0, 0.76, UV.y));
+	vec3 surface = mix(base.rgb * (1.0 + lamp * 0.12), mix(vec3(0.67, 0.77, 0.89), vec3(0.89, 0.86, 0.78), lamp), snow);
+	if (inactive) {
+		surface = vec3(dot(surface, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.96, 0.99, 1.0);
+	}
+	COLOR = vec4(surface, base.a) * tint;
 }
 """
 
 ## Хлопья пересекают верхний контур букв и досок в координатах текущей раскладки.
 class MenuFrost extends Control:
+	static var _contours_by_path: Dictionary = {}
 	var particle_count := 34
 	var surfaces: Array[TextureRect] = []
 	var contours: Dictionary = {}
@@ -62,6 +69,10 @@ class MenuFrost extends Control:
 	func watch(surface: TextureRect) -> void:
 		surfaces.append(surface)
 		if contours.has(surface.texture):
+			return
+		var path := surface.texture.resource_path
+		if _contours_by_path.has(path):
+			contours[surface.texture] = _contours_by_path[path]
 			return
 		var pixels := surface.texture.get_image()
 		if pixels.is_compressed():
@@ -76,6 +87,8 @@ class MenuFrost extends Control:
 					break
 			edge.append(top)
 		contours[surface.texture] = edge
+		if not path.is_empty():
+			_contours_by_path[path] = edge
 
 	func _rect(surface: TextureRect) -> Rect2:
 		var frame := Rect2(surface.global_position - global_position, surface.size)
@@ -89,6 +102,9 @@ class MenuFrost extends Control:
 		if size.x <= 0.0 or size.y <= 0.0:
 			return
 		time += delta
+		var frames: Array[Rect2] = []
+		for surface: TextureRect in surfaces:
+			frames.append(_rect(surface) if surface.is_visible_in_tree() else Rect2())
 		if flakes.is_empty():
 			for i in range(particle_count):
 				flakes.append(Vector4(randf() * size.x, randf() * size.y, randf_range(38.0, 98.0), randf_range(1.1, 3.5)))
@@ -103,10 +119,9 @@ class MenuFrost extends Control:
 			f.x = fposmod(f.x + (12.0 + sin(time * 1.7 + float(i)) * 26.0) * delta, size.x)
 			f.y += f.z * delta
 			if i % 3 == 0:
-				for surface in surfaces:
-					if not surface.is_visible_in_tree():
-						continue
-					var frame := _rect(surface)
+				for n in surfaces.size():
+					var surface := surfaces[n]
+					var frame := frames[n]
 					if frame.size.x <= 0.0 or f.x < frame.position.x or f.x >= frame.end.x:
 						continue
 					var u := (f.x - frame.position.x) / frame.size.x
@@ -175,6 +190,8 @@ func build() -> void:
 	_snow_material.shader = snow_shader
 	_wood_snow = _snow_material.duplicate() as ShaderMaterial
 	_wood_snow.set_shader_parameter("plank", true)
+	_inactive_wood = _snow_material.duplicate() as ShaderMaterial
+	_inactive_wood.set_shader_parameter("inactive", true)
 	create_tween().tween_method(_snow_amount, 0.24, 0.89, 8.0)
 	_frost = MenuFrost.new()
 	_frost.particle_count = 12 if Save.simplified_graphics else 34
@@ -194,19 +211,19 @@ func build() -> void:
 	body.alignment = BoxContainer.ALIGNMENT_BEGIN
 	var upper_space := Control.new()
 	upper_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	upper_space.size_flags_stretch_ratio = 0.70
 	body.add_child(upper_space)
 
-	if L.code == "ru" and ResourceLoader.exists("res://assets/ui/pustite_logo.png"):
+	if ResourceLoader.exists(PhotoArt.LOGO_PATH):
 		var logo := TextureRect.new()
 		logo.name = "MenuTitle"
 		_menu_logo = logo
-		logo.texture = load("res://assets/ui/pustite_logo.png") as Texture2D
+		logo.texture = load(PhotoArt.LOGO_PATH) as Texture2D
 		logo.material = _snow_material
 		logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		logo.custom_minimum_size = Vector2(0, 178)
 		logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		logo.accessibility_name = L.t("game.title")
 		body.add_child(logo)
 		if _frost != null:
 			_frost.watch(logo)
@@ -219,7 +236,7 @@ func build() -> void:
 	var case_file := W.label(L.t("menu.case_file"), &"Speaker")
 	case_file.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	case_file.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
-	case_file.add_theme_color_override("font_color", ThemeFactory.BONE)
+	case_file.add_theme_color_override("font_color", Color("ddc7a4"))
 	body.add_child(case_file)
 
 	var modes := GridContainer.new()
@@ -288,11 +305,6 @@ func build() -> void:
 	bottom_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_menu_bottom_margin = bottom_margin
 	footer.add_child(bottom_margin)
-	var lower_space := Control.new()
-	lower_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lower_space.size_flags_stretch_ratio = 0.30
-	lower_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_child(lower_space)
 	if _frost != null:
 		add_child(_frost)
 	_size_menu_columns.call_deferred()
@@ -311,7 +323,8 @@ func _install_menu_art() -> void:
 	for i in range(2):
 		var art := TextureRect.new()
 		art.name = "MenuBackdrop%d" % i
-		art.texture = load(MENU_ART[i % MENU_ART.size()]) as Texture2D
+		if i == 0:
+			_set_shot(art, 0)
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -343,7 +356,7 @@ func _install_menu_art() -> void:
 
 	var timer := Timer.new()
 	timer.name = "MenuBackdropTimer"
-	timer.wait_time = 6.5
+	timer.wait_time = 12.0
 	timer.autostart = true
 	timer.timeout.connect(_advance_menu_art)
 	add_child(timer)
@@ -361,17 +374,34 @@ func _advance_menu_art() -> void:
 	var incoming := _menu_art_nodes[back_index]
 	var outgoing := _menu_art_nodes[_menu_art_front]
 	_menu_art_index = (_menu_art_index + 1) % MENU_ART.size()
-	incoming.texture = load(MENU_ART[_menu_art_index]) as Texture2D
+	_set_shot(incoming, _menu_art_index)
 	incoming.visible = true
 	incoming.modulate.a = 0.0
+	incoming.pivot_offset = incoming.size * Vector2(0.54, 0.43)
+	incoming.scale = Vector2.ONE
 	_menu_backdrop.move_child(incoming, 1)
 	var tween := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tween.tween_property(incoming, "modulate:a", 1.0, 1.15)
+	tween.tween_property(incoming, "modulate:a", 1.0, 2.35)
 	tween.finished.connect(func() -> void:
 		if not is_instance_valid(outgoing):
 			return
 		outgoing.visible = false
+		outgoing.texture = null
+		if not Save.simplified_graphics:
+			create_tween().tween_property(incoming, "scale", Vector2.ONE * 1.028, 9.0).set_trans(Tween.TRANS_SINE)
 		_menu_art_front = back_index)
+
+
+func _set_shot(art: TextureRect, index: int) -> void:
+	art.texture = load(MENU_ART[index]) as Texture2D
+	if Save.simplified_graphics:
+		return
+	var motion := art.material as ShaderMaterial
+	if motion == null:
+		motion = ShaderMaterial.new()
+		motion.shader = preload("res://shaders/menu_depth.gdshader")
+		art.material = motion
+	motion.set_shader_parameter("light_center", ART_LIGHTS[index])
 
 
 func _open_more() -> void:
@@ -414,30 +444,10 @@ func _size_menu_columns() -> void:
 	if is_instance_valid(_menu_logo):
 		_menu_logo.custom_minimum_size.y = lerpf(112.0, 178.0, room)
 	if is_instance_valid(_menu_bottom_margin):
-		_menu_bottom_margin.custom_minimum_size.y = lerpf(4.0, 12.0, room)
+		_menu_bottom_margin.custom_minimum_size.y = lerpf(10.0, 27.0, room)
 	for button: Button in _menu_buttons:
 		if is_instance_valid(button):
 			button.custom_minimum_size.y = lerpf(68.0, 82.0, room)
-
-
-## Тёплая древесина и потёртый металл в палитре игры.
-func _menu_button_style(bg: Color, edge: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg
-	style.border_color = edge
-	style.border_width_left = 1
-	style.border_width_top = 1
-	style.border_width_right = 1
-	style.border_width_bottom = 2
-	style.corner_radius_top_left = 5
-	style.corner_radius_top_right = 5
-	style.corner_radius_bottom_left = 5
-	style.corner_radius_bottom_right = 5
-	style.shadow_color = Color(0.0, 0.0, 0.0, 0.72)
-	style.shadow_size = 5
-	style.shadow_offset = Vector2(0, 3)
-	style.set_content_margin_all(8.0)
-	return style
 
 
 func _mode_tile(heading: String, detail: String, node_name: String, variation: StringName,
@@ -447,12 +457,18 @@ func _mode_tile(heading: String, detail: String, node_name: String, variation: S
 	button.custom_minimum_size.y = 82.0
 	_menu_buttons.append(button)
 	var clear_style := StyleBoxEmpty.new()
-	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
 		button.add_theme_stylebox_override(state, clear_style)
+	var focus_ring := StyleBoxFlat.new()
+	focus_ring.bg_color = Color.TRANSPARENT
+	focus_ring.border_color = Color(ThemeFactory.LAMP, 0.76)
+	focus_ring.set_corner_radius_all(7)
+	focus_ring.set_border_width_all(2)
+	button.add_theme_stylebox_override(&"focus", focus_ring)
 	var plaque := TextureRect.new()
 	plaque.name = "Plaque"
-	plaque.texture = load("res://assets/ui/menu_plaque.png") as Texture2D
-	plaque.material = _wood_snow if not disabled else null
+	plaque.texture = load(PhotoArt.MENU_PATH) as Texture2D
+	plaque.material = _wood_snow if not disabled else _inactive_wood
 	plaque.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	plaque.stretch_mode = TextureRect.STRETCH_SCALE
 	plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -468,7 +484,6 @@ func _mode_tile(heading: String, detail: String, node_name: String, variation: S
 		button.focus_exited.connect(func() -> void: _wood_motion(plaque, 1.0, Color.WHITE))
 		button.button_down.connect(func() -> void: _wood_motion(plaque, 0.968, Color(0.78, 0.71, 0.60)))
 		button.button_up.connect(func() -> void: _wood_motion(plaque, 1.0, Color.WHITE))
-		button.pressed.connect(func() -> void: Sfx.play(&"tap", 0.86, -11.0, &"UI"))
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.disabled = disabled
 	button.tooltip_text = heading if detail.is_empty() else heading + " · " + detail
@@ -482,7 +497,7 @@ func _mode_tile(heading: String, detail: String, node_name: String, variation: S
 	var title_label := W.label(heading, &"Speaker")
 	title_label.name = "TileTitle"
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_size_override("font_size", ThemeFactory.fs(21))
+	title_label.add_theme_font_size_override("font_size", ThemeFactory.fs(23))
 	title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_label.add_theme_color_override("font_color", Color("969491") if disabled else Color("f3deba"))
 	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -540,12 +555,11 @@ func _menu_shortcut(kind: String, node_name: String, label: String, action: Stri
 	b.custom_minimum_size = Vector2(64, 52)
 	b.tooltip_text = label
 	b.accessibility_name = label
-	b.add_theme_stylebox_override("normal", _menu_button_style(ThemeFactory.PANEL, ThemeFactory.EDGE))
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	b.add_child(center)
-	center.add_child(Glyph.make(kind, 27.0, ThemeFactory.BONE))
+	center.add_child(Glyph.make(kind, 31.0, ThemeFactory.BONE))
 	b.pressed.connect(func() -> void: emit_intent(action))
 	return b
 

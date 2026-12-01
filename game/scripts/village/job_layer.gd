@@ -1,26 +1,23 @@
 class_name JobLayer
 extends Node2D
-## Места работы: предмет на земле и деревянный указатель с названием и остатком дел.
+## Места работы: предметы на земле и подсказки с названием и остатком дел.
 ## Маркер привязан к координатам посёлка; касание работает по указателю и рабочей точке.
 
 const ICON_Y := -62.0
-const SIGN_H := 26.0
+const SIGN_H := 28.0
+const COMPACT_W := 34.0
 const TOUCH_SIZE := 84.0
 const MARKER_REACH := 72.0
 const STATION_OFFSET := Vector2(-19, 2)
-const STATION_ART := {
-	JobDef.Kind.WATER: preload("res://assets/village/realistic/barrel.png"),
-	JobDef.Kind.WOOD: preload("res://assets/village/realistic/prop_stump_axe.png"),
-	JobDef.Kind.LAMP: preload("res://assets/village/realistic/lamp_day.png"),
-	JobDef.Kind.TALISMAN: preload("res://assets/village/talisman.png"),
-	JobDef.Kind.FISH: preload("res://assets/village/realistic/prop_nets.png"),
-	JobDef.Kind.BOX: preload("res://assets/village/realistic/prop_crates.png")
-}
+const STATION_DIR := "res://assets/village/realistic/jobs/"
 
 var view: VillageView
 var m: Match
 var progress_job: int = -1
 var progress: float = 0.0
+var focused_job := -1
+var suggested_job := -1
+var _focus_left := 0.0
 var _pops: Array[Dictionary] = []
 var _t := 0.0
 var _font: Font
@@ -29,6 +26,10 @@ var _layout_frame := -1
 var _layout_transform := Transform2D.IDENTITY
 var _layout_match: Match
 var _actor_obstacles: Array[Rect2] = []
+var _site_jobs: Array[JobDef] = []
+var _sites: Array[VillageProp] = []
+var _site_states: PackedInt32Array = []
+var _station_art: Dictionary = {}
 
 
 func _ready() -> void:
@@ -37,8 +38,23 @@ func _ready() -> void:
 
 func _sign_width(title: String) -> float:
 	var f := _font if _font != null else ThemeFactory.font_bold()
-	var size := maxi(9, roundi(10.0 * ThemeFactory.text_scale))
-	return clampf(f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 39.0, 68.0, 109.0)
+	var size := maxi(10, roundi(11.0 * ThemeFactory.text_scale))
+	return clampf(f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 41.0, 68.0, 130.0)
+
+
+func _wants_caption(i: int) -> bool:
+	return view.show_all_markers or i == focused_job or i == suggested_job
+
+
+func focus_job(i: int) -> void:
+	focused_job = i
+	_focus_left = 3.6 if i >= 0 else 0.0
+	invalidate_markers()
+
+
+func invalidate_markers() -> void:
+	_layout_frame = -1
+	queue_redraw()
 
 
 func _marker_title(job: JobDef) -> String:
@@ -95,16 +111,19 @@ func _layout_markers() -> void:
 					var width := clampf(body_rect.size.x * 0.38, 14.0, 36.0)
 					_actor_obstacles.append(Rect2(head - Vector2(width * 0.5, 2.0),
 						Vector2(width, body_rect.size.y * 0.28 + 5.0)))
-					_actor_obstacles.append(figure.label_rect_global().grow(1.0))
+					if figure.map_show_name:
+						_actor_obstacles.append(figure.label_rect_global().grow(1.0))
 	var occupied: Array[Rect2] = []
 	var offsets: Array[Vector2] = [
 		Vector2(0, 19), Vector2(-35, 22), Vector2(35, 22),
 		Vector2(0, -34), Vector2(-43, -28), Vector2(43, -28),
 		Vector2(0, 48), Vector2(-53, 0), Vector2(53, 0)
 	]
-	for job: JobDef in m.jobs:
-		var anchor := transform * (job.pos + STATION_OFFSET)
-		var size := Vector2(_sign_width(_marker_title(job)), SIGN_H)
+	for i in m.jobs.size():
+		var job: JobDef = m.jobs[i]
+		var anchor := transform * station_anchor(job)
+		var full := _wants_caption(i)
+		var size := Vector2(_sign_width(_marker_title(job)) if full else COMPACT_W, SIGN_H)
 		if not field.has_area():
 			_marker_rects.append(Rect2(anchor + Vector2(0, ICON_Y) - size * 0.5, size))
 			continue
@@ -140,7 +159,7 @@ func _screen_obstacles() -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	for i in range(view.open_count):
 		var plaque := view.shelter_label_rect_global(i)
-		if view._field.intersects(plaque):
+		if view.show_shelter_marker(i) and view._field.intersects(plaque):
 			out.append(plaque.grow(6.0))
 	for house: HouseDef in view.def.shelters:
 		_add_house_obstacle(out, house)
@@ -203,7 +222,7 @@ func job_at(global_pos: Vector2) -> int:
 	var distance := INF
 	var transform := get_global_transform_with_canvas()
 	for i in range(m.jobs.size()):
-		var spot := transform * (m.jobs[i].pos + STATION_OFFSET + Vector2(0, -16))
+		var spot := transform * (station_anchor(m.jobs[i]) + Vector2(0, -16))
 		var offset := spot.distance_squared_to(global_pos)
 		if offset <= 26.0 * 26.0 and offset < distance:
 			best = i
@@ -232,9 +251,14 @@ func set_progress(ji: int, p: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_sync_stations()
 	if not visible:
 		return
 	_t += delta
+	if _focus_left > 0.0:
+		_focus_left -= delta
+		if _focus_left <= 0.0:
+			focus_job(-1)
 	for p: Dictionary in _pops:
 		p.t = float(p.t) + delta
 	_pops = _pops.filter(func(p: Dictionary) -> bool: return float(p.t) < 1.4)
@@ -249,17 +273,20 @@ func _draw() -> void:
 		var j: JobDef = m.jobs[i]
 		var left := m.job_left[i] if i < m.job_left.size() else 0
 		var done := left <= 0
-		var site: Vector2 = j.pos
-		_draw_station(j.kind, site + STATION_OFFSET, done or (j.kind == JobDef.Kind.BOX and m.box_opened_by >= 0))
+		var site := station_anchor(j)
 		var marker := sign_rect_global(i)
 		if not marker.has_area():
 			continue
 		var c := icon_pos(i)
-		_draw_sign(j, c, site + STATION_OFFSET, left, done)
+		var full := _wants_caption(i) and marker.size.x > COMPACT_W + 1.0
+		if full:
+			_draw_sign(j, c, site, left, done)
+		else:
+			_draw_pin(j, c, site, left, done)
 		if i == progress_job and progress >= 0.0:
 			var ui_scale := _ui_scale()
 			draw_set_transform(c * (1.0 - ui_scale), 0.0, Vector2.ONE * ui_scale)
-			var w := _sign_width(_marker_title(j)) - 18.0
+			var w := marker.size.x - 3.0
 			var p := c + Vector2(0.0, 18.0)
 			draw_rect(Rect2(p.x - w * 0.5, p.y, w, 3.5), Color(ink, 0.85))
 			draw_rect(Rect2(p.x - w * 0.5, p.y, w * clampf(progress, 0.0, 1.0), 3.5), ThemeFactory.LAMP)
@@ -277,34 +304,43 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+func _draw_pin(job: JobDef, c: Vector2, site: Vector2, left: int, done: bool) -> void:
+	var ui_scale := _ui_scale()
+	draw_set_transform(c * (1.0 - ui_scale), 0.0, Vector2.ONE * ui_scale)
+	var rect := Rect2(c - Vector2(COMPACT_W, SIGN_H) * 0.5, Vector2(COMPACT_W, SIGN_H))
+	var edge := Color(ThemeFactory.LAMP_D, 0.83 if not done else 0.48)
+	var sign_dir := (site - c).normalized()
+	var peg := Vector2(clampf(sign_dir.x * 12.0, -8.0, 8.0), signf(sign_dir.y) * SIGN_H * 0.5)
+	draw_colored_polygon(PackedVector2Array([c + peg - Vector2(3.5, 0), c + peg + Vector2(3.5, 0),
+		c + peg + Vector2(sign_dir.x * 4.0, signf(sign_dir.y) * 4.0)]), edge)
+	PhotoArt.panel(self, rect, &"wood", Color(0.71, 0.72, 0.73, 0.92) if done else Color(1.24, 1.14, 1.01))
+	draw_job_icon(self, job.kind, c - Vector2(0, 3), done)
+	var pieces := mini(4, maxi(1, job.portions))
+	for n in pieces:
+		var x := c.x + (n - (pieces - 1) * 0.5) * 5.4
+		draw_circle(Vector2(x, rect.end.y - 4.0), 1.45, ThemeFactory.LAMP if n < left else Color("665c48"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw_sign(j: JobDef, c: Vector2, _site: Vector2, left: int, done: bool) -> void:
 	var ui_scale := _ui_scale()
 	draw_set_transform(c * (1.0 - ui_scale), 0.0, Vector2.ONE * ui_scale)
 	var width := _sign_width(_marker_title(j))
 	var r := Rect2(c.x - width * 0.5, c.y - SIGN_H * 0.5, width, SIGN_H)
 	var alpha := 0.68 if done else 1.0
-	var wood := Color("1e1713", 0.62 * alpha)
 	var edge := Color(ThemeFactory.LAMP_D, 0.76 * alpha)
 	var direction := (_site - c).normalized()
 	var stem := Vector2(clampf(direction.x * 26.0, -width * 0.36, width * 0.36), SIGN_H * 0.5 * (1.0 if direction.y > 0.0 else -1.0))
 	var base := c + stem
 	var tip := base + Vector2(direction.x * 9.0, signf(direction.y) * 7.0)
 	draw_colored_polygon(PackedVector2Array([base - Vector2(5, 0), base + Vector2(5, 0), tip]), edge)
-	var shadow_rect := r.grow(2.0)
-	shadow_rect.position += Vector2(1.0, 3.0)
-	Art.shape(self, Art.rrect(shadow_rect, 5.0), Color(0.01, 0.008, 0.005, 0.25), Color(0, 0, 0, 0), 0.0)
-	Art.shape(self, Art.rrect(r, 5.0), wood, edge, 1.0)
-	Art.shape(self, Art.rrect(r.grow(-3.0), 3.0), Color(0, 0, 0, 0), Color(ThemeFactory.BONE, 0.13 * alpha), 0.9)
-	draw_line(Vector2(r.position.x + 6.0, r.position.y + 4.0), Vector2(r.end.x - 6.0, r.position.y + 4.0), Color(ThemeFactory.LAMP, 0.38 * alpha), 1.0, true)
-	for nail: Vector2 in [Vector2(r.position.x + 4.5, r.position.y + 5.0), Vector2(r.end.x - 4.5, r.position.y + 5.0),
-			Vector2(r.position.x + 4.5, r.end.y - 5.0), Vector2(r.end.x - 4.5, r.end.y - 5.0)]:
-		draw_circle(nail, 1.25, Color(ThemeFactory.LAMP_D, 0.85 * alpha))
+	PhotoArt.panel(self, r, &"wood", Color(1.27, 1.13, 0.94, alpha))
 	draw_job_icon(self, j.kind, Vector2(r.position.x + 17.0, r.get_center().y), done)
 	var text_x := r.position.x + 31.0
 	var title := _marker_title(j)
 	var available := width - 39.0
-	var size := maxi(8, roundi(10.0 * ThemeFactory.text_scale))
-	while size > 8 and _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > available:
+	var size := maxi(9, roundi(11.0 * ThemeFactory.text_scale))
+	while size > 9 and _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > available:
 		size -= 1
 	var baseline := Vector2(text_x, r.position.y + 13.0)
 	draw_string_outline(_font, baseline, title, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 2, Color(Art.INK, 0.95 * alpha))
@@ -319,62 +355,81 @@ func _draw_sign(j: JobDef, c: Vector2, _site: Vector2, left: int, done: bool) ->
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## У каждого дела свой предмет на земле, рядом с тем местом, где житель работает.
-func _draw_station(kind: JobDef.Kind, p: Vector2, done: bool) -> void:
-	if kind == JobDef.Kind.BOX and done:
-		_crate(p, true)
+## Опорная точка предмета рядом с проходом к месту работы.
+static func station_anchor(job: JobDef) -> Vector2:
+	if job.kind == JobDef.Kind.FISH:
+		return job.pos + Vector2(-26.0, 2.0)
+	return job.pos + STATION_OFFSET
+
+
+## Предметы сортируются по глубине вместе с домами и жителями. Метки остаются поверх поля.
+func _sync_stations() -> void:
+	if view == null or view.crowd == null:
 		return
-	var tex := STATION_ART[kind] as Texture2D
-	var height := 44.0 if kind == JobDef.Kind.LAMP else 28.0
-	var width := minf(64.0, height * float(tex.get_width()) / maxf(1.0, float(tex.get_height())))
-	var rect := Rect2(p.x - width * 0.5, p.y - height, width, height)
-	draw_texture_rect(tex, rect, false, Color(0.75, 0.72, 0.68) if done else Color.WHITE)
-	if kind == JobDef.Kind.BOX:
-		var glow := 0.65 + 0.25 * sin(_t * 3.5)
-		draw_circle(rect.get_center() + Vector2(0, 3), 3.5, Color(ThemeFactory.LAMP, glow))
+	if m == null:
+		for p: VillageProp in _sites:
+			p.hide()
+		return
+	if _site_jobs != m.jobs:
+		for p: VillageProp in _sites:
+			p.queue_free()
+		_sites.clear()
+		_site_jobs = m.jobs.duplicate()
+		_site_states.resize(_site_jobs.size())
+		_site_states.fill(-1)
+		for i in _site_jobs.size():
+			var job := _site_jobs[i]
+			var prop := VillageProp.new()
+			prop.position = station_anchor(job)
+			prop.paint = func(canvas: CanvasItem) -> void: _paint_station(canvas, i)
+			view.crowd.add_child(prop)
+			_sites.append(prop)
+	for i in _sites.size():
+		var prop := _sites[i]
+		prop.show()
+		var state := _station_state(i)
+		if state != _site_states[i]:
+			_site_states[i] = state
+			prop.queue_redraw()
 
 
-## Гравированный знак на табличке. У каждого дела свой силуэт и цвет.
-static func draw_job_icon(canvas: CanvasItem, kind: JobDef.Kind, c: Vector2, dim: bool = false) -> void:
-	var a := 0.58 if dim else 1.0
-	var ink := Art.INK
-	match kind:
-		JobDef.Kind.WATER:
-			Art.shape(canvas, PackedVector2Array([c + Vector2(-7, -5), c + Vector2(7, -5), c + Vector2(5, 7), c + Vector2(-5, 7)]), Color("78a8bb", a), ink, 1.5)
-			canvas.draw_arc(c + Vector2(0, -5), 7.0, PI, TAU, 12, Color(ink, a), 1.5, true)
-			canvas.draw_line(c + Vector2(-5, -1), c + Vector2(5, -1), Color("d4bd91", a), 1.4, true)
-		JobDef.Kind.WOOD:
-			for y: float in [-4.0, 1.0, 6.0]:
-				canvas.draw_line(c + Vector2(-7, y), c + Vector2(7, y), Color("a97849", a), 3.6, true)
-				canvas.draw_circle(c + Vector2(-6.0, y), 1.5, Color("d2aa72", a))
-		JobDef.Kind.LAMP:
-			Art.shape(canvas, Art.rrect(Rect2(c.x - 5.0, c.y - 6.0, 10.0, 13.0), 2.0), Color("f1b457", a), ink, 1.4)
-			canvas.draw_line(c + Vector2(-6, -3), c + Vector2(6, -3), Color(ink, a), 1.3, true)
-			canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-2, 2), c + Vector2(2, 2), c + Vector2(0, -3)]), Color("fff0b0", a))
+func _station_state(i: int) -> int:
+	var job := _site_jobs[i]
+	match job.kind:
+		JobDef.Kind.BOX: return int(m.box_opened_by >= 0)
 		JobDef.Kind.TALISMAN:
-			canvas.draw_line(c + Vector2(0, -8), c + Vector2(0, 8), Color("c8a365", a), 2.0, true)
-			canvas.draw_line(c + Vector2(-6, -4), c + Vector2(6, -4), Color("c8a365", a), 2.0, true)
-			canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-4, 1), c + Vector2(0, 7), c + Vector2(4, 1), c + Vector2(0, -3)]), Color("a64335", a))
-		JobDef.Kind.BOX:
-			Art.shape(canvas, Art.rrect(Rect2(c.x - 7.0, c.y - 5.0, 14.0, 11.0), 1.0), Color("a8794e", a), ink, 1.5)
-			canvas.draw_line(c + Vector2(-7, -1), c + Vector2(7, -1), Color(ink, a), 1.2, true)
-			canvas.draw_line(c + Vector2(0, -5), c + Vector2(0, 6), Color("e0b476", a), 1.0, true)
-		JobDef.Kind.FISH:
-			Art.shape(canvas, Art.ellipse(c + Vector2(-1, 0), Vector2(7, 4.5), 12), Color("9aadb0", a), ink, 1.3)
-			canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(5, 0), c + Vector2(10, -4), c + Vector2(10, 4)]), Color("9aadb0", a))
-			canvas.draw_circle(c + Vector2(-4, -1), 1.0, ink)
+			if job.house >= 0 and job.house < m.talisman.size():
+				return m.talisman[job.house]
+	return 0 if i < m.job_left.size() and m.job_left[i] > 0 else 1
 
 
-## Ящик на земле: открытый показывает тёмную пустоту, закрытый закреплён планкой.
-func _crate(p: Vector2, open: bool) -> void:
-	var k := Art.INK
-	var wood := Color("805a38")
-	Art.shape(self, Art.ellipse(p + Vector2(0, 4), Vector2(24, 6), 16), Color(0, 0, 0, 0.22), Color(0, 0, 0, 0), 0.0)
-	Art.shape(self, Art.rrect(Rect2(p.x - 22, p.y - 28, 44, 30), 3), wood, k, 2.4)
-	for x: float in [-8.0, 8.0]:
-		draw_line(p + Vector2(x, -27), p + Vector2(x, 1), Color(k, 0.55), 1.6)
-	draw_line(p + Vector2(-21, -14), p + Vector2(21, -14), Color(k, 0.55), 1.6)
-	if open:
-		Art.shape(self, PackedVector2Array([p + Vector2(-22, -28), p + Vector2(22, -28), p + Vector2(26, -40), p + Vector2(-18, -40)]), wood.darkened(0.15), k, 2.0)
-	else:
-		Art.shape(self, Art.rrect(Rect2(p.x - 24, p.y - 33, 48, 8), 2), wood.lightened(0.08), k, 2.2)
+func _paint_station(canvas: CanvasItem, i: int) -> void:
+	if i >= _site_jobs.size() or canvas.is_queued_for_deletion():
+		return
+	var job := _site_jobs[i]
+	var state := _site_states[i]
+	var key := key_for(job.kind)
+	match job.kind:
+		JobDef.Kind.TALISMAN: key = "ward"
+		JobDef.Kind.BOX: key = "chest_open" if state > 0 else "chest"
+	if not _station_art.has(key):
+		_station_art[key] = load(STATION_DIR + key + ".png") as Texture2D
+	var tex: Texture2D = _station_art[key]
+	if tex == null:
+		return
+	var p := station_anchor(job)
+	var height := 30.0
+	match job.kind:
+		JobDef.Kind.WATER, JobDef.Kind.TALISMAN: height = 39.0
+		JobDef.Kind.WOOD: height = 42.0
+		JobDef.Kind.LAMP: height = 47.0
+		JobDef.Kind.BOX: height = 43.0 if state > 0 else 35.0
+	var art_size := tex.get_size() * (height / tex.get_height())
+	Art.shape(canvas, Art.ellipse(p, Vector2(art_size.x * 0.54, 4.3), 14), Color(0.025, 0.022, 0.02, 0.42), Color.TRANSPARENT, 0.0)
+	canvas.draw_texture_rect(tex, Rect2(p - Vector2(art_size.x * 0.5, art_size.y), art_size), false,
+		Color.WHITE if state <= 0 or job.kind == JobDef.Kind.TALISMAN else Color(0.85, 0.83, 0.80))
+
+
+static func draw_job_icon(canvas: CanvasItem, kind: JobDef.Kind, center: Vector2, dim: bool = false) -> void:
+	PhotoArt.draw_icon(canvas, key_for(kind), center, 23.0,
+		Color(0.75, 0.72, 0.67, 0.75) if dim else Color(1.22, 1.16, 1.07))

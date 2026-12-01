@@ -44,6 +44,8 @@ var _lesson_focus: Array[Panel] = []
 var _lesson_pause: StringName
 var _refuse: Button
 var _touched := false          ## игрок что-то сделал у двери: повторный стук больше не нужен
+var _focused_visitor := -1
+var _portrait_light: Dictionary[int, Tween] = {}
 const IDLE_KNOCK := 5.5        ## молчишь у двери — через столько секунд стучат снова
 const IDLE_KNOCKS := 3
 
@@ -93,9 +95,7 @@ func hide_hint() -> void:
 
 func _plate(side: int, top: int) -> PanelContainer:
 	var p := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.07, 0.88)
-	sb.set_corner_radius_all(24)
+	var sb := PhotoArt.style(&"leather", Color(0.83, 0.88, 0.94, 0.88))
 	sb.content_margin_left = side
 	sb.content_margin_right = side
 	sb.content_margin_top = top
@@ -130,10 +130,15 @@ func build() -> void:
 		Match.DoorRole.HOST: _build_host()
 		Match.DoorRole.GUEST: _build_guest()
 		_: _build_alone()
-	var fit := func() -> void: fit_actions.call_deferred(fplate)
-	resized.connect(fit)
-	body.minimum_size_changed.connect(fit)
-	fit.call()
+	if role != Match.DoorRole.HOST:
+		body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		body.alignment = BoxContainer.ALIGNMENT_END
+	var refresh_actions := func(_child: Node = null) -> void:
+		if is_instance_valid(fplate) and is_instance_valid(footer):
+			fplate.visible = footer.get_child_count() > 0
+	footer.child_entered_tree.connect(refresh_actions)
+	footer.child_exiting_tree.connect(func(_child: Node) -> void: refresh_actions.call_deferred())
+	refresh_actions.call()
 	Dread.door(self)
 
 
@@ -188,7 +193,14 @@ func _build_host() -> void:
 	if not dilemma.is_empty():
 		_box.add_child(dilemma_card(m, dilemma))
 
-	for g: Villager in seat.knockers():
+	var knockers := seat.knockers()
+	var single := knockers.size() == 1
+	var setting: Dictionary = Atmosphere.DOOR_STYLES.get(m.village.ground, Atmosphere.DOOR_STYLES[""])
+	var porch_path := "res://assets/ui/photo_porch_%s.webp" % String(setting.id)
+	var porch := load(porch_path if ResourceLoader.exists(porch_path) else ScenePlayer.PORTRAIT_PLATES.threshold) as Texture2D
+	if not knockers.is_empty():
+		_focused_visitor = knockers[0].id
+	for g: Villager in knockers:
 		var card := W.panel(&"Card")
 		card.name = "Knocker_%d" % g.id
 		card.set_meta("action", true)       # карточка стучащего — сама кнопка выбора
@@ -196,23 +208,28 @@ func _build_host() -> void:
 		var row := W.hbox(9)
 		var portrait := Control.new()
 		portrait.name = "Portrait_%d" % g.id
-		portrait.custom_minimum_size = Vector2(88, 113)
+		portrait.custom_minimum_size = Vector2(104, 113)
+		if single:
+			var fit_portrait := func() -> void:
+				portrait.custom_minimum_size = Vector2(0, clampf(size.y * 0.205, 126.0, 244.0))
+			resized.connect(fit_portrait)
+			fit_portrait.call()
+			portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		portrait.clip_contents = true
 		portrait.mouse_filter = Control.MOUSE_FILTER_STOP     # глазок: тап по портрету осматривает (TASK-072)
 		var peep_id := g.id
 		portrait.gui_input.connect(func(event: InputEvent) -> void: _on_peep_input(event, peep_id))
-		portrait.draw.connect(func() -> void:
-			portrait.draw_rect(Rect2(Vector2.ZERO, portrait.size), Color("171f27"))
-			var stile := portrait.size.x - 18.0
-			portrait.draw_rect(Rect2(stile, 0, 18, portrait.size.y), Color("433c32"))
-			portrait.draw_line(Vector2(stile, 0), Vector2(stile, portrait.size.y), Color("93704c"), 1.0)
-			# глазок в двери: латунное кольцо с тёмной серединой
-			portrait.draw_circle(Vector2(stile + 9.0, 42), 5.0, Color("120f0b"))
-			portrait.draw_arc(Vector2(stile + 9.0, 42), 5.0, 0.0, TAU, 16, Color("c9a15a"), 1.6))
+		var backdrop := TextureRect.new()
+		backdrop.name = "ThresholdArt"
+		backdrop.texture = porch
+		backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		portrait.add_child(backdrop)
 		# за дверью идёт погода главы: снег зимой, дождь осенью (TASK-068)
 		var outside := WeatherOverlay.new()
-		outside.position = Vector2.ZERO
-		outside.size = Vector2(70, 113)
+		outside.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		outside.apply(Weather.for_match(m, Match.Phase.DOOR), 1.0)
 		portrait.add_child(outside)
 		var figure := VillagerFigure.new()
@@ -232,8 +249,8 @@ func _build_host() -> void:
 			if is_instance_valid(on_field):
 				figure.sprite_id = on_field.sprite_id
 				figure.set_identity_color(on_field.identity_id)
-		figure.scale = Vector2.ONE * (1.12 / look.height)
-		figure.position = Vector2(35, 105)
+		figure.scale = Vector2.ONE * (1.40 / look.height)
+		figure.position = Vector2(52, 130)
 		figure.modulate = Color(0.72, 0.78, 0.88)
 		figure.door_portrait = true
 		figure.door_tell = m.door_sign_for(g, seat)
@@ -242,7 +259,18 @@ func _build_host() -> void:
 		portrait.add_child(figure)
 		_visitor_figures[g.id] = figure
 		portrait.add_child(_peep_vignette())
-		row.add_child(portrait)
+		if single:
+			var set_pose := func() -> void:
+				var framing := portrait.size.y
+				var factor := framing * (1.74 if _inspected.has(g.id) else 1.45)
+				var span := VillagerFigure.FIG_TOP * look.height
+				figure.scale = Vector2.ONE * (factor / span)
+				figure.position = Vector2(portrait.size.x * 0.44, framing * 0.09 + factor)
+			portrait.resized.connect(set_pose)
+			set_pose.call_deferred()
+			col.add_child(portrait)
+		else:
+			row.add_child(portrait)
 		var texts := W.vbox(4)
 		texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var fog := m.night_event == Match.Event.FOG
@@ -256,6 +284,7 @@ func _build_host() -> void:
 		_portraits[g.id] = portrait
 		if fog:
 			portrait.modulate = Color(0.8, 0.85, 0.9, 0.3)     # в тумане лица не видно (TASK-016)
+		_refresh_visitor_light(g.id, false)
 		texts.add_child(W.label(L.t("door.quote", {"text": pleas.get(g.id, "…")}), &"Small"))
 		var mem := fog and director != null and not director.shared_memory(g).is_empty()
 		var ask := W.wrap(W.button(L.t("door.mem_ask") if mem else L.t("door.ask"), &"Ghost", 46))
@@ -314,15 +343,15 @@ func _start_knocks() -> void:
 		Game.opening_done = true
 		_opening_scene = true
 		var choice: String = await ScenePlayer.play(self, Scenes.river(m), m)
-		if not is_instance_valid(self):
+		if choice == ScenePlayer.CANCELLED:
 			return
 		if director != null:
 			if choice == "answer":
 				director.river_answered()
 			elif choice == "silent":
 				director.river_silent()
-		await ScenePlayer.play(self, Scenes.first_knock(choice == "answer"), m)
-		if not is_instance_valid(self):
+		var knock := await ScenePlayer.play(self, Scenes.first_knock(choice == "answer"), m)
+		if knock == ScenePlayer.CANCELLED:
 			return
 		_opening_scene = false
 		if Nav.chapter_guides():
@@ -428,6 +457,7 @@ func _idle_knock() -> void:
 func choose_question(gid: int) -> void:
 	if _asked or is_locked():
 		return
+	_focus_visitor(gid)
 	var g := m.get_villager(gid)
 	var can_ask_past := m.question_tokens > 0 and m.question_used_day != m.day \
 		and m.night_event != Match.Event.FOG and director != null and not director.shared_memory(g).is_empty()
@@ -548,6 +578,7 @@ func _host_info() -> Array:
 
 
 func _toggle(gid: int, cap: int) -> void:
+	_focus_visitor(gid)
 	if cap <= 0:
 		return
 	if _selected.has(gid):
@@ -581,18 +612,51 @@ func show_candle(level: int) -> void:
 		var figure: VillagerFigure = _visitor_figures.get(g.id)
 		if is_instance_valid(figure) and not _inspected.has(g.id):
 			figure.door_tell = m.door_sign_for(g, seat)
+		_refresh_visitor_light(g.id)
 	candle_fx.emit(level)
 	Juice.haptic(Juice.Haptic.TAP)
-	Sfx.play(&"tap")
+	Sfx.play(&"candle_wick", 1.0 + float(level) * 0.07, -3.0)
 	Nav.toast(L.t(["door.candle_down", "door.candle_mid", "door.candle_up"][level + 1]))
 	_lesson_progress(2)
 
 
 func _inspect(gid: int) -> void:
 	_touched = true
+	_focus_visitor(gid)
 	if _inspection_left <= 0 or _inspected.has(gid):
 		return
 	emit_intent(Intent.DOOR_INSPECT, {"id": gid})
+
+
+func _focus_visitor(gid: int) -> void:
+	if gid == _focused_visitor or not _visitor_figures.has(gid):
+		return
+	var previous := _focused_visitor
+	_focused_visitor = gid
+	_refresh_visitor_light(previous)
+	_refresh_visitor_light(gid)
+
+
+func _refresh_visitor_light(gid: int, animated: bool = true) -> void:
+	var figure: VillagerFigure = _visitor_figures.get(gid)
+	if not is_instance_valid(figure):
+		return
+	var bright := 0.64 + float(m.candle + 1) * 0.11
+	if gid == _focused_visitor:
+		bright += 0.12
+	if _inspected.has(gid):
+		bright += 0.09
+	var tint := Color(0.82, 0.87, 1.0).lerp(Color(1.0, 0.89, 0.69), float(m.candle + 1) * 0.40)
+	tint = Color(tint.r * bright, tint.g * bright, tint.b * bright)
+	var prior: Tween = _portrait_light.get(gid)
+	if prior != null:
+		prior.kill()
+	if animated and not Juice.instant:
+		var tween := figure.create_tween()
+		tween.tween_property(figure, "modulate", tint, 0.25)
+		_portrait_light[gid] = tween
+	else:
+		figure.modulate = tint
 
 
 ## Глазок (TASK-072): тап по портрету стучащего — это осмотр. Тратит ту же попытку и показывает ту же
@@ -634,10 +698,12 @@ func _peep_vignette() -> Control:
 	vg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vg.clip_contents = true
 	vg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vg.offset_right = -32.0                 # дверная полоса справа остаётся светлой
 	vg.modulate.a = 0.0
-	# квадрат, чтобы окошко было круглым; центр на лице, всё за кругом темнеет
-	vg.draw.connect(func() -> void: vg.draw_texture_rect(tex, Rect2(Vector2(50.0 - 210.0, 62.0 - 210.0), Vector2(420, 420)), false))
+	vg.draw.connect(func() -> void:
+		var radius := maxf(vg.size.x, vg.size.y) * 0.82
+		var center := vg.size * Vector2(0.44, 0.42)
+		vg.draw_texture_rect(tex, Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false))
+	vg.resized.connect(vg.queue_redraw)
 	return vg
 
 
@@ -673,6 +739,8 @@ func show_inspection(gid: int, tell: StringName) -> void:
 		return
 	_inspected[gid] = true
 	_inspection_left -= 1
+	_focus_visitor(gid)
+	_refresh_visitor_light(gid)
 	var note: Label = _observations.get(gid)
 	if is_instance_valid(note):
 		var identity := visitor

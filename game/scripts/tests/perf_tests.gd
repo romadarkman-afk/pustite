@@ -13,7 +13,7 @@ const MAX_EMITTERS := 14
 const MAX_PARTICLES := 220          ## сумма amount у горящих эмиттеров на полной графике; в упрощённой вдвое меньше (проверяет --weather)
 const MAX_STREAMS := 8              ## проигрывается одновременно; длинных потоков не больше шести плюс короткие
 const MAX_RESIDENT_MIB := 185.0     ## картинки assets/, живые в кэше, в развёрнутом виде (ширина × высота × 4)
-const MAX_MENU_MIB := 150.0         ## то же в меню сразу после запуска: посёлок рисуется и там, дневные и ночные дома в памяти вместе
+const MAX_MENU_MIB := 150.0         ## то же в меню сразу после запуска
 const MAX_PROCESS_MS := 25.0        ## среднее время скриптов за кадр (headless, сервер CI)
 const MAX_BOOT_MS := 15000          ## от запуска процесса до начала теста
 const MAX_NIGHT_WAIT_FRAMES := 1500
@@ -93,7 +93,8 @@ static func run() -> void:
 	Save.set_difficulty("easy")
 	Weather.enabled = true
 	Weather.forced_season = -1
-	Nav.village.set_simplified_graphics(false)
+	Save.set_simplified_graphics(false)
+	Nav.set_simplified_graphics(false)
 	Nav.show_menu()
 	await SelfTest._settle(tree)
 	for i in range(30):
@@ -102,12 +103,15 @@ static func run() -> void:
 	breakdown("меню")
 	print("меню: картинок в памяти %.1f МиБ (предел %.0f), старт %d мс" % [menu_mib, MAX_MENU_MIB, boot_ms])
 	ok += SelfTest._expect(fails, menu_mib <= MAX_MENU_MIB, "меню держит %.1f МиБ картинок, предел %.0f" % [menu_mib, MAX_MENU_MIB])
+	ok += SelfTest._expect(fails, Nav._village == null, "меню заранее строит скрытое поле")
 
 	for id: String in CHAPTERS:
 		Juice.instant = true
 		Save.campaign_dead.assign([])
 		Save.campaign_memory.clear()
+		var chapter_start := Time.get_ticks_msec()
 		Game.start(Campaign.config(id), "", Campaign.chapter(id))
+		print("%s: первый экран главы подготовлен за %d мс" % [id, Time.get_ticks_msec() - chapter_start])
 		await SelfTest._settle(tree)
 		for i in range(8):
 			if Game.m != null and Game.m.phase == Match.Phase.PROLOGUE:

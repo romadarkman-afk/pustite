@@ -49,12 +49,13 @@ func _build(title: String, options: PackedStringArray, make_button: Callable = C
 	var first_button: Button
 	for i in range(options.size()):
 		var b: Button = make_button.call(options[i]) if make_button.is_valid() else W.wrap(W.button(options[i], &"Row"))
+		b.set_meta("pressed_sound", &"")
 		if i == 0:
 			first_button = b
 		var idx := i
 		b.pressed.connect(func() -> void: close(idx))
 		content.add_child(b)
-	var cancel := W.button(L.t("ui.cancel"), &"Ghost")
+	var cancel := W.button(L.t("ui.cancel"), &"Ghost", ThemeFactory.TOUCH, &"")
 	cancel.pressed.connect(func() -> void: close(-1))
 	box.add_child(cancel)
 	var fit := func() -> void:
@@ -78,6 +79,7 @@ func close(idx: int) -> void:
 	if _done:
 		return
 	_done = true
+	Sfx.play(&"ui_cancel" if idx < 0 else &"ui_confirm")
 	Game.release(_pause_key)
 	chosen.emit(idx)
 	queue_free()

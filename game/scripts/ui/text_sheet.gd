@@ -50,7 +50,7 @@ func _build(title: String, quick: PackedStringArray, initial_text: String = "", 
 	box.add_child(W.label(title, &"Hint"))
 	quick_box = W.vbox(8)
 	for q: String in quick:
-		var chip := W.wrap(W.button(q, &"Quick"))
+		var chip := W.wrap(W.button(q, &"Quick", ThemeFactory.TOUCH, &""))
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var text := q
 		chip.pressed.connect(func() -> void: close(text))
@@ -62,19 +62,19 @@ func _build(title: String, quick: PackedStringArray, initial_text: String = "", 
 	field.max_length = maxi(1, max_length)
 	field.text = initial_text
 	field.custom_minimum_size = Vector2(0, ThemeFactory.TOUCH)
-	field.text_submitted.connect(func(t: String) -> void: close(t.strip_edges()))
+	field.text_submitted.connect(func(t: String) -> void: close(t.strip_edges(), true))
 	field.focus_entered.connect(func() -> void:
 		Diag.step("ввод: клавиатура")
 		quick_box.visible = false)
 	field.focus_exited.connect(func() -> void: quick_box.visible = quick_box.get_child_count() > 0)
 	box.add_child(field)
 	var row := W.hbox(10)
-	var cancel := W.button(L.t("ui.cancel"), &"Ghost")
+	var cancel := W.button(L.t("ui.cancel"), &"Ghost", ThemeFactory.TOUCH, &"")
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.pressed.connect(func() -> void: close(""))
-	send_button = W.button(L.t("say.send"))
+	send_button = W.button(L.t("say.send"), &"Primary", ThemeFactory.TOUCH, &"")
 	send_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	send_button.pressed.connect(func() -> void: close(field.text.strip_edges()))
+	send_button.pressed.connect(func() -> void: close(field.text.strip_edges(), true))
 	row.add_child(cancel)
 	row.add_child(send_button)
 	box.add_child(row)
@@ -82,10 +82,14 @@ func _build(title: String, quick: PackedStringArray, initial_text: String = "", 
 		field.call_deferred("grab_focus")
 
 
-func close(text: String) -> void:
+func close(text: String, submitted: bool = false) -> void:
 	if _closed:
 		return
 	_closed = true
+	var cue := &"ui_confirm"
+	if text.is_empty():
+		cue = &"ui_invalid" if submitted else &"ui_cancel"
+	Sfx.play(cue)
 	Diag.step("ввод: закрыт")
 	if is_instance_valid(field) and field.has_focus():
 		field.release_focus()

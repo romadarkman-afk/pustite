@@ -65,11 +65,11 @@ func haptic(kind: Haptic) -> void:
 	Input.vibrate_handheld(int(spec.x), spec.y)
 
 
-func wait(seconds: float) -> void:
+## Вызывающий код ждёт сигнал напрямую, без второй корутины при смене экрана.
+func wait(seconds: float) -> Signal:
 	if instant:
-		await get_tree().process_frame
-		return
-	await get_tree().create_timer(seconds).timeout
+		return get_tree().process_frame
+	return get_tree().create_timer(seconds).timeout
 
 
 func tween() -> Tween:

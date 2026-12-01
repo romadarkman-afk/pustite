@@ -35,6 +35,14 @@ func build() -> void:
 	_art.custom_minimum_size = Vector2(0, 266)
 	_art.clip_contents = true
 	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var backdrop := TextureRect.new()
+	backdrop.texture = load("res://assets/scenes/story_house_lamplight.webp") as Texture2D
+	backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	backdrop.modulate = Color(0.65, 0.63, 0.59, 1.0)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	preview = VillagerFigure.new()
 	var book := L.looks()
 	preview.setup(Save.player_display_name(), Cosmetics.dress(book.for_name(Save.player_display_name(), true), Save.hat), true)
@@ -71,9 +79,11 @@ func build() -> void:
 			build())
 		tab_buttons.append(tb)
 	body.add_child(W.fit_row(tab_buttons))
-	var grids: Array[Control] = [_avatar_grid(), _grid("lantern", Cosmetics.LANTERNS, Save.lantern),
-		_grid("hat", Cosmetics.HATS, Save.hat), _grid("brooch", Cosmetics.BROOCHES, Save.brooch)]
-	for i in range(grids.size()):
+	var grids: Array[Control] = [_avatar_grid(_tab == "avatar"),
+		_grid("lantern", Cosmetics.LANTERNS, Save.lantern, _tab == "lantern"),
+		_grid("hat", Cosmetics.HATS, Save.hat, _tab == "hat"),
+		_grid("brooch", Cosmetics.BROOCHES, Save.brooch, _tab == "brooch")]
+	for i in grids.size():
 		grids[i].visible = TABS[i] == _tab
 		body.add_child(grids[i])
 	body.add_child(W.label(L.t("cos.note"), &"Small"))
@@ -94,7 +104,7 @@ func _tab_title(kind: String) -> String:
 	return String((StoryLoc.get_v("misc") as Array)[1]) if StoryLoc.has("misc") else ("Значок" if L.code == "ru" else "Brooch")
 
 
-func _grid(kind: String, items: Array[Dictionary], worn: String) -> GridContainer:
+func _grid(kind: String, items: Array[Dictionary], worn: String, with_art: bool = true) -> GridContainer:
 	var g := GridContainer.new()
 	g.name = "Grid_" + kind
 	g.columns = 2
@@ -110,12 +120,19 @@ func _grid(kind: String, items: Array[Dictionary], worn: String) -> GridContaine
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.disabled = not open or (kind == "hat" and Save.avatar_id != "hero")
 		var id: String = it.id
+		if with_art:
+			var art := VillagerFigure.item_texture(kind, id)
+			if art != null:
+				b.icon = art
+				b.expand_icon = true
+				b.add_theme_constant_override("icon_max_width", 42)
+				b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, 80.0)
 		b.pressed.connect(func() -> void: emit_intent(Intent.WEAR, {"kind": kind, "id": id}))
 		g.add_child(b)
 	return g
 
 
-func _avatar_grid() -> GridContainer:
+func _avatar_grid(with_art: bool = true) -> GridContainer:
 	var g := GridContainer.new()
 	g.name = "Grid_avatar"
 	g.columns = AVATAR_COLUMNS
@@ -130,11 +147,15 @@ func _avatar_grid() -> GridContainer:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
-		var texture := VillagerFigure.folk_tex(Cosmetics.avatar_sprite(id, preview.look))
-		if texture != null:
-			button.icon = texture
-			button.expand_icon = true
-			button.add_theme_constant_override("icon_max_width", 64)
+		if with_art:
+			var index := Cosmetics.avatar_sprite(id, preview.look)
+			var texture := VillagerFigure.directional_tex(index, FolkMotion.View.FRONT)
+			if texture == null:
+				texture = VillagerFigure.folk_tex(index)
+			if texture != null:
+				button.icon = texture
+				button.expand_icon = true
+				button.add_theme_constant_override("icon_max_width", 64)
 		button.pressed.connect(func() -> void:
 			emit_intent(Intent.WEAR, {"kind": "avatar", "id": id}))
 		g.add_child(button)

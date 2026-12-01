@@ -267,11 +267,9 @@ static func _morning(r: Run) -> void:
 					d.trial_result(acquit)
 				r.done["crypt"] = true
 			"a4c3":
-				if not r.done.has("betray") and m.day >= 2:
-					var ally := m.get_villager(d.ally_id)
-					if ally != null and ally.alive:
-						r.done["betray"] = true
-						d.betrayal_answer(_pick(r, "expose", "cover"))
+				if not r.done.has("betray") and m.day >= 2 and not m.train_betrayal().is_empty():
+					r.done["betray"] = true
+					d.betrayal_answer(_pick(r, "expose", "cover"))
 	m.end_morning()
 
 

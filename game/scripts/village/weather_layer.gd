@@ -16,6 +16,7 @@ const SPLASH_CLEARANCE := 24.0                      ## половина само
 const RIPPLE_CLEARANCE := 32.0                      ## половина самого крупного кадра ряби
 const OFF_FIELD := Vector2(-10000, -10000)
 const DIR := "res://assets/weather/"
+const BEHIND_BUILDINGS := ["rain_far", "rain_back", "flakes_far"]
 
 ## Сколько частиц у эмиттера при полной силе. Все числа не больше MAX_PARTICLES.
 ## У мошкары и ряби число на одну точку (фонарь, лужу), общее число всё равно ограничено.
@@ -58,7 +59,7 @@ func apply(s: Dictionary) -> void:
 		if not want.has(key):
 			var gone: Node = _nodes[key]
 			_nodes.erase(key)
-			remove_child(gone)
+			gone.get_parent().remove_child(gone)
 			gone.queue_free()
 	for key: String in want.keys():
 		if not _nodes.has(key):
@@ -67,7 +68,10 @@ func apply(s: Dictionary) -> void:
 				continue
 			_nodes[key] = made
 			_set_amount(key, float(want[key]))   # число частиц до входа в дерево: предпрогон сразу заполнит поле
-			add_child(made)
+			var parent: Node = self
+			if key in BEHIND_BUILDINGS and view != null and view.far_weather != null:
+				parent = view.far_weather
+			parent.add_child(made)
 		else:
 			_set_amount(key, float(want[key]))
 	set_process(bool(s.get("active", false)))
@@ -249,12 +253,12 @@ func splash_points() -> PackedVector2Array:
 		tries += 1
 		var at := Vector2(area.position.x + rng.randf() * area.size.x,
 			area.position.y + rng.randf() * area.size.y)
-		if _surface_clear(at, blocked, SPLASH_CLEARANCE):
+		if _surface_clear(at, blocked, SPLASH_CLEARANCE) and not (view != null and view.water_at(at)):
 			out.append(at)
 	return out
 
 
-## Рябь выбирается на лужах, но целый кадр должен оставаться вне построек.
+## Рябь остаётся на воде и лужах. Проверяем берега и весь кадр эффекта.
 func ripple_points() -> PackedVector2Array:
 	var out := PackedVector2Array()
 	if view == null or view.def == null:
@@ -274,6 +278,15 @@ func ripple_points() -> PackedVector2Array:
 				accepted += 1
 				if accepted >= 8:
 					break
+	if view.water_image() != null:
+		var area := view.def.ground_rect
+		for y in range(148, 542, 37):
+			for x in range(roundi(area.position.x + 16.0), roundi(area.end.x - 12.0), 29):
+				var at := Vector2(x, y) + Vector2(rng.randf_range(-5, 5), rng.randf_range(-6, 6))
+				if not _surface_clear(at, blocked, RIPPLE_CLEARANCE):
+					continue
+				if view.water_at(at) and view.water_at(at + Vector2(-8, 0)) and view.water_at(at + Vector2(8, 0)):
+					out.append(at)
 	return out
 
 
@@ -305,10 +318,6 @@ func _tick(delta: float) -> void:
 			p.gravity.x = sin(_t * 0.5) * 6.0 + wind * 8.0
 		elif key == "leaves":
 			p.gravity.x = (sin(_t * 0.8) * 10.0 + 14.0) * (0.4 + absf(wind) * 2.0) * signf(wind if wind != 0.0 else 1.0)
-	if view != null:
-		for fx: GroundFx in [view.ground_fx, view.sky_fx]:
-			if fx != null:
-				fx.update_state(state, n)
 
 
 ## Видимость эмиттера по времени суток: пух днём, пепел в сумерках, мошкара ночью.

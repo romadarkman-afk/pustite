@@ -154,7 +154,11 @@ func _place_near_speaker(head: Vector2, bubble_size: Vector2, speaker: Node2D, m
 		Vector2(-w * 0.28, -h - 10.0),
 		Vector2(-w * 0.5, -h - 68.0),
 		Vector2(-w - 14.0, -h - 42.0),
-		Vector2(14.0, -h - 42.0)
+		Vector2(14.0, -h - 42.0),
+		Vector2(-w - 18.0, -h * 0.5),
+		Vector2(18.0, -h * 0.5),
+		Vector2(-w - 23.0, 7.0),
+		Vector2(23.0, 7.0)
 	]
 	var obstacles := _scene_obstacles(speaker)
 	for other: Bubble in bubbles:
@@ -165,10 +169,11 @@ func _place_near_speaker(head: Vector2, bubble_size: Vector2, speaker: Node2D, m
 	for offset: Vector2 in offsets:
 		var pos := head + offset
 		pos.x = clampf(pos.x, safe.position.x, safe.end.x - w)
-		var highest_safe_y := minf(safe.end.y - h, head.y - h - 2.0)
-		pos.y = safe.position.y if highest_safe_y < safe.position.y else clampf(pos.y, safe.position.y, highest_safe_y)
+		pos.y = clampf(pos.y, safe.position.y, maxf(safe.position.y, safe.end.y - h))
 		var rect := Rect2(pos, bubble_size)
 		var cost := pos.distance_to(preferred) * 0.18
+		if rect.grow(8.0).has_point(head):
+			cost += 10000.0
 		for blocker: Rect2 in obstacles:
 			if rect.intersects(blocker):
 				cost += 6000.0 + rect.intersection(blocker).get_area()
@@ -191,7 +196,7 @@ func _scene_obstacles(speaker: Node2D) -> Array[Rect2]:
 			var label := figure.label_rect_global()
 			if field.intersects(body):
 				out.append(body.grow(4.0))
-			if field.intersects(label):
+			if figure.map_show_name and field.intersects(label):
 				out.append(label.grow(4.0))
 	if speaker is VillagerFigure:
 		var own := (speaker as VillagerFigure).body_rect_global()
@@ -208,7 +213,7 @@ func _scene_obstacles(speaker: Node2D) -> Array[Rect2]:
 func _speaker_on_field(b: Bubble) -> bool:
 	if is_instance_valid(b.fig) and b.fig is VillagerFigure:
 		var figure := b.fig as VillagerFigure
-		return not figure.occluded and figure.at_field_edge_or_inside()
+		return figure.is_visible_in_tree() and not figure.occluded and figure.at_field_edge_or_inside()
 	return not is_instance_valid(b.fig) or field.grow(10.0).has_point(b.anchor)
 
 
@@ -362,14 +367,9 @@ func _draw() -> void:
 		var s := 0.9 + 0.1 * a
 		var c := b.rect.get_center()
 		draw_set_transform(c - c * s, 0.0, Vector2(s, s))
-		var bg := ThemeFactory.MINE if b.mine else ThemeFactory.PANEL_2
-		var edge := ThemeFactory.LAMP_D if b.mine else ThemeFactory.EDGE
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(bg, 0.93 * a)
-		sb.border_color = Color(edge, 0.82 * a)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(6)
-		draw_style_box(sb, b.rect)
+		var shade := Color(1.20, 1.04, 0.88) if b.mine else Color(0.97, 0.94, 0.92)
+		shade.a = roundf(a * 16.0) / 16.0
+		PhotoArt.panel(self, b.rect, &"leather", shade)
 		var x := b.rect.position.x + PAD.x
 		var y := b.rect.position.y + PAD.y
 		draw_string(_font, Vector2(x, y + _font.get_ascent(b.nsize)), b.who, HORIZONTAL_ALIGNMENT_LEFT, -1, b.nsize,

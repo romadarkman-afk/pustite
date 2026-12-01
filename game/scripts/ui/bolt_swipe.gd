@@ -123,18 +123,10 @@ func _draw() -> void:
 	var x := PAD + travel() * progress
 	var y := (h - knob_h) * 0.5
 	if progress > 0.01:
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Color(ThemeFactory.LAMP.r, ThemeFactory.LAMP.g, ThemeFactory.LAMP.b, 0.28)
-		fill.set_corner_radius_all(int(knob_h * 0.5))
-		draw_style_box(fill, Rect2(PAD, y, x - PAD + KNOB, knob_h))
-	var knob := StyleBoxFlat.new()
-	knob.bg_color = Color("3a2f24")
-	knob.border_color = ThemeFactory.LAMP
-	knob.set_border_width_all(2)
-	knob.set_corner_radius_all(int(knob_h * 0.5))
-	draw_style_box(knob, Rect2(x, y, KNOB, knob_h))
-	# засов: перекладина с двумя скобами и стрелка вправо
-	var c := Vector2(x + KNOB * 0.5, h * 0.5)
-	draw_line(c + Vector2(-14, 0), c + Vector2(14, 0), ThemeFactory.LAMP, 4.0)
-	draw_line(c + Vector2(6, -8), c + Vector2(14, 0), ThemeFactory.LAMP, 3.0)
-	draw_line(c + Vector2(6, 8), c + Vector2(14, 0), ThemeFactory.LAMP, 3.0)
+		PhotoArt.panel(self, Rect2(PAD, y, x - PAD + KNOB, knob_h), &"wood", Color(1.24, 1.06, 0.80, 0.68))
+	var grip := Rect2(x, y, KNOB, knob_h)
+	PhotoArt.panel(self, grip, &"wood", Color(1.56, 1.37, 1.13))
+	PhotoArt.draw_icon(self, "lock", grip.get_center() - Vector2(7, 0), knob_h * 0.76, Color(1.61, 1.43, 1.15))
+	var c := grip.get_center() + Vector2(10, 0)
+	draw_line(c + Vector2(-4, -4), c + Vector2(0, 0), ThemeFactory.LAMP, 2.0, true)
+	draw_line(c + Vector2(-4, 4), c + Vector2(0, 0), ThemeFactory.LAMP, 2.0, true)

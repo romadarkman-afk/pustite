@@ -16,6 +16,7 @@ extends RefCounted
 ## Прежние события {"do": "amb"} и {"do": "music"} работают как start. Проверка: Scenes.sound_problems, тест --soundmaps.
 
 const ART := "res://assets/scenes/%s.jpg"
+const STORY_ART := "res://assets/scenes/story_%s.webp"
 const SOUND_OPS: PackedStringArray = ["start", "stop", "play", "silence", "keep", "amb", "music"]
 const SOUND_LAYERS: PackedStringArray = ["amb", "music"]
 
@@ -87,6 +88,8 @@ static func art(name: String) -> String:
 	var preferred := {
 		"river": "res://assets/slides/a1c1_intro/02.webp",
 		"door_inside_night": "res://assets/slides/a1c1_intro/05.webp",
+		"final_door": STORY_ART % "threshold_night",
+		"final_train": STORY_ART % "train_arrival",
 		"final_shore": "res://assets/slides/final_shore/01.webp",
 	}
 	if preferred.has(name) and ResourceLoader.exists(String(preferred[name])):
@@ -121,6 +124,20 @@ static func art(name: String) -> String:
 	return exact
 
 
+## Кадр с собственным светом и окружением. При отсутствии файла — тот же житель поверх задника.
+static func cast_shot(who: Villager, setting: String, image: String, light: String, lines: Array) -> Dictionary:
+	var portrait_path := STORY_ART % image if not image.is_empty() else ""
+	var f := {"light": light, "lines": lines}
+	if not portrait_path.is_empty() and ResourceLoader.exists(portrait_path):
+		f["art"] = portrait_path
+		f["zoom"] = [1.0, 1.035]
+	else:
+		f["art"] = setting if setting.begins_with("res://") else STORY_ART % setting
+		if who != null:
+			f["portrait"] = who
+	return f
+
+
 ## Сцена 1 главы «Стук»: река, зов с того берега, перевозчица гасит фонарь, стук в дверь.
 ## В конце выбор: отозваться на зов или промолчать. Отозвался — перевозчица это запомнит.
 static func river(m: Match) -> Dictionary:
@@ -130,13 +147,13 @@ static func river(m: Match) -> Dictionary:
 	return {
 		"id": "a1c1_river",
 		"frames": [
-			{"art": art("a1c1"), "zoom": [1.0, 1.08], "light": "dusk", "weather": "fog",
+			{"art": STORY_ART % "river_dawn", "zoom": [1.0, 1.045], "light": "dusk", "weather": "fog",
 			 "lines": [{"text": L.t("sc.river.1")}],
 			 "sound": [snd_silence(0.0, 0.4), snd_start("amb", "amb_river", 0.2, 1.0)]},
-			{"art": art("river"), "zoom": [1.04, 1.12], "light": "dusk", "weather": "fog",
+			{"art": art("river"), "zoom": [1.018, 1.055], "light": "dusk", "weather": "fog",
 			 "lines": [{"who": L.t("sc.river.voice"), "text": L.t("sc.river.2", {"name": me}), "pause": 0.6}],
 			 "sound": [snd_play("call_far", 0.8, -6.0)]},
-			{"portrait": ferry, "light": "night", "weather": "fog",
+			{"portrait": ferry, "light": "dusk", "weather": "fog",
 			 "lines": [{"who": ferry_name, "text": L.t("sc.river.3", {"me": ferry if ferry != null else m.player()})}],
 			 "sound": [snd_keep()]},
 		],
@@ -149,10 +166,12 @@ static func river(m: Match) -> Dictionary:
 ## Сразу после выбора у реки: темнота и стук. Длинный звук тишины перед первым ударом.
 static func first_knock(answered: bool) -> Dictionary:
 	var frames: Array = [
-		{"art": art("door_inside_night"), "zoom": [1.0, 1.06], "light": "night",
-		 "lines": [{"text": L.t("sc.river.4" if not answered else "sc.river.4b")}, {"text": L.t("sc.river.5"), "hold": 1.6}],
-		 "sound": [snd_silence(0.0, 0.6), snd_start("amb", "amb_night", 0.4, 1.5),
-			snd_play("floorboard", 1.5, -16.0), snd_play("knock", 2.4, -2.0)]},
+		{"art": STORY_ART % "threshold_night", "zoom": [1.0, 1.035], "light": "night",
+		 "lines": [{"text": L.t("sc.river.4b" if answered else "sc.river.4")}],
+		 "sound": [snd_silence(0.0, 0.5), snd_start("amb", "amb_night", 0.5, 1.2)]},
+		{"art": art("door_inside_night"), "zoom": [1.01, 1.04], "light": "night",
+		 "lines": [{"text": L.t("sc.river.5"), "hold": 3.3}],
+		 "sound": [snd_play("floorboard", 0.7, -16.0), snd_play("knock", 1.4, -2.0)]},
 	]
 	if answered:
 		frames.append({"art": art("door_inside_night"), "light": "night",
@@ -170,49 +189,78 @@ static func first_morning(m: Match) -> Dictionary:
 	var frames: Array = []
 	match String(kind.kind):
 		"admit":
+			var greeting := cast_shot(who, "house_lamplight", first_morning_art(who, "admit"), "warm",
+				[{"who": who.name, "text": L.t("sc.m1.admit.2", {"me": who})}])
+			greeting["sound"] = [snd_keep()]
 			frames = [
-				{"portrait": who, "light": "dawn", "lines": [{"text": L.t("sc.m1.admit.1", {"who": who})}],
+				{"art": STORY_ART % "house_lamplight", "light": "warm", "zoom": [1.0, 1.02],
+				 "lines": [{"text": L.t("sc.m1.admit.1", {"who": who})}],
 				 "sound": [snd_start("amb", "amb_dusk", 0.0, 2.0)]},
-				{"portrait": who, "light": "warm", "lines": [{"who": who.name, "text": L.t("sc.m1.admit.2", {"me": who})}],
-				 "sound": [snd_keep()]},
+				greeting,
 			]
 		"close":
+			var watchful := cast_shot(who, "house_lamplight", first_morning_art(who, "close"), "warm",
+				[{"who": who.name, "text": L.t("sc.m1.close.3", {"who": who, "me": who})}])
+			watchful["sound"] = [snd_start("amb", "amb_dusk", 0.2, 2.0)]
 			frames = [
 				{"art": art("door_inside_night"), "light": "night", "lines": [{"text": L.t("sc.m1.close.1")}],
 				 "sound": [snd_silence(0.0, 0.8), snd_play("floorboard", 0.3, -3.0)]},
-				{"art": art("door_inside_night"), "light": "night", "lines": [{"text": L.t("sc.m1.close.2")}],
+				{"art": STORY_ART % "house_lamplight", "light": "night", "lines": [{"text": L.t("sc.m1.close.2")}],
 				 "sound": [snd_play("gasp", 0.4, -10.0), snd_play("floorboard", 1.4, -8.0)]},
-				{"portrait": who, "light": "dawn", "lines": [{"text": L.t("sc.m1.close.3", {"who": who})}],
-				 "sound": [snd_start("amb", "amb_dusk", 0.2, 2.0)]},
+				watchful,
 			]
 		_:
-			var lines: Array = [{"text": L.t("sc.m1.refuse.1")}]
-			frames = [{"light": "dawn", "lines": lines, "sound": [snd_silence(0.0, 0.8), snd_play("creak", 0.5, -8.0)]}]
+			var empty_door := "sc.m1.empty" if who == null else "sc.m1.refuse.1"
+			frames = [{"art": STORY_ART % "house_lamplight", "light": "dawn",
+				"lines": [{"text": L.t(empty_door)}], "sound": [snd_silence(0.0, 0.8), snd_play("creak", 0.5, -8.0)]}]
 			if who != null:
 				if who.alive:
-					frames.append({"portrait": who, "light": "dawn", "lines": [{"who": who.name, "text": L.t("sc.m1.refuse.2", {"me": who})}],
-						"sound": [snd_start("amb", "amb_dusk", 0.0, 2.0)]})
+					var visitor := cast_shot(who, "river_dawn", first_morning_art(who, "refuse"), "dawn",
+						[{"who": who.name, "text": L.t("sc.m1.refuse.2", {"me": who})}])
+					visitor["sound"] = [snd_start("amb", "amb_dusk", 0.0, 2.0)]
+					frames.append(visitor)
 				else:
-					frames.append({"light": "dawn", "lines": [{"text": L.t("sc.m1.refuse.3", {"who": who})}],
+					frames.append({"art": STORY_ART % "river_dawn", "light": "dawn", "lines": [{"text": L.t("sc.m1.refuse.3", {"who": who})}],
 						"sound": [snd_start("amb", "amb_dusk", 0.0, 2.0)]})
 	var result := {"id": "a1c1_morning_" + String(kind.kind), "frames": frames,
-		"person_id": who.id if who != null else -1, "show_world": true, "compact_subtitles": true}
+		"person_id": who.id if who != null else -1, "target": who.id if who != null else -1, "compact_subtitles": true}
 	if who != null and who.alive:
 		result["choice"] = {"prompt": L.t("sc.m1.choice"), "options": [
 			{"id": "warm", "text": L.t("sc.m1.warm")}, {"id": "wary", "text": L.t("sc.m1.wary")}]}
 	return result
 
 
-## Житель отвечает после выбора. Его портрет и поселок остаются на экране.
+static func first_morning_art(who: Villager, outcome: String) -> String:
+	if who == null or not who.guest_id.is_empty():
+		return ""
+	match who.story_id:
+		1:
+			return "timur_porch" if outcome == "refuse" else "timur_indoors"
+		2:
+			if outcome != "refuse":
+				return "lida_lamplight"
+	return ""
+
+
+## Ответ зависит от первого решения. Реплика держится в том же месте, где был разговор.
 static func first_morning_reply(m: Match, sc: Dictionary, choice: String) -> Dictionary:
 	if not String(sc.get("id", "")).begins_with("a1c1_morning_") or choice not in ["warm", "wary"]:
 		return {}
 	var who := m.get_villager(int(sc.get("person_id", -1)))
 	if who == null or not who.alive:
 		return {}
-	return {"id": "a1c1_morning_reply", "show_world": true, "compact_subtitles": true,
-		"frames": [{"portrait": who, "light": "dawn",
-			"lines": [{"who": who.name, "text": L.t("sc.m1.reply_" + choice)}], "sound": [snd_keep()]}]}
+	var outcome := String(sc.get("id", "")).trim_prefix("a1c1_morning_")
+	var outdoors := outcome == "refuse"
+	var response := "sc.m1.reply_" + choice + ("_outside" if outdoors else "")
+	var lines: Array = [{"who": who.name, "text": L.t(response, {"me": who})}]
+	for record: Dictionary in m.door_inspections:
+		if int(record.day) == 1 and int(record.villager) == who.id and not bool(record.get("mimic", false)):
+			lines.append({"text": L.t("sc.m1.inspected")})
+			break
+	var f := cast_shot(who, "river_dawn" if outdoors else "house_lamplight",
+		first_morning_art(who, outcome), "dawn" if outdoors else "warm", lines)
+	f["sound"] = [snd_keep()]
+	return {"id": "a1c1_morning_reply", "compact_subtitles": true, "frames": [f]}
 
 
 ## Чем кончилась первая ночь у двери игрока: {"kind": admit | close | refuse, "who": id}.
@@ -221,12 +269,46 @@ static func first_night_outcome(m: Match) -> Dictionary:
 	var admitted := m.world.last(WorldLog.Kind.ADMIT, 0, -1, 1)
 	if admitted != null and not bool(admitted.info.get("mimic", false)):
 		var g := m.get_villager(admitted.target)
-		var noise := RandomNumberGenerator.new()
-		noise.seed = hash("close:%d:%d" % [g.id, m.case_id])
-		var close := g.is_upyr or noise.randf() < 0.25
-		return {"kind": "close" if close else "admit", "who": g.id}
+		if g != null:
+			var noise := RandomNumberGenerator.new()
+			noise.seed = hash("close:%d:%d" % [g.id, m.case_id])
+			var close := g.is_upyr or noise.randf() < 0.25
+			return {"kind": "close" if close else "admit", "who": g.id}
 	var refused := m.world.last(WorldLog.Kind.REFUSE, 0, -1, 1)
 	return {"kind": "refuse", "who": refused.target if refused != null else -1}
+
+
+## Дорога в Горелый Починок. В кадр входят только гости из текущего состава главы.
+static func fog_arrivals(m: Match) -> Dictionary:
+	var arrivals: Array[Dictionary] = []
+	var ferry: Villager
+	var guests := {}
+	for v: Villager in m.alive_bots():
+		if v.guest_id in ["soldier", "widow"]:
+			guests[v.guest_id] = v
+		elif v.guest_id.is_empty() and v.story_id == 0:
+			ferry = v
+	for shot: Array in [["soldier", "gordey_road", "fog.teach"], ["widow", "agafya_cart", "fog.widow"]]:
+		var guest: Villager = guests.get(shot[0])
+		if guest != null:
+			arrivals.append(cast_shot(guest, art("a1c2"), shot[1], "dawn",
+				[{"who": guest.name, "text": L.t(shot[2], {"me": guest})}]))
+	if arrivals.is_empty():
+		return {}
+	var frames: Array = [
+		{"art": art("a1c2"), "light": "dawn", "weather": "fog", "zoom": [1.0, 1.045],
+		 "lines": [{"text": L.t("sc.fog.road")}],
+		 "sound": [snd_start("amb", "amb_dusk", 0.0, 1.2)]},
+	]
+	frames.append_array(arrivals)
+	var choice := Campaign.river_choice()
+	if ferry != null and choice in ["answer", "silent"]:
+		var reaction := cast_shot(ferry, "river_dawn", "marina_bank", "dusk",
+			[{"who": ferry.name, "text": L.t("sc.river.carry_" + choice)}])
+		reaction["weather"] = "fog"
+		reaction["sound"] = [snd_start("amb", "amb_river", 0.0, 1.8)]
+		frames.append(reaction)
+	return sealed({"id": "a1c2_arrivals", "frames": frames, "compact_subtitles": true, "show_skip": true})
 
 
 ## «Имя на доске» (TASK-019): глава «Прощание», утро второго дня. Рассказчик — Лида, без неё Рита,
@@ -311,14 +393,16 @@ static func act_end(act: int, m: Match) -> Dictionary:
 
 ## Фары на станции (TASK-086): первое утро главы «Тропа к вагону».
 static func headlights(m: Match) -> Dictionary:
-	var a := art("a4c2")
+	var lights := STORY_ART % "station_lights"
+	var empty_rails := art("a4c2")
+	var keeper := npc_frame("keeper", L.t("sc.lights.3"))
+	keeper["sound"] = [snd_stop("amb", 0.0, 3.0)]
 	return {"id": "a4c2_lights", "frames": [
-		{"art": a, "zoom": [1.0, 1.08], "light": "dawn", "weather": "fog", "lines": [{"text": L.t("sc.lights.1")}],
+		{"art": lights, "zoom": [1.0, 1.06], "light": "dawn", "weather": "fog", "lines": [{"text": L.t("sc.lights.1")}],
 		 "sound": [snd_silence(0.0, 0.6), snd_start("amb", "amb_dusk", 0.3, 1.5)]},
-		{"art": a, "zoom": [1.06, 1.14], "light": "dawn", "weather": "fog", "lines": [{"text": L.t("sc.lights.2")}],
+		{"art": empty_rails, "zoom": [1.02, 1.065], "light": "dawn", "weather": "fog", "lines": [{"text": L.t("sc.lights.2")}],
 		 "sound": [snd_keep()]},
-		{"art": a, "zoom": [1.12, 1.2], "light": "dawn", "weather": "fog", "lines": [{"text": L.t("sc.lights.3")}],
-		 "sound": [snd_stop("amb", 0.0, 3.0)]}]}
+		keeper]}
 
 
 ## Финал, если игрок остался ждать поезд: сцена перед карточкой концовки.
@@ -333,15 +417,75 @@ static func final_train() -> Dictionary:
 ## Финал, если игрок открыл дверь тому, кто звал с того берега.
 static func final_shore() -> Dictionary:
 	return {"id": "final_shore", "restore_sound": false, "frames": [
-		{"art": art("final_shore"), "zoom": [1.0, 1.06], "light": "night", "lines": [{"text": L.t("sc.shore.1")}],
+		{"art": art("final_door"), "zoom": [1.0, 1.04], "light": "night", "lines": [{"text": L.t("sc.shore.1")}],
 		 "sound": [snd_silence(0.0, 0.6), snd_play("latch", 0.6, -4.0)]},
 		{"art": art("final_shore"), "zoom": [1.0, 1.08], "light": "dawn", "weather": "fog", "lines": [{"text": L.t("sc.shore.2")}],
 		 "sound": [snd_play("door_open", 0.3, -6.0), snd_start("amb", "amb_river", 0.5, 2.5)]}]}
 
 
-## Хозяин места в сцене: портрет-картинка вместо жителя.
+## Хозяин места в сцене. Местоположение Игната зависит от эпизода.
+const NPC_SHOTS := {"miller": "savely_mill", "anfisa": "anfisa_archive", "keeper": "keeper_platform"}
+
+
 static func npc_frame(id: String, text: String, light: String = "dawn") -> Dictionary:
-	return {"portrait": Npc.sprite_path(id), "light": light, "lines": [{"who": Npc.display_name(id), "text": text}]}
+	var key := String(NPC_SHOTS.get(id, ""))
+	if id == "ignat":
+		key = "ignat_hearing" if light == "warm" else "ignat_crypt"
+	var portrait := STORY_ART % key
+	var frame := {"light": light, "lines": [{"who": Npc.display_name(id), "text": text}]}
+	if not key.is_empty() and ResourceLoader.exists(portrait):
+		frame["art"] = portrait
+		frame["zoom"] = [1.0, 1.038]
+	else:
+		frame["portrait"] = Npc.sprite_path(id)
+	return frame
+
+
+## Припасы открывают книгу мельника. Доверенное лицо выбирается из постоянных жителей.
+static func mill_ledger(m: Match, d: Director) -> Dictionary:
+	var material := Campaign.ledger_material(m)
+	if material < 0:
+		return {}
+	var keeper: Villager = null
+	var nearest := INF
+	for v: Villager in m.alive_bots():
+		if v.story_id < 0 or not v.guest_id.is_empty():
+			continue
+		var relation := d.view(v, m.player()) if d != null else float(v.story_id)
+		var order := relation + (0.0 if v.story_id < 3 else 100.0)
+		if order < nearest or (is_equal_approx(order, nearest) and keeper != null and v.story_id < keeper.story_id):
+			keeper = v
+			nearest = order
+	var frames: Array = [
+		{"art": STORY_ART % "mill_accounts", "light": "warm", "zoom": [1.0, 1.035],
+			"lines": [{"text": L.t("sc.ledger.material_" + m.resource_kind_key(material))}], "sound": [snd_play("page", 0.45, -12.0)]},
+		npc_frame("miller", L.t("sc.ledger.receipt"), "warm"),
+	]
+	var options: Array = [{"id": "copy", "text": L.t("sc.ledger.copy")}]
+	if keeper != null:
+		frames.append(cast_shot(keeper, "house_lamplight", "", "warm", [{"who": keeper.name, "text": L.t("sc.ledger.request")}]))
+		options.append({"id": "entrust", "text": L.t("sc.ledger.entrust", {"who": keeper})})
+	return sealed({"id": "a2c1_ledger", "target": keeper.id if keeper != null else -1,
+		"compact_subtitles": true, "frames": frames, "choice": {"prompt": L.t("sc.ledger.ask"), "options": options}})
+
+
+static func _ledger_after_grave(m: Match, frames: Array) -> Dictionary:
+	var rec := Campaign.ledger_record("a2c1")
+	var kind := String(rec.get("kind", ""))
+	if kind.is_empty():
+		return {}
+	if kind == "ledger_copy":
+		frames.append({"art": STORY_ART % "mill_copy", "light": "dawn", "lines": [{"text": L.t("sc.ledger.copy_survived")}]})
+		return {}
+	var keeper := _anchor(m, int(rec.get("who", -1)))
+	frames.append({"art": STORY_ART % "mill_copy", "light": "dawn", "lines": [
+		{"text": L.t("sc.ledger.altered" if keeper != null and keeper.alive else "sc.ledger.absent")}],
+		"sound": [snd_play("page", 0.45, -13.0)]})
+	if keeper == null or not keeper.alive:
+		return {}
+	frames.append(cast_shot(keeper, "fog_trace", "", "dawn", [{"who": keeper.name, "text": L.t("sc.ledger.admission", {"me": keeper})}]))
+	return {"id": "a2c2_ledger", "target": keeper.id, "choice": {"prompt": L.t("sc.ledger.ask_betray"),
+		"options": [{"id": "expose", "text": L.t("sc.ledger.expose")}, {"id": "silence", "text": L.t("sc.ledger.silence")}]}}
 
 
 ## «Чужаки» (TASK-023): утро после первой ночи. Свежую могилу находит Тимур, без него Миша, без обоих
@@ -368,8 +512,11 @@ static func grave(m: Match) -> Dictionary:
 			"sound": [snd_silence(0.0, 0.4), snd_start("amb", "amb_rain", 0.2, 1.2), snd_play("hammer", 0.5, -10.0)]})
 	var found := L.t("sc.grave.knife", {"who": hunter}) if hunter != null and hunter.alive else L.t("sc.grave.stranger")
 	frames.append({"art": art("a2c2"), "light": "dawn", "weather": "rain", "lines": [{"text": found}]})
-	return sealed({"id": "a2c2_grave", "finder": finder.id if finder != null else -1,
-		"hunter": hunter.id if hunter != null and hunter.alive else -1, "frames": frames})
+	var plot := _ledger_after_grave(m, frames)
+	var result := {"id": "a2c2_grave", "finder": finder.id if finder != null else -1,
+		"hunter": hunter.id if hunter != null and hunter.alive else -1, "frames": frames}
+	result.merge(plot, true)
+	return sealed(result)
 
 
 ## «Половодье» (TASK-024): утро после первой ночи. Мельник: вода к вечеру будет у порога, лодка одна.
@@ -378,22 +525,27 @@ static func flood(m: Match) -> Dictionary:
 	var opts: Array = []
 	for h: int in m.low_houses():
 		opts.append({"id": "h%d" % h, "text": L.t("sc.flood.c_house", {"house": m.house_name(h)})})
-	return sealed({"id": "a2c3_flood", "frames": [
+	var frames: Array = [
 		{"art": art("a2c3"), "light": "dawn", "weather": "rain", "lines": [{"text": L.t("sc.flood.1")}],
 		 "sound": [snd_silence(0.0, 0.4), snd_start("amb", "amb_river", 0.2, 1.2)]},
-		npc_frame("miller", L.t("sc.flood.2"))],
-		"choice": {"prompt": L.t("sc.flood.ask"), "options": opts}})
+		npc_frame("miller", L.t("sc.flood.2")),
+	]
+	if m.flood_spare_ward:
+		frames.append({"art": STORY_ART % "mill_flood_ward", "light": "dawn", "weather": "rain",
+			"lines": [{"text": L.t("sc.ledger.ward_offer")}], "sound": [snd_play("latch", 0.55, -16.0)]})
+	return sealed({"id": "a2c3_flood", "frames": frames, "choice": {"prompt": L.t("sc.flood.ask"), "options": opts}})
 
 
 ## Тайна мельника (TASK-022): глава «Половодье», утро после второй ночи. Нашёл достаточно — спрашиваешь сам,
 ## нет — мельник рассказывает сам. Решение: рассказать беженцам или промолчать за его помощь.
 static func miller_secret(m: Match) -> Dictionary:
 	var known := Campaign.miller_clues() + Campaign.miller_records(m).size() >= Campaign.MILLER_KNOWN
+	var miller := npc_frame("miller", L.t("sc.miller.2"), "warm")
+	(miller.lines as Array).append({"who": Npc.display_name("miller"), "text": L.t("sc.miller.3")})
 	var frames: Array = [
 		{"art": art("a2c3"), "light": "night", "lines": [{"text": L.t("sc.miller.1_known" if known else "sc.miller.1")}],
 		 "sound": [snd_silence(0.0, 0.4), snd_start("amb", "mill_wheel", 0.2, 1.5), snd_play("latch", 0.6, -6.0)]},
-		npc_frame("miller", L.t("sc.miller.2"), "night"),
-		npc_frame("miller", L.t("sc.miller.3"), "night"),
+		miller,
 	]
 	return sealed({"id": "a2c3_miller", "frames": frames, "choice": {"prompt": L.t("sc.miller.ask"), "options": [
 		{"id": "tell", "text": L.t("sc.miller.c_tell")}, {"id": "keep", "text": L.t("sc.miller.c_keep")}]}})
@@ -406,7 +558,7 @@ static func crossed_book(m: Match) -> Dictionary:
 	var name := Save.player_name
 	var frames: Array = [
 		npc_frame("anfisa", L.t("sc.crossed.1"), "night"),
-		{"art": art("a3c2"), "light": "night", "lines": [{"text": L.t("sc.crossed.2", {"name": name}) if not name.is_empty() else L.t("sc.crossed.2_noname")}],
+		{"art": STORY_ART % "archive_ledger", "light": "night", "lines": [{"text": L.t("sc.crossed.2", {"name": name}) if not name.is_empty() else L.t("sc.crossed.2_noname")}],
 		 "sound": [snd_silence(0.0, 0.4), snd_play("creak", 0.5, -8.0)]},
 		npc_frame("anfisa", L.t("sc.crossed.3"), "night"),
 	]
@@ -418,7 +570,7 @@ static func crossed_book(m: Match) -> Dictionary:
 	if Campaign.board_choice().is_empty():
 		told.append({"who": Npc.display_name("anfisa"), "text": L.t("sc.crossed.board")})
 	if not told.is_empty():
-		frames.append({"portrait": Npc.sprite_path("anfisa"), "light": "night", "lines": told})
+		(frames[2].lines as Array).append_array(told)
 	frames[0]["sound"] = [snd_silence(0.0, 0.4), snd_start("amb", "amb_wind", 0.3, 1.5)]
 	return sealed({"id": "a3c2_crossed", "told": told.size(), "frames": frames})
 
@@ -427,9 +579,9 @@ static func crossed_book(m: Match) -> Dictionary:
 ## кто их помнит и оплакивает, и просятся их голосом. Игрока звали с того берега — его тоже оплакивали.
 static func crypt(m: Match) -> Dictionary:
 	return sealed({"id": "a3c3_crypt", "frames": [
-		{"art": art("a3c3"), "light": "night", "lines": [{"text": L.t("sc.crypt.1"), "hold": 1.2}],
+		{"art": STORY_ART % "crypt_niches", "light": "night", "lines": [
+			{"text": L.t("sc.crypt.1")}, {"text": L.t("sc.crypt.2")}, {"text": L.t("sc.crypt.3")}],
 		 "sound": [snd_silence(0.0, 0.6), snd_play("breath", 0.8, -12.0)]},
-		{"art": art("a3c3"), "light": "night", "lines": [{"text": L.t("sc.crypt.2")}, {"text": L.t("sc.crypt.3")}]},
 		npc_frame("ignat", L.t("sc.crypt.ignat"), "night"),
 	]})
 
@@ -452,13 +604,14 @@ static func trial(m: Match) -> Dictionary:
 			var v := _anchor(m, int(rec.who))
 			var key := "trial.%s.%s" % [side, String(rec.kind)]
 			if v != null and v.alive:
-				frames.append({"portrait": v, "light": "warm", "lines": [{"who": v.name, "text": L.t(key, {"me": v})}]})
+				frames.append(cast_shot(v, "hearing_room", "", "warm", [{"who": v.name, "text": L.t(key, {"me": v})}]))
 			else:
 				var p := Revelations._person(int(rec.who), m)
-				frames.append({"light": "warm", "lines": [{"text": L.t("sc.trial.relay", {"who": p, "text": L.t(key, {"me": p})})}]})
+				frames.append(cast_shot(null, "hearing_room", "", "warm",
+					[{"text": L.t("sc.trial.relay", {"who": p, "text": L.t(key, {"me": p})})}]))
 			shown += 1
 	if t.def.is_empty() and t.acc.is_empty():
-		frames.append({"light": "warm", "lines": [{"text": L.t("sc.trial.nobody")}]})
+		frames.append(cast_shot(null, "hearing_room", "", "warm", [{"text": L.t("sc.trial.nobody")}]))
 	var verdict := npc_frame("ignat", L.t("sc.trial.acquit" if bool(t.acquit) else "sc.trial.convict"), "warm")
 	verdict["sound"] = [snd_play("door_open" if bool(t.acquit) else "latch", 0.8, -10.0)]
 	frames.append(verdict)
@@ -485,7 +638,11 @@ const CHAPTER_BEATS := {
 
 
 static func crossroads_response(chapter_id: String, choice: String) -> String:
-	if L.code != "ru" or not CHAPTER_BEATS.has(chapter_id) or choice not in ["trust", "refuse"]:
+	if not CHAPTER_BEATS.has(chapter_id) or choice not in ["trust", "refuse"]:
+		return ""
+	if chapter_id in ["a1c1", "a1c2"]:
+		return L.t("sc.cross.%s.reply_%s" % [chapter_id, choice])
+	if L.code != "ru":
 		return ""
 	var beat: Array = CHAPTER_BEATS[chapter_id]
 	return String(beat[1 if choice == "trust" else 2])
@@ -493,7 +650,8 @@ static func crossroads_response(chapter_id: String, choice: String) -> String:
 
 ## Личный выбор главы. Герой выбирается из живых спутников, сохраняя его игровой образ.
 static func chapter_crossroads(m: Match, chapter_id: String, director: Director) -> Dictionary:
-	if L.code != "ru" or director == null:
+	var early := chapter_id in ["a1c1", "a1c2"]
+	if director == null or (L.code != "ru" and not early):
 		return {}
 	var prompts := {
 		"a1c1": ["За дверью тесно, и мест на всех не хватит. Если ночью я приду, ты оставишь мне место?", "Я постараюсь помочь.", "Не могу обещать место."],
@@ -536,11 +694,13 @@ static func chapter_crossroads(m: Match, chapter_id: String, director: Director)
 			continue
 		var kind := String(rec.get("kind", ""))
 		if kind == "crossroads_trust":
-			lines.append({"who": chosen.name, "text": "Мы уже разговаривали. Я помню, что ты тогда ответил."})
+			lines.append({"who": chosen.name, "text": L.t("sc.cross.remember_trust")})
 			break
 		if kind == "crossroads_refuse":
-			lines.append({"who": chosen.name, "text": "В прошлый раз мы не сошлись. Я помню твой ответ."})
+			lines.append({"who": chosen.name, "text": L.t("sc.cross.remember_refuse")})
 			break
+	if early:
+		return early_crossroads(m, chapter_id, chosen, lines)
 	var options: Array = prompts[chapter_id]
 	lines.append({"who": chosen.name, "text": String(options[0])})
 	var beat: Array = CHAPTER_BEATS[chapter_id]
@@ -550,6 +710,32 @@ static func chapter_crossroads(m: Match, chapter_id: String, director: Director)
 	], "choice": {"prompt": "Что ответить?", "options": [
 		{"id": "trust", "text": String(options[1])},
 		{"id": "refuse", "text": String(options[2])}
+	]}})
+
+
+static func early_crossroads(m: Match, chapter_id: String, who: Villager, lines: Array) -> Dictionary:
+	var prefix := "sc.cross.%s." % chapter_id
+	var in_fog := chapter_id == "a1c2"
+	var detail := L.t(prefix + "detail")
+	if not in_fog and int(first_night_outcome(m).who) < 0:
+		detail = L.t("sc.m1.empty")
+	lines.append({"who": who.name, "text": L.t(prefix + "offer", {"me": who})})
+	var place := STORY_ART % ("fog_trace" if in_fog else "house_lamplight")
+	var image := ""
+	if in_fog:
+		if who.story_id == 9:
+			image = "nina_dawn"
+		elif who.story_id == 0:
+			image = "marina_bank"
+	else:
+		image = first_morning_art(who, "admit")
+	return sealed({"id": "chapter_crossroads", "target": who.id, "compact_subtitles": true, "frames": [
+		{"art": place, "light": "dawn", "weather": "fog" if in_fog else "", "lines": [{"text": detail}],
+		 "sound": [snd_start("amb", "amb_river" if in_fog else "amb_dusk", 0.0, 1.2)]},
+		cast_shot(who, "river_dawn" if in_fog else "house_lamplight", image, "dawn" if in_fog else "warm", lines)
+	], "choice": {"prompt": L.t("sc.cross.prompt"), "options": [
+		{"id": "trust", "text": L.t(prefix + "trust")},
+		{"id": "refuse", "text": L.t(prefix + "refuse")}
 	]}})
 
 
@@ -650,8 +836,7 @@ static func grief(kin: Villager, lost: Villager) -> Dictionary:
 	var fr: PackedStringArray = g.frames
 	var out: Array = []
 	for i in range(fr.size()):
-		var f := {"portrait": kin, "art": art("grief_%d" % kin.story_id), "light": "dawn" if i == 0 else "night",
-			"lines": [{"text": fr[i]}]}
+		var f := cast_shot(kin, "house_lamplight", "", "dawn" if i == 0 else "night", [{"text": fr[i]}])
 		if i == 0:
 			f["sound"] = [{"at": 0.0, "do": "silence", "fade": 0.5}]
 		else:

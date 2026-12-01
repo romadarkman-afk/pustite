@@ -10,8 +10,8 @@ const BAND := Rect2(0, 120, 720, 400)    ## полоса с домами — е�
 ## Сколько ширины посёлка обязано войти в кадр. По краям только фоновые дома и река —
 ## их можно подрезать, а фигурки от этого крупнее.
 const SIDE_VISIBLE := 0.88
-const SKY_SHARE := 0.50                   ## горизонт не уходит за верх поля на вытянутых экранах
-const BUBBLE_HEADROOM := 128.0             ## место над верхним жителем для пузыря на планшетах
+const SKY_SHARE := 0.27
+const BUBBLE_HEADROOM := 48.0
 const SAFE_X := Vector2(84, 624)          ## куда можно ставить жителей: слева половина имени, справа колонка отметок
 const GROUND_BLEED := 4.0                 ## картинка земли выступает за край кадра и не открывает подложку
 static var _shadow_outline_cache: Dictionary = {}
@@ -29,6 +29,10 @@ var crowd: Crowd
 var eyes: Eyes
 var selected_house: int = -1               ## ночью: дом, который выбрал игрок
 var show_going: bool = false               ## ночью: на табличках число тех, кто туда идёт
+var show_all_markers := false
+var focused_house := -1
+var focused_resident := -1
+var _marker_left := 0.0
 var house_going: PackedInt32Array = PackedInt32Array()
 var _q: float = -1.0                       ## ночь, с которой посёлок нарисован (ступеньками по 0.025)
 var _light_th: Dictionary = {}             ## дом -> порог, с которого загораются его окна
@@ -43,12 +47,20 @@ var _lamp_lights: Array[PointLight2D] = []
 var _tex: Dictionary = {}                  ## имя картинки -> Texture2D
 var _realistic: Dictionary = {}             ## новые спрайты уже содержат мягкую контактную тень
 var _ground_is_composite := false          ## старые картинки земли уже содержат небо и лес
+var water_mask_path := ""
+var _art_chapter := ""
+var _photo_ground := false
 var _ground_cover_scale := 1.0             ## минимальный масштаб текущего перехода кадра, чтобы край земли не открыл фон
 var _props: Array[VillageProp] = []        ## дома, колодец, фонари и реквизит — в слое толпы
+var _house_props: Dictionary[HouseDef, VillageProp] = {}
+var _foreground_cover: HouseDef
+var _threshold_lights: Dictionary[int, float] = {}
+var _threshold_tweens: Dictionary[int, Tween] = {}
 var _labels: Node2D                        ## таблички убежищ — над толпой
 var _occluders: Array[LightOccluder2D] = []
 var _backdrop: Backdrop                    ## небо за посёлком: сдвигается медленнее камеры
 var _forest: Backdrop                      ## дальний лес перед небом
+var _surface: GroundSurface
 ## Скорости слоёв относительно камеры (TASK-089): дом и земля 1,0. Лес чуть отстаёт, туман и ветки чуть обгоняют.
 const SPEED_SKY := 0.65
 const SPEED_FOREST := 0.9
@@ -64,6 +76,8 @@ var parallax := true:
 var _branches: Branches                    ## ветки по верхним углам поля — поверх посёлка
 var _fog_bands: Array[Sprite2D] = []       ## полосы тумана над землёй, ползут вбок
 var _smoke: Node2D                         ## дым из труб
+var _vegetation: VillageVegetation
+var far_weather: Node2D
 var _field := Rect2()                      ## где поле на экране (для веток)
 var blood_spots := PackedVector2Array()    ## утром: где ночью погибли (до следующей ночи)
 var trail_doors := PackedVector2Array()    ## утром: к каким дверям из леса ведут следы
@@ -110,7 +124,7 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	_backdrop.part = "sky"
 	_backdrop.speed = SPEED_SKY
 	add_child(_backdrop)
-	_backdrop.visible = not _ground_is_composite
+	_backdrop.visible = true
 	_forest = Backdrop.new()
 	_forest.view = self
 	_forest.part = "forest"
@@ -118,11 +132,21 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	_forest.name = "Forest"
 	add_child(_forest)
 	_forest.visible = not _ground_is_composite
+	_surface = GroundSurface.new()
+	_surface.view = self
+	_surface.name = "GroundSurface"
+	add_child(_surface)
 	ground_fx = GroundFx.new()
 	add_child(ground_fx)
 	ground_fx.setup(self, "ground")
+	_vegetation = VillageVegetation.new()
+	add_child(_vegetation)
+	_vegetation.rebuild(self)
 	_build_fog_bands()
 	_build_particles()
+	far_weather = Node2D.new()
+	far_weather.name = "FarWeather"
+	add_child(far_weather)
 	_build_thresholds()
 	_build_lights()
 	eyes = Eyes.new()
@@ -133,6 +157,8 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	add_child(crowd)
 	crowd.set_color_grade(def.color_grade)
 	_build_props()
+	# The far strip runs behind the buildings. A thinner foreground strip crosses the square.
+	move_child(_fog_bands[1], -1)
 	sky_fx = GroundFx.new()
 	add_child(sky_fx)
 	sky_fx.setup(self, "sky")
@@ -160,7 +186,8 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	_vignette.position = LOGICAL * 0.5
 	_vignette.scale = LOGICAL / 128.0
 	add_child(_vignette)
-	set_open_count(open)
+	set_open_count(open, true)
+	_update_environment_grade()
 
 
 func _make_vignette() -> Texture2D:
@@ -180,7 +207,7 @@ func set_unease(day: int) -> void:
 ## Другая карта (акт II — мельница): земля, дома, фонари, тени и предметы строятся заново.
 func set_village(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	titles = names
-	if village == def:
+	if village == def and _art_chapter == String(Game.chapter.get("id", "")):
 		set_open_count(open)
 		return
 	def = village
@@ -198,18 +225,26 @@ func set_village(village: VillageDef, open: int, names: PackedStringArray) -> vo
 	_build_lights()
 	set_simplified_graphics(simplified_graphics)
 	_build_props()
+	_vegetation.rebuild(self)
+	_place_fog_bands()
 	if ground_fx != null:
 		ground_fx.refresh()
 	if sky_fx != null:
 		sky_fx.refresh()
-	set_open_count(open)
+	set_open_count(open, true)
 	if weather != null:
 		weather.refresh_geometry()
 	_apply_weather_grade()
+	set_night(night)
+	_update_environment_grade()
 
 
-func set_open_count(n: int) -> void:
-	open_count = clampi(n, 1, def.shelters.size())
+func set_open_count(n: int, rebuild: bool = false) -> void:
+	var next := clampi(n, 1, def.shelters.size())
+	if not rebuild and next == open_count:
+		_labels.queue_redraw()
+		return
+	open_count = next
 	_build_glows()
 	_build_smoke()
 	_refresh()
@@ -232,9 +267,11 @@ func set_night(v: float) -> void:
 		_dust.modulate.a = 0.12 + 0.88 * (1.0 - night)
 	for i in range(_fog_bands.size()):
 		_fog_bands[i].modulate = Color(0.8, 0.86, 0.9).lerp(Color(0.62, 0.7, 0.86), night)
-		_fog_bands[i].modulate.a = clampf((0.24 + 0.4 * night) * (1.0 if i == 0 else 0.75) * (1.0 + 0.9 * _fog_k()), 0.0, 1.0)
+		var dew := 0.12 if def.ground == "ground_mill" else 0.0
+		var alpha := (0.23 + dew + 0.36 * night) * (1.0 if i == 0 else 0.43)
+		_fog_bands[i].modulate.a = clampf(alpha * (1.0 + 0.95 * _fog_k()), 0.0, 0.84)
 	if _smoke != null:
-		_smoke.modulate = Color(0.92, 0.92, 0.9, 0.85).lerp(Color(0.5, 0.55, 0.7, 0.4), night)
+		_smoke.modulate = Color(0.86, 0.88, 0.88, 0.84).lerp(Color(0.62, 0.7, 0.84, 0.54), night)
 	if _branches != null:
 		_branches.modulate = Color(0.85, 0.9, 0.9).lerp(Color(0.42, 0.46, 0.62), night)
 	if crowd != null:
@@ -245,6 +282,7 @@ func set_night(v: float) -> void:
 	var q := snappedf(night, 0.025)
 	if q != _q:
 		_q = q
+		_update_environment_grade()
 		_refresh()
 
 
@@ -337,32 +375,19 @@ func frame_to(rect: Rect2, vp_w: float, dur: float, zoom: float = 1.0, focus_x: 
 	var base := minf(vp_w / (LOGICAL.x * SIDE_VISIBLE), fit_scale)
 	var s := clampf(base * zoom, scale_floor, fit_scale)
 	var sky_share := SKY_SHARE
-	var top_head_y := INF
-	if crowd != null:
-		for figure: VillagerFigure in crowd.figures.values():
-			if not is_instance_valid(figure):
-				continue
-			var height := figure.look.height if figure.look != null else 1.0
-			top_head_y = minf(top_head_y, figure.position.y - VillagerFigure.FIG_TOP * height)
-	if reserve_speech_space and is_finite(top_head_y):
-		# пузырь не выше MAX_SHARE поля (Bubbles), поэтому на невысоком поле места над головами нужно меньше, чем на планшете
-		var headroom := minf(BUBBLE_HEADROOM, rect.size.y * Bubbles.MAX_SHARE + 56.0)
-		var extra_y := maxf(0.0, rect.size.y - BAND.size.y * s)
-		var head_gap := extra_y * sky_share + (top_head_y - BAND.position.y) * s
-		if head_gap < headroom:
-			# Сначала используем свободное место сверху. Если его не хватает,
-			# чуть уменьшаем кадр, чтобы верхняя реплика оставалась над жителем.
-			sky_share = 1.0
-			var head_depth := BAND.end.y - top_head_y
-			if head_depth > 0.0:
-				var needed_scale := (rect.size.y - headroom) / head_depth
-				if needed_scale > 0.0:
-					s = maxf(scale_floor, minf(s, needed_scale))
+	if reserve_speech_space and is_instance_valid(follow):
+		var height: float = follow.look.height if follow.look != null else 1.0
+		var head := follow.position.y - VillagerFigure.FIG_TOP * height
+		var extra_y := rect.size.y - BAND.size.y * s
+		if extra_y > 0.0:
+			var share_for_head := (BUBBLE_HEADROOM - (head - BAND.position.y) * s) / extra_y
+			sky_share = clampf(share_for_head, SKY_SHARE, 0.43)
 	if zoom > 1.0:
 		# приближенная камера не показывает пустоту за краями посёлка: посёлок (с запасом 18 ед. с каждой стороны) не уже экрана
 		s = maxf(s, minf(rect.size.y / BAND.size.y, vp_w / (LOGICAL.x + 36.0)))
 	_vp_w = vp_w
 	_ground_cover_scale = minf(scale.x if scale.x > 0.01 else s, s)
+	_surface.queue_redraw()
 	queue_redraw()
 	var camera_is_framed := focus_x >= 0.0 or zoom > 1.0
 	if focus_x >= 0.0:
@@ -385,6 +410,7 @@ func frame_to(rect: Rect2, vp_w: float, dur: float, zoom: float = 1.0, focus_x: 
 		position = target
 		scale = Vector2(s, s)
 		_ground_cover_scale = s
+		_surface.queue_redraw()
 		_framing = false
 		queue_redraw()
 		return
@@ -395,6 +421,7 @@ func frame_to(rect: Rect2, vp_w: float, dur: float, zoom: float = 1.0, focus_x: 
 	_tw_frame.chain().tween_callback(func() -> void:
 		_framing = false
 		_ground_cover_scale = scale.x
+		_surface.queue_redraw()
 		queue_redraw()
 	)
 
@@ -542,6 +569,8 @@ func set_weather(state: Dictionary) -> void:
 		weather.apply(state)
 	_apply_weather_grade()
 	set_night(night)
+	_update_environment_grade()
+	_update_smoke_wind()
 	_apply_fog_amount()
 	_refresh()
 
@@ -562,6 +591,14 @@ func _apply_weather_grade() -> void:
 		crowd.set_color_grade(def.color_grade * season_mod())
 		var fx := figure_fx()
 		crowd.set_weather_fx(fx.x, fx.y)
+
+
+func _update_environment_grade() -> void:
+	if _vegetation != null:
+		_vegetation.apply_state()
+	for fx: GroundFx in [ground_fx, sky_fx]:
+		if fx != null:
+			fx.update_state(weather_state, night)
 
 
 ## Иней и влага на фигурах: x — иней, y — влага. На упрощённой графике шейдера фигур нет.
@@ -602,6 +639,8 @@ func set_simplified_graphics(on: bool) -> void:
 	if weather != null:
 		weather.set_simplified(on)
 	_apply_weather_grade()
+	_update_environment_grade()
+	_update_smoke_wind()
 	_refresh()
 
 
@@ -645,6 +684,25 @@ func set_house_going(counts: PackedInt32Array, on: bool) -> void:
 
 
 ## Дом под пальцем: открытое убежище, в чью зону касания попала точка. -1 — мимо.
+func set_map_markers(all: bool) -> void:
+	show_all_markers = all
+	crowd._layout_name_plaques()
+	jobs_layer.invalidate_markers()
+	_labels.queue_redraw()
+
+
+func focus_map_marker(house: int, resident: int) -> void:
+	focused_house = house
+	focused_resident = resident
+	_marker_left = 4.0 if house >= 0 or resident >= 0 else 0.0
+	_labels.queue_redraw()
+	crowd._layout_name_plaques()
+
+
+func show_shelter_marker(i: int) -> bool:
+	return show_all_markers or show_going or i == selected_house or i == focused_house
+
+
 func house_at(global_pos: Vector2) -> int:
 	var best := -1
 	var best_d := INF
@@ -686,11 +744,19 @@ func band_global_rect() -> Rect2:
 func _process(delta: float) -> void:
 	_follow_step(delta)
 	_t += delta
+	if _marker_left > 0.0:
+		_marker_left -= delta
+		if _marker_left <= 0.0:
+			focus_map_marker(-1, -1)
 	if _vignette != null:
 		_vignette.modulate.a = night * _unease
+	var wind := float(weather_state.get("wind", 0.17))
 	for i in range(_fog_bands.size()):
 		var b := _fog_bands[i]
-		b.region_rect.position.x = fposmod(b.region_rect.position.x + delta * (9.0 if i == 0 else -6.0) / b.scale.x, 4096.0)
+		var speed := (5.5 if i == 0 else 2.8) + wind * (20.0 if i == 0 else 14.0)
+		var region := b.region_rect
+		region.position.x = fposmod(region.position.x + delta * speed / b.scale.x, b.texture.get_width() * 2.0)
+		b.region_rect = region
 	for i in range(_lamp_lights.size()):
 		var on_l := _lamp_on(i, night) * _lamp_fuel(i)
 		var flicker := 1.0
@@ -731,19 +797,7 @@ func _draw() -> void:
 	var t0 := Time.get_ticks_usec()
 	var n := _q if _q >= 0.0 else night
 	var k := Art.ink(n)
-
-	# Небо и дальний лес рисует Backdrop (он за посёлком и сдвигается медленнее камеры).
-	# Земля содержит площадку и окружение. Варианты актов сохраняют те же ориентиры.
 	var gr := def.ground_rect
-	var ground_draw := _ground_draw_rect()
-	var forest := Backdrop.FOREST_DAY.lerp(Backdrop.FOREST_NIGHT, n)
-	draw_rect(Rect2(-2000, gr.position.y + 40.0, 4720, 3000), Color("4a4636").lerp(Color("1c2430"), n))
-	var place_grade: Color = Color.WHITE.lerp(def.color_grade, 0.2) * season_mod()
-	draw_texture_rect(_tex.ground_day, ground_draw, false, place_grade)
-	if n > 0.0:
-		draw_texture_rect(_tex.ground_night, ground_draw, false, Color(place_grade, n))
-	if not _tex.has("real_sky_day"):
-		Art.vgrad(self, Rect2(ground_draw.position.x, gr.position.y, ground_draw.size.x, 40.0), Color(forest, 0.75), Color(forest, 0.0))
 	# Широкая дымка растворяет горизонт в фоне, не оставляя резкой полосы над землёй.
 	var mist := Color8(118, 128, 140).lerp(Color8(44, 54, 76), n)
 	Art.vgrad(self, Rect2(-2000, gr.position.y - 52.0, 4720, 64.0), Color(mist, 0.0), Color(mist, 0.46))
@@ -759,6 +813,8 @@ func _draw() -> void:
 ## Перерисовать посёлок вместе с предметами и табличками.
 func _refresh() -> void:
 	queue_redraw()
+	if _surface != null:
+		_surface.queue_redraw()
 	if _backdrop != null:
 		_backdrop.queue_redraw()
 	if _forest != null:
@@ -777,13 +833,21 @@ func _build_props() -> void:
 	for p: VillageProp in _props:
 		p.queue_free()
 	_props.clear()
+	_house_props.clear()
+	_foreground_cover = null
+	for pulse: Tween in _threshold_tweens.values():
+		pulse.kill()
+	_threshold_tweens.clear()
+	_threshold_lights.clear()
 	for i in range(def.shelters.size()):
 		var idx := i
 		var h := def.shelters[i]
 		_add_prop(Vector2(h.pos.x, house_depth_y(h)), func(ci: CanvasItem) -> void: _paint_shelter(ci, idx))
+		_house_props[h] = _props.back()
 	for hd: HouseDef in def.decor:
 		var h := hd
 		_add_prop(Vector2(h.pos.x, house_depth_y(h)), func(ci: CanvasItem) -> void: _draw_house(ci, h, 0, _nq(), _lit(h, _nq()), 2))
+		_house_props[h] = _props.back()
 	if def.well_sprite:
 		_add_prop(def.well, func(ci: CanvasItem) -> void: _draw_well(ci, _nq()))
 	for li in range(def.lamps.size()):
@@ -824,6 +888,59 @@ func _add_prop(at: Vector2, paint: Callable, depth: int = 0) -> void:
 	_props.append(p)
 
 
+## Просветляется только постройка перед героем. Положение и сортировка домов не меняются.
+func focus_around_actor(actor: VillagerFigure) -> void:
+	var cover: HouseDef
+	var nearest_depth := INF
+	if is_instance_valid(actor) and actor.visible:
+		var at := to_local(actor.global_position)
+		var silhouette := Rect2(at + Vector2(-14.0, -72.0), Vector2(28.0, 66.0))
+		for h: HouseDef in _house_props:
+			var depth := house_depth_y(h)
+			if depth > at.y + 2.0 and depth < nearest_depth and house_rect(h).grow(-8.0).intersects(silhouette):
+				cover = h
+				nearest_depth = depth
+	if cover == _foreground_cover:
+		return
+	if _foreground_cover != null and _house_props.has(_foreground_cover):
+		_fade_house(_house_props[_foreground_cover], 1.0)
+	_foreground_cover = cover
+	if cover != null:
+		_fade_house(_house_props[cover], 0.47)
+
+
+func _fade_house(prop: VillageProp, opacity: float) -> void:
+	if Juice.instant:
+		prop.modulate.a = opacity
+		return
+	if prop.has_meta("coverage"):
+		var previous := prop.get_meta("coverage") as Tween
+		if previous != null:
+			previous.kill()
+	var tween := prop.create_tween()
+	tween.tween_property(prop, "modulate:a", opacity, 0.22).set_trans(Tween.TRANS_SINE)
+	prop.set_meta("coverage", tween)
+
+
+func pulse_threshold(i: int) -> void:
+	if Juice.instant or i < 0 or i >= open_count or not _house_props.has(def.shelters[i]):
+		return
+	if _threshold_tweens.has(i):
+		_threshold_tweens[i].kill()
+	var sprite: VillageProp = _house_props[def.shelters[i]]
+	var amount := func(value: float) -> void:
+		_threshold_lights[i] = value
+		sprite.queue_redraw()
+	var tween := create_tween()
+	_threshold_tweens[i] = tween
+	tween.tween_method(amount, float(_threshold_lights.get(i, 0.0)), 1.0, 0.12)
+	tween.tween_interval(0.24)
+	tween.tween_method(amount, 1.0, 0.0, 0.28)
+	tween.tween_callback(func() -> void:
+		_threshold_tweens.erase(i)
+		_threshold_lights.erase(i))
+
+
 ## Убежище: открытое или заколоченное, с оберегом; выбранное ночью — в тёплой рамке.
 func _paint_shelter(ci: CanvasItem, i: int) -> void:
 	var h: HouseDef = def.shelters[i]
@@ -831,6 +948,16 @@ func _paint_shelter(ci: CanvasItem, i: int) -> void:
 	var dead := dead_house(i)
 	# дом погибшего пуст: доски крестом, окна тёмные, оберега нет
 	_draw_house(ci, h, 2 if dead else (1 if i < open_count else 2), n, house_lit(i, n), talismans[i] if i < talismans.size() else 2)
+	if _threshold_lights.has(i):
+		var glow := _threshold_lights[i]
+		var threshold := door_rect(h).grow(-1.0)
+		var slit := Rect2(threshold.position, Vector2(threshold.size.x * (0.23 + glow * 0.40), threshold.size.y))
+		ci.draw_rect(slit, Color(0.08, 0.045, 0.027, glow * 0.90))
+		var mid := Vector2(slit.get_center().x, slit.end.y)
+		ci.draw_colored_polygon(PackedVector2Array([
+			mid + Vector2(-6, 0), mid + Vector2(6, 0), mid + Vector2(14, 13), mid + Vector2(-12, 13),
+		]), Color(0.94, 0.61, 0.24, glow * (0.30 + n * 0.26)))
+		ci.draw_line(slit.position, slit.position + Vector2(0, slit.size.y), Color(1.0, 0.79, 0.46, glow * 0.76), 2.0)
 	var loss := int(loss_houses.get(i, 0))
 	if loss > 0:
 		var empty := _empty_loss.has(i)
@@ -902,6 +1029,8 @@ func _rain_prop_rect(at: Vector2, width: float, tex: Texture2D) -> Rect2:
 func _draw_plaques() -> void:
 	var font_size := plaque_size()
 	for i in range(open_count):
+		if not show_shelter_marker(i):
+			continue
 		var r := shelter_label_rect_local(i)
 		var sel := i == selected_house
 		var title := _title(i)
@@ -911,19 +1040,8 @@ func _draw_plaques() -> void:
 		var available := maxf(8.0, r.size.x - 31.0)
 		while size > 9 and _font.get_string_size(shown, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > available:
 			size -= 1
-		var outer := Color(ThemeFactory.LAMP, 0.94) if sel else Color(ThemeFactory.LAMP_D, 0.9)
-		var shadow_rect := r.grow(1.0)
-		shadow_rect.position += Vector2(1.0, 2.0)
-		Art.shape(_labels, Art.rrect(shadow_rect, 4.0), Color(0.015, 0.012, 0.01, 0.68), Color(0, 0, 0, 0), 0.0)
-		Art.shape(_labels, Art.rrect(r, 4.0), Color("24170f", 0.97), outer, 1.6 if sel else 1.3)
-		Art.shape(_labels, Art.rrect(r.grow(-2.5), 2.5), Color(0, 0, 0, 0), Color(ThemeFactory.BONE, 0.18), 0.8)
-		_labels.draw_line(Vector2(r.position.x + 5.0, r.position.y + 3.0), Vector2(r.end.x - 5.0, r.position.y + 3.0), Color(ThemeFactory.LAMP, 0.28), 0.8)
-		for px: float in [r.position.x + 4.0, r.end.x - 4.0]:
-			_labels.draw_circle(Vector2(px, r.get_center().y), 1.1, ThemeFactory.LAMP_D)
-		var roof := Vector2(r.position.x + 12.0, r.position.y + 6.0)
-		_labels.draw_polyline(PackedVector2Array([roof + Vector2(-6, 5), roof + Vector2(0, 0), roof + Vector2(6, 5)]), ThemeFactory.LAMP, 1.5, true)
-		_labels.draw_rect(Rect2(roof.x - 4.0, roof.y + 5.0, 8.0, 6.0), Color("a6743e"))
-		_labels.draw_rect(Rect2(roof.x - 4.0, roof.y + 5.0, 8.0, 6.0), Art.INK, false, 1.0)
+		PhotoArt.panel(_labels, r, &"wood", Color(1.42, 1.24, 1.02) if sel else Color(1.12, 1.04, 0.95))
+		PhotoArt.draw_icon(_labels, "door", Vector2(r.position.x + 12.0, r.get_center().y), 20.0, Color(1.24, 1.18, 1.10))
 		var title_x := r.position.x + 23.0
 		var baseline := Vector2(title_x, r.end.y - 3.0)
 		var title_w := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
@@ -953,8 +1071,7 @@ const HOUSE_ART := {
 ## Площадь на картинке (центр 1320×1060 px, полуоси 660×340) совпадает с площадью посёлка.
 const GROUND_FILES: PackedStringArray = ["ground_day", "ground_night"]
 const GROUND_RECT := Rect2(-88.8, 31.6, 816.0, 609.3)   ## деревня; у другой карты — VillageDef.ground_rect
-const ART_FILES: PackedStringArray = ["house_day", "house_night", "barn_day", "barn_night", "church_day", "church_night",
-	"cellar_day", "cellar_night", "garage_day", "garage_night", "shed_day", "shed_night", "lamp_day", "lamp_night",
+const ART_FILES: PackedStringArray = ["lamp_day", "lamp_night",
 	"well", "woodpile", "barrel", "talisman", "talisman_cracked", "talisman_broken", "boards", "hatch"]
 ## Небо, дальний лес, ветки, туман и дым — общие для всех карт и стран.
 const MAP_FILES: PackedStringArray = ["sky_day.jpg", "sky_dusk.jpg", "sky_night.jpg", "treeline_day.png", "treeline_night.png",
@@ -965,6 +1082,9 @@ const CHIMNEY := {HouseDef.Kind.HOME: Vector2(0.62, 0.05), HouseDef.Kind.CHURCH:
 
 ## Фоны и графика общие для всех языков. Локаль меняет только текст.
 func _load_art() -> void:
+	_tex.clear()
+	_realistic.clear()
+	_art_chapter = String(Game.chapter.get("id", ""))
 	var chapter_visuals: Dictionary = {}
 	if not Game.chapter.is_empty():
 		var chapter_world: Dictionary = Game.chapter.get("world", {})
@@ -982,20 +1102,31 @@ func _load_art() -> void:
 	for ajar_dir: String in [REALISTIC_ART_DIR, ART_DIR]:
 		if _tex["door_ajar"] == null and ResourceLoader.exists(ajar_dir + "door_ajar.png"):
 			_tex["door_ajar"] = load(ajar_dir + "door_ajar.png") as Texture2D
-	_ground_is_composite = false
-	for g: String in GROUND_FILES:
-		var ground_name := g.replace("ground", def.ground if def != null else "ground")
-		var realistic_ground := REALISTIC_ART_DIR + ground_name + ".jpg"
-		var chapter_path := String(chapter_visuals.get(g, ""))
-		var ground_path := ART_DIR + ground_name + ".jpg"
-		if ResourceLoader.exists(realistic_ground):
-			ground_path = realistic_ground
-		if not chapter_path.is_empty() and ResourceLoader.exists(chapter_path):
-			ground_path = chapter_path
-		_ground_is_composite = _ground_is_composite or (ground_path.begins_with(ART_DIR) and not ground_path.begins_with(REALISTIC_ART_DIR))
-		_tex[g] = load(ground_path) as Texture2D
+	var photo_path := ground_photo_path(def.ground)
+	_photo_ground = ResourceLoader.exists(photo_path)
+	_ground_is_composite = _photo_ground
+	if _photo_ground:
+		var photo := load(photo_path) as Texture2D
+		_tex["ground_day"] = photo
+		_tex["ground_night"] = photo
+	else:
+		for g: String in GROUND_FILES:
+			var ground_name := g.replace("ground", def.ground)
+			var realistic_ground := REALISTIC_ART_DIR + ground_name + ".jpg"
+			var chapter_path := String(chapter_visuals.get(g, ""))
+			var ground_path := ART_DIR + ground_name + ".jpg"
+			if ResourceLoader.exists(realistic_ground):
+				ground_path = realistic_ground
+			if not chapter_path.is_empty() and ResourceLoader.exists(chapter_path):
+				ground_path = chapter_path
+			_ground_is_composite = _ground_is_composite or not ground_path.begins_with(REALISTIC_ART_DIR)
+			_tex[g] = load(ground_path) as Texture2D
+	var mask_base := ART_DIR + "water_" + def.ground
+	var suffix := "_photo.png" if _photo_ground else ("_painted.png" if _ground_is_composite else "_real.png")
+	var mask_path := mask_base + suffix
+	water_mask_path = mask_path if ResourceLoader.exists(mask_path) else (mask_base + ".png" if ResourceLoader.exists(mask_base + ".png") else "")
 	if is_instance_valid(_backdrop):
-		_backdrop.visible = not _ground_is_composite
+		_backdrop.visible = true
 	if is_instance_valid(_forest):
 		_forest.visible = not _ground_is_composite
 	var real_sky := true                         # настоящее небо есть: старое не грузим, это 18 МиБ видеопамяти зря (TASK-095)
@@ -1019,6 +1150,10 @@ func _load_art() -> void:
 		_backdrop.refresh_wind_sky()
 
 
+static func ground_photo_path(ground: String) -> String:
+	return REALISTIC_ART_DIR + "photo/" + ground + ".webp"
+
+
 ## Дома слева от площади смотрят дверью вправо, к площади: картинку отражаем.
 ## Гараж тоже отражён: так он уходит влево от двери и не закрывает поленницу.
 func _flip(h: HouseDef) -> bool:
@@ -1026,18 +1161,20 @@ func _flip(h: HouseDef) -> bool:
 
 
 func _art(h: HouseDef) -> Array:
+	var art: Array = HOUSE_ART.get(h.kind, HOUSE_ART[HouseDef.Kind.HOME])
 	if not h.art.is_empty():
-		var key := "maps/" + h.art
-		if not _tex.has(key + "_day"):
-			var realistic_day := REALISTIC_ART_DIR + key + "_day.png"
-			var has_realistic := ResourceLoader.exists(realistic_day)
-			_realistic[key] = has_realistic
-			var day_path := realistic_day if has_realistic else ART_DIR + key + "_day.png"
-			_tex[key + "_day"] = load(day_path) as Texture2D
-			var np := (REALISTIC_ART_DIR if has_realistic else ART_DIR) + key + "_night.png"
-			_tex[key + "_night"] = load(np) as Texture2D if ResourceLoader.exists(np) else null
-		return [key, h.art_w, h.art_door]
-	return HOUSE_ART.get(h.kind, HOUSE_ART[HouseDef.Kind.HOME])
+		art = ["maps/" + h.art, h.art_w, h.art_door]
+	var key: String = art[0]
+	if not _tex.has(key + "_day"):
+		var realistic_day := REALISTIC_ART_DIR + key + "_day.png"
+		var has_realistic := ResourceLoader.exists(realistic_day)
+		var day_path := realistic_day if has_realistic else ART_DIR + key + "_day.png"
+		_tex[key + "_day"] = load(day_path) as Texture2D
+		_realistic[key] = has_realistic
+		_realistic[key + "_day"] = has_realistic
+		var night_path := (REALISTIC_ART_DIR if has_realistic else ART_DIR) + key + "_night.png"
+		_tex[key + "_night"] = load(night_path) as Texture2D if ResourceLoader.exists(night_path) else null
+	return art
 
 
 ## Где на поле картинка дома (в координатах посёлка).
@@ -1056,16 +1193,12 @@ func ground_image() -> Image:
 ## Вода на земле: белое в маске assets/village/<земля>.png с приставкой water_. Нет файла: воды нет.
 ## Дома и дела на воду не ставим, самотест это проверяет.
 func water_image() -> Image:
-	if def == null:
+	if water_mask_path.is_empty():
 		return null
-	if not _water_cache.has(def.ground):
-		var path := ART_DIR + "water_" + def.ground + ".png"
-		var img: Image = null
-		if ResourceLoader.exists(path):
-			var t := load(path) as Texture2D
-			img = t.get_image() if t != null else null
-		_water_cache[def.ground] = img
-	return _water_cache[def.ground]
+	if not _water_cache.has(water_mask_path):
+		var texture := load(water_mask_path) as Texture2D
+		_water_cache[water_mask_path] = texture.get_image() if texture != null else null
+	return _water_cache[water_mask_path]
 
 
 func water_at(p: Vector2) -> bool:
@@ -1290,26 +1423,20 @@ func creak_now() -> void:
 
 
 ## Закрытая створка на чердаке сарая: убирает чёрный проём, похожий на пропавшую текстуру.
+const BARN_SHUTTER_PATH := "res://assets/village/realistic/barn_shutter.png"
+static var _barn_shutter: Texture2D
+
+
 func _draw_barn_shutter(ci: CanvasItem, house: Rect2, flip: bool, n: float) -> void:
+	if _barn_shutter == null and ResourceLoader.exists(BARN_SHUTTER_PATH):
+		_barn_shutter = load(BARN_SHUTTER_PATH) as Texture2D
+	if _barn_shutter == null:
+		return
 	var nx0 := 0.29 if not flip else 0.52
 	var nx1 := 0.48 if not flip else 0.71
 	var panel := Rect2(house.position.x + house.size.x * nx0, house.position.y + house.size.y * 0.29,
 		house.size.x * (nx1 - nx0), house.size.y * 0.20)
-	var off := Vector2.ZERO if ci == self else -(ci as Node2D).position
-	var r := Rect2(panel.position + off, panel.size)
-	var wood := _night_mod(n)
-	var fill := Color("594331") * wood
-	ci.draw_rect(r, Color("211a19") * wood)
-	var inset := r.grow(-2.0)
-	ci.draw_rect(inset, fill)
-	for i in range(1, 4):
-		var x := lerpf(inset.position.x, inset.end.x, float(i) / 4.0)
-		ci.draw_line(Vector2(x, inset.position.y + 1.0), Vector2(x, inset.end.y - 1.0), Color("34271f") * wood, 1.6)
-	ci.draw_line(Vector2(inset.position.x + 1.0, inset.position.y + inset.size.y * 0.72),
-		Vector2(inset.end.x - 1.0, inset.position.y + inset.size.y * 0.72), Color("816348") * wood, 2.4)
-	ci.draw_line(inset.position + Vector2(2, 2), inset.end - Vector2(2, 2), Color("34271f") * wood, 1.3)
-	ci.draw_circle(inset.position + Vector2(3, 3), 1.2, Color("b28a5c") * wood)
-	ci.draw_circle(Vector2(inset.end.x - 3, inset.position.y + 3), 1.2, Color("b28a5c") * wood)
+	_blit(ci, _barn_shutter, panel, flip, _night_mod(n).darkened(0.14))
 
 
 ## Заколоченная дверь: две доски крест-накрест поверх двери.
@@ -1605,6 +1732,7 @@ func _soft_texture() -> GradientTexture2D:
 
 func _build_glows() -> void:
 	for g in _lamp_glows + _house_glows:
+		remove_child(g)
 		g.queue_free()
 	_lamp_glows.clear()
 	_house_glows.clear()
@@ -1614,24 +1742,25 @@ func _build_glows() -> void:
 		var h: HouseDef = def.shelters[i]
 		var hr := house_rect(h)
 		var y := hr.position.y + hr.size.y * 0.53
-		_house_glows.append(_add_halo(Vector2(hr.position.x + hr.size.x * 0.24, y), 20.0, def.lamp_color))
-		_house_glows.append(_add_halo(Vector2(hr.position.x + hr.size.x * 0.76, y), 20.0, def.lamp_color))
+		var window_color := def.lamp_color.lerp(Color("e5af71"), 0.44)
+		_house_glows.append(_add_halo(Vector2(hr.position.x + hr.size.x * 0.24, y), 20.0, window_color, 0.1))
+		_house_glows.append(_add_halo(Vector2(hr.position.x + hr.size.x * 0.76, y), 20.0, window_color, 0.1))
 
 
-func _add_halo(at: Vector2, radius: float, tint: Color) -> LightHalo:
+func _add_halo(at: Vector2, radius: float, tint: Color, flicker := 0.2) -> LightHalo:
 	var halo := LightHalo.new()
 	halo.position = at
 	halo.radius = radius
 	halo.color = tint
 	halo.intensity = 0.0
-	halo.flicker = 0.14
+	halo.flicker = flicker
 	halo.z_index = 0
 	add_child(halo)
 	move_child(halo, crowd.get_index())
 	return halo
 
 
-## Туман полосами: две ленты из картинки fog.png ползут в разные стороны над землёй, за людьми.
+## Два уровня тумана. Камера сдвигает их медленнее игрового пространства.
 func _build_fog_bands() -> void:
 	var tex: Texture2D = _tex.fog
 	var half := tex.get_height() * 0.5
@@ -1644,9 +1773,16 @@ func _build_fog_bands() -> void:
 		var sc := 0.42 if i == 0 else 0.6
 		b.scale = Vector2(sc, sc)
 		b.region_rect = Rect2(i * 700.0, i * half, 3600.0 / sc, half)
-		b.position = Vector2(FOG_X, 196.0 if i == 0 else 470.0)
 		add_child(b)
 		_fog_bands.append(b)
+	_place_fog_bands()
+
+
+func _place_fog_bands() -> void:
+	for i in range(_fog_bands.size()):
+		var height := 0.27 if i == 0 else 0.72
+		_fog_bands[i].position = Vector2(FOG_X, def.ground_rect.position.y + def.ground_rect.size.y * height)
+	_apply_parallax()
 
 
 ## Дым из труб: из жилых домов, у заколоченных убежищ печь не топят.
@@ -1654,6 +1790,7 @@ func _build_smoke() -> void:
 	if _smoke == null:
 		return
 	for c in _smoke.get_children():
+		_smoke.remove_child(c)
 		c.queue_free()
 	var homes: Array[HouseDef] = []
 	for i in range(mini(open_count, def.shelters.size())):
@@ -1676,25 +1813,36 @@ func _build_smoke() -> void:
 		var p := CPUParticles2D.new()
 		p.texture = _tex.smoke
 		p.position = Vector2(r.position.x + r.size.x * (1.0 - f.x if _flip(h) else f.x), r.position.y + r.size.y * f.y - 6.0)
-		p.amount = 5
-		p.lifetime = 7.0
-		p.preprocess = 7.0
-		p.randomness = 0.4
-		p.direction = Vector2(0.25, -1)
-		p.spread = 10.0
-		p.gravity = Vector2(1.8, -1.0)
-		p.initial_velocity_min = 7.0
-		p.initial_velocity_max = 11.0
+		p.amount = 4 if simplified_graphics else 7
+		p.lifetime = 6.0 + (k % 4) * 0.65
+		p.preprocess = p.lifetime
+		p.randomness = 0.56
+		p.spread = 12.0
+		p.initial_velocity_min = 5.0
+		p.initial_velocity_max = 10.0
 		p.angle_min = -12.0
 		p.angle_max = 12.0
-		p.scale_amount_min = 0.2
-		p.scale_amount_max = 0.26
+		p.scale_amount_min = 0.17
+		p.scale_amount_max = 0.32
 		p.scale_amount_curve = grow
 		p.color_ramp = ramp
 		p.seed = 31 + k
 		p.use_fixed_seed = true
 		_smoke.add_child(p)
 		k += 1
+	_update_smoke_wind()
+
+
+func _update_smoke_wind() -> void:
+	if _smoke == null:
+		return
+	var wind := float(weather_state.get("wind", 0.17))
+	var amount := 4 if simplified_graphics else 7
+	for p: CPUParticles2D in _smoke.get_children():
+		p.direction = Vector2(wind * 0.6, -1.0)
+		p.gravity = Vector2(wind * 9.5, -0.42)
+		if p.amount != amount:
+			p.amount = amount
 
 
 func smoke_count() -> int:
@@ -1867,6 +2015,43 @@ class Eyes extends Node2D:
 ## Каждая текстура заполняет видимую ширину одним кадром, без повторных картинок по краям.
 ## Два слоя: part "sky" (три неба) и part "forest" (две полосы леса). У каждого своя скорость относительно камеры,
 ## так лес и небо выглядят дальше домов. Полоса всегда шире кадра на запас, чтобы край не открылся при самом дальнем уходе камеры.
+class GroundSurface extends Node2D:
+	var view: VillageView
+	var _shader := ShaderMaterial.new()
+
+	func _ready() -> void:
+		show_behind_parent = true
+		_shader.shader = preload("res://shaders/ground_surface.gdshader")
+		material = _shader
+
+	func _draw() -> void:
+		var n := view._nq()
+		var bounds := view.def.ground_rect
+		var cover := view._ground_draw_rect()
+		var grade: Color = Color.WHITE.lerp(view.def.color_grade, 0.2) * view.season_mod()
+		var wind := float(view.weather_state.get("wind", 0.18))
+		var strength := 0.003 + absf(wind) * 0.004 if view._ground_is_composite else 0.0
+		_shader.set_shader_parameter("wind", wind)
+		_shader.set_shader_parameter("forest_strength", strength * (0.43 if view.simplified_graphics else 1.0))
+		_shader.set_shader_parameter("edge_depth", 0.038 if view._ground_is_composite else 0.028)
+		_shader.set_shader_parameter("moonlight", n if view._photo_ground else 0.0)
+		draw_rect(Rect2(-2000, bounds.end.y - 1.0, 4720, 3000), Color("393b30").lerp(Color("1b2128"), n))
+		_draw_surface(view._tex.ground_day, bounds, cover, grade)
+		if n > 0.0 and not view._photo_ground:
+			grade.a = n
+			_draw_surface(view._tex.ground_night, bounds, cover, grade)
+
+	func _draw_surface(tex: Texture2D, bounds: Rect2, cover: Rect2, grade: Color) -> void:
+		draw_texture_rect(tex, bounds, false, grade)
+		var pixels := tex.get_size()
+		var extra := bounds.position.x - cover.position.x
+		if extra > 0.1:
+			var left := Rect2(cover.position, Vector2(extra + 1.0, bounds.size.y))
+			var right := Rect2(Vector2(bounds.end.x - 1.0, bounds.position.y), left.size)
+			draw_texture_rect_region(tex, left, Rect2(0.0, 0.0, 1.0, pixels.y), grade, false, false)
+			draw_texture_rect_region(tex, right, Rect2(pixels.x - 1.0, 0.0, 1.0, pixels.y), grade, false, false)
+
+
 class Backdrop extends Node2D:
 	const ZOOM_LIMIT := 2.5
 	const SKY_W := 1150.0
@@ -1879,6 +2064,7 @@ class Backdrop extends Node2D:
 	var speed := 0.65
 	var _sky_layers: Array[Sprite2D] = []
 	var _sky_material: ShaderMaterial
+	var _layout_stamp := Vector4(INF, INF, INF, INF)
 
 	func _ready() -> void:
 		show_behind_parent = true
@@ -1891,6 +2077,7 @@ class Backdrop extends Node2D:
 			layer.queue_free()
 		_sky_layers.clear()
 		_sky_material = null
+		_layout_stamp = Vector4(INF, INF, INF, INF)
 		if part != "sky" or view == null or not view._tex.has("real_sky_day"):
 			return
 		var shader := load("res://shaders/foliage_wind.gdshader") as Shader
@@ -1918,12 +2105,17 @@ class Backdrop extends Node2D:
 		var wind := 0.22
 		if bool(view.weather_state.get("active", false)):
 			wind = float(view.weather_state.get("wind", 0.0))
-		var strength := 0.0012 + clampf(wind, 0.0, 1.0) * 0.0018
+		var strength := 0.00065 + clampf(absf(wind), 0.0, 1.0) * 0.0013
 		if view.simplified_graphics:
 			strength *= 0.45
-		_sky_material.set_shader_parameter("strength", strength)
-		var bottom := view.def.ground_rect.position.y + 10.0
 		var target_w := strip_width(SKY_W)
+		var stamp := Vector4(n, strength, target_w, wind)
+		if stamp == _layout_stamp:
+			return
+		_layout_stamp = stamp
+		_sky_material.set_shader_parameter("strength", strength)
+		_sky_material.set_shader_parameter("wind", wind)
+		var bottom := view.def.ground_rect.position.y + 34.0
 		for i in range(_sky_layers.size()):
 			var layer := _sky_layers[i]
 			var tex := layer.texture
@@ -1941,17 +2133,19 @@ class Backdrop extends Node2D:
 			layer.visible = alpha > 0.001
 
 	func _draw() -> void:
-		if view == null or view.def == null or view._ground_is_composite:
+		if view == null or view.def == null or (part == "forest" and view._ground_is_composite):
 			return
 		var n := view._nq()
 		var gy := view.def.ground_rect.position.y
-		var bottom := gy + 10.0
+		var bottom := gy + 34.0
 		# сумерки: день → сумерки к середине, сумерки → ночь ко второй половине
 		var realistic := view._tex.has("real_sky_day") and view._tex.has("real_sky_dusk") and view._tex.has("real_sky_night")
 		if realistic:
 			if part != "sky":
 				return
 			if not _sky_layers.is_empty():
+				var top_color := Color("4b5158").lerp(Color("151c2b"), n)
+				draw_rect(Rect2(-3000, bottom - 3000.0, 6720, 2990), top_color)
 				return
 			var realistic_layers := [["real_sky_day", 1.0], ["real_sky_dusk", clampf(n * 2.2, 0.0, 1.0)], ["real_sky_night", clampf((n - 0.5) * 2.2, 0.0, 1.0)]]
 			for l: Array in realistic_layers:

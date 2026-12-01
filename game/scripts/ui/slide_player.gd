@@ -60,7 +60,7 @@ var _done := false
 var _in_card := false
 var _card_t := 0.0
 var _hold_key: StringName
-var _music_before: StringName
+var _music_before: Dictionary
 var _amb_before: StringName
 var _view: Control
 var _stage: Control               ## то, что двигает камера: целая заглушка или картинка внутри окна
@@ -118,7 +118,7 @@ func _build() -> void:
 	z_as_relative = false
 	_hold_key = StringName("slides_%d" % get_instance_id())
 	Game.hold(_hold_key)
-	_music_before = Sfx.music_name
+	_music_before = Sfx.capture_music()
 	_amb_before = Sfx.ambience_name
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -146,12 +146,7 @@ func _build() -> void:
 	_plate.offset_right = -8.0
 	_plate.offset_bottom = -10.0
 	_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.075, 0.05, 0.035, 0.92)
-	sb.border_color = Color(0.78, 0.58, 0.36, 0.85)
-	sb.border_width_left = 4
-	sb.set_content_margin_all(14)
-	sb.content_margin_left = 18
+	var sb := PhotoArt.style(&"leather", Color(0.97, 0.92, 0.85, 0.94), 14.0)
 	_plate.add_theme_stylebox_override("panel", sb)
 	add_child(_plate)
 	var box := W.vbox(4)
@@ -736,7 +731,7 @@ func _finish(done_all: bool) -> void:
 	if _flash_tw != null:
 		_flash_tw.kill()
 	Sfx.set_ambience(_amb_before, 0.8)
-	Sfx.set_music(_music_before, 0.8)
+	Sfx.restore_music(_music_before, 0.8)
 	finished.emit(done_all)
 	if Juice.instant:
 		queue_free()

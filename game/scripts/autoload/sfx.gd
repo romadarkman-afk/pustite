@@ -2,15 +2,22 @@ extends Node
 ## Звук: одиночные эффекты, фоновые слои, музыка и сердцебиение.
 ## Записанные источники и лицензии перечислены в docs/sound-sources.md.
 ##
-## Каналы громкости: Music, Sfx, Ambience и Voice отдельно в настройках.
+## Каналы Music, Sfx, Ambience, Voice и UI регулируются отдельно.
 ## Свёрнута игра — все каналы заглушены, вернулась — звук возвращается.
 
 const SOUNDS := {
 	&"knock": "res://assets/sfx/knock.ogg",
 	&"door_open": "res://assets/sfx/door_open.ogg",
+	&"door_open_2": "res://assets/sfx/door_open_2.ogg",
 	&"door_shut": "res://assets/sfx/door_shut.ogg",
 	&"tap": "res://assets/sfx/tap.ogg",
 	&"blip": "res://assets/sfx/blip.ogg",
+	&"ui_select": "res://assets/sfx/ui_select.ogg",
+	&"ui_confirm": "res://assets/sfx/ui_confirm.ogg",
+	&"ui_cancel": "res://assets/sfx/ui_cancel.ogg",
+	&"ui_invalid": "res://assets/sfx/ui_invalid.ogg",
+	&"ui_switch": "res://assets/sfx/ui_switch.ogg",
+	&"ui_notice": "res://assets/sfx/ui_notice.ogg",
 	&"bell": "res://assets/sfx/bell.ogg",
 	&"tick": "res://assets/sfx/tick.ogg",
 	&"death": "res://assets/sfx/death.ogg",
@@ -30,6 +37,24 @@ const SOUNDS := {
 	&"whisper": "res://assets/sfx/whisper.ogg",
 	&"roof_steps": "res://assets/sfx/roof_steps.ogg",
 	&"creak": "res://assets/sfx/creak.ogg",
+	&"branch_creak": "res://assets/sfx/branch_creak.ogg",
+	&"step_dirt": "res://assets/sfx/step_dirt.ogg",
+	&"step_dirt_2": "res://assets/sfx/step_dirt_2.ogg",
+	&"step_wood": "res://assets/sfx/step_wood.ogg",
+	&"step_wood_2": "res://assets/sfx/step_wood_2.ogg",
+	&"step_wet": "res://assets/sfx/step_wet.ogg",
+	&"step_wet_2": "res://assets/sfx/step_wet_2.ogg",
+	&"step_snow": "res://assets/sfx/step_snow.ogg",
+	&"step_snow_2": "res://assets/sfx/step_snow_2.ogg",
+	&"steps_snow": "res://assets/sfx/steps_snow.ogg",
+	&"page": "res://assets/sfx/page.ogg",
+	&"chain": "res://assets/sfx/chain.ogg",
+	&"fire_crackle": "res://assets/sfx/fire_crackle.ogg",
+	&"candle_wick": "res://assets/sfx/candle_wick.ogg",
+	&"match": "res://assets/sfx/match.ogg",
+	&"wind_gust": "res://assets/sfx/wind_gust.ogg",
+	&"water_drip": "res://assets/sfx/water_drip.ogg",
+	&"glass": "res://assets/sfx/glass.ogg",
 	&"cry_far": "res://assets/sfx/cry_far.ogg",
 	&"growl": "res://assets/sfx/growl.ogg",
 	&"gasp": "res://assets/sfx/gasp.ogg",
@@ -42,12 +67,17 @@ const SOUNDS := {
 	&"cup_break": "res://assets/sfx/cup_break.ogg",
 	&"hammer": "res://assets/sfx/hammer.ogg",
 	&"latch": "res://assets/sfx/latch.ogg",
+	&"latch_2": "res://assets/sfx/latch_2.ogg",
 	&"floorboard": "res://assets/sfx/floorboard.ogg",
 	&"life_dog": "res://assets/sfx/life_dog.ogg",
 	&"life_hens": "res://assets/sfx/life_hens.ogg",
 	&"thunder": "res://assets/sfx/thunder.ogg",
 	&"thunder_2": "res://assets/sfx/thunder_2.ogg",
 	&"thunder_far": "res://assets/sfx/thunder_far.ogg",
+	&"crow": "res://assets/sfx/crow.ogg",
+	&"crow_2": "res://assets/sfx/crow_2.ogg",
+	&"wolf": "res://assets/sfx/wolf.ogg",
+	&"wolf_2": "res://assets/sfx/wolf_2.ogg",
 }
 const LOOPS := {
 	&"amb_day": "res://assets/sfx/amb_day.ogg",
@@ -105,24 +135,45 @@ const SONGS := {
 }
 ## Озвучка: assets/voice/<колода>/<NN>_<строка>.ogg для кадров комикса и assets/voice/bark/<тип>_<настроение>_<k>.ogg для чата.
 const VOICE_DIR := "res://assets/voice/"
+## Поправки для старых записей по замерам LUFS и пика. Новые реплики уже сведены.
+const VOICE_LEVEL := {
+	"prologue/01_0.ogg": 0.6, "prologue/02_0.ogg": 4.8, "prologue/03_0.ogg": 1.6,
+	"prologue/04_0.ogg": 2.8, "prologue/05_0.ogg": 5.0, "prologue/06_0.ogg": 1.6,
+	"prologue/07_0.ogg": 3.4, "prologue/08_0.ogg": 2.1, "prologue/09_0.ogg": 4.9,
+	"a1c1_intro/03_0.ogg": -2.2, "act1_intro/03_0.ogg": -1.1, "a1c1_twist/01_0.ogg": -1.2,
+}
 ## Настроение жителя -> набор возгласов. Остальное: calm.
 const BARK_MOOD := {"grief": "grief", "despair": "grief", "guilt": "grief", "exhaustion": "grief", "fear": "fear", "rage": "rage"}
 const BARKS_PER_SET := 8
 ## Музыка в момент озвучки тише на столько дБ.
-const DUCK_DB := 6.0
-const VOICE_EFFECT_DUCK_DB := -11.0
-const VOICE_AMBIENCE_DUCK_DB := -5.0
-const EFFECT_TRIM := {&"knock": -5.0, &"slam": -5.0, &"scratch": -3.0, &"death": -4.0}
+const DUCK_DB := 7.0
+const VOICE_EFFECT_DUCK_DB := -18.0
+const VOICE_AMBIENCE_DUCK_DB := -8.0
+const EFFECT_TRIM := {&"knock": -5.0, &"door_open": -3.0, &"door_shut": -4.0,
+	&"scratch": -3.0, &"death": -4.0, &"scare": -5.0, &"bell": -3.0}
+const UI_TRIM := {&"tap": -5.0, &"blip": -6.0, &"tick": -10.0, &"page": 0.0,
+	&"ui_select": 0.0, &"ui_confirm": 0.0, &"ui_cancel": 0.0, &"ui_invalid": 0.0,
+	&"ui_switch": 0.0, &"ui_notice": 0.0}
+const QUIET_DB := -80.0
+const MUSIC_FADE := 2.4
 ## Музыка по главам (TASK-123): day_a1c2 … night_a4c3. У быстрой партии на карте «посёлок» играют общие day и night. С 0.68.0 свои дорожки day_<глава> и night_<глава> есть у всех двенадцати глав.
 ## Файлов может не быть: тогда играет общая дорожка. Их делает tools/make_stage_music.py.
 const STAGE_KEYS: PackedStringArray = ["a1c1", "a1c2", "a1c3", "a2c1", "a2c2", "a2c3", "a3c1", "a3c2", "a3c3", "a4c1", "a4c2", "a4c3"]
 ## Быстрая партия: карта -> дорожки первой главы этой карты.
 const STAGE_BY_GROUND := {"ground_mill": "a2c1", "ground_monastery": "a3c1", "ground_station": "a4c1"}
-## Звук с вариантами: каждый раз случайный из списка, в журнал пишется общее имя.
+## Варианты одного события. Два соседних срабатывания используют разные записи.
 const VARIANTS := {
+	&"door_open": [&"door_open", &"door_open_2"],
+	&"latch": [&"latch", &"latch_2"],
+	&"step_dirt": [&"step_dirt", &"step_dirt_2"],
+	&"step_wood": [&"step_wood", &"step_wood_2"],
+	&"step_wet": [&"step_wet", &"step_wet_2"],
+	&"step_snow": [&"step_snow", &"step_snow_2"],
 	&"reveal": [&"reveal", &"reveal_2", &"reveal_3"],
 	&"breath": [&"breath", &"breath_2", &"breath_3"],   # за дверью дышат по-разному (TASK-081)
 	&"thunder": [&"thunder", &"thunder_2"],
+	&"crow": [&"crow", &"crow_2"],
+	&"wolf": [&"wolf", &"wolf_2"],
 }
 const BUSES := [&"Music", &"Sfx", &"Ambience", &"Voice", &"UI"]
 const HORROR_LEFT := &"NightHorrorLeft"
@@ -137,24 +188,31 @@ var _menu_song_pick: StringName = &""
 var _last_menu_song: StringName = &""
 var _menu_song_bag: Array[StringName] = []
 var _menu_gap := false
-const MENU_SONG_GAP := 1.15
+const MENU_SONG_GAP := 0.45
 var ambience_name: StringName = &""
 var _ambience_level_db := -4.0
+var _last_npc_footfall := -1000
+var _last_variant: Dictionary = {}
+var _effect_rng := RandomNumberGenerator.new()
+var _last_ui_at := -1000
+var _last_ui_cue: StringName = &""
 var heart_on := false
 
 var _streams: Dictionary = {}
+var _stage_paths: Dictionary[StringName, String] = {}
 var _song_loop_streams: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
-## Длинных потоков не больше шести: музыка, фон, место, погода, жизнь, сердцебиение — по одному.
-## Смена идёт «нырком»: старый звук затихает, потом входит новый. Двух потоков одного слоя нет.
-const LONG_LIMIT := 6
+## Шесть постоянных дорожек. Седьмая слышна только при наложении двух музыкальных треков.
+const LONG_LIMIT := 7
 var weather_name: StringName = &""                ## какой слой погоды звучит
 var weather_db := -80.0                           ## его громкость
 var life_ratio := 1.0                             ## доля живых: с каждой смертью посёлок тише
 var life_day := false
 var tension := 0.0                                ## 0..1: давит на фон фильтром, ускоряет пульс
 var _music_p: AudioStreamPlayer
+var _music_spare: AudioStreamPlayer
+var _music_fade: Tween
 var _music_gen := 0
 var _amb_p: AudioStreamPlayer
 var _amb_gen := 0
@@ -172,18 +230,21 @@ var _pace := 1.0
 var _heart: AudioStreamPlayer
 var _panned_player: AudioStreamPlayer
 var _vo_p: AudioStreamPlayer          ## озвучка кадров комикса
-var _vo_gen := 0
 var _bark_cache: Dictionary = {}      ## "f_old_calm" -> Array[AudioStream]; пустой массив: файлов нет
 var _bark_last: Dictionary = {}       ## id говорящего -> номер последнего возгласа
 var _voice_duck_sfx: AudioEffectAmplify
 var _voice_duck_amb: AudioEffectAmplify
 var _voice_duck_tween: Tween
+var _music_duck: AudioEffectAmplify
+var _music_duck_tween: Tween
+var _tension_tween: Tween
 var _muted_by_os := false
 var _tw: Dictionary = {}
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_effect_rng.randomize()
 	for b: StringName in BUSES:
 		if AudioServer.get_bus_index(b) < 0:
 			AudioServer.add_bus()
@@ -192,6 +253,9 @@ func _ready() -> void:
 			AudioServer.set_bus_send(i, &"Master")
 	_ensure_panner_bus(HORROR_LEFT, -1.0)
 	_ensure_panner_bus(HORROR_RIGHT, 1.0)
+	var limiter := AudioEffectHardLimiter.new()
+	limiter.ceiling_db = -1.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index(&"Master"), limiter)
 	for k: StringName in SOUNDS:
 		_streams[k] = load(SOUNDS[k])
 	for k: StringName in LOOPS:
@@ -231,17 +295,18 @@ func _ready() -> void:
 		for key: String in STAGE_KEYS:
 			var stage_path := "res://assets/music/%s_%s.ogg" % [kind, key]
 			if ResourceLoader.exists(stage_path):
-				var stage_stream := load(stage_path) as AudioStream
-				if stage_stream is AudioStreamOggVorbis:
-					(stage_stream as AudioStreamOggVorbis).loop = true
-				_streams[StringName("%s_%s" % [kind, key])] = stage_stream
+				_stage_paths[StringName("%s_%s" % [kind, key])] = stage_path
 	for i in range(POOL):
 		var p := AudioStreamPlayer.new()
 		p.bus = &"Sfx"
 		add_child(p)
 		_pool.append(p)
 	_music_p = _player(&"Music")
-	_music_p.finished.connect(_on_music_finished)
+	_music_spare = _player(&"Music")
+	_music_p.finished.connect(_on_music_finished.bind(_music_p))
+	_music_spare.finished.connect(_on_music_finished.bind(_music_spare))
+	_music_duck = AudioEffectAmplify.new()
+	AudioServer.add_bus_effect(AudioServer.get_bus_index(&"Music"), _music_duck)
 	_amb_p = _player(&"Ambience")
 	_place = _player(&"Ambience")
 	_weather_p = _player(&"Ambience")
@@ -251,6 +316,12 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(AudioServer.get_bus_index(&"Ambience"), _amb_filter)
 	_heart = _player(&"Sfx")
 	_vo_p = _player(&"Voice")
+	var voice_compressor := AudioEffectCompressor.new()
+	voice_compressor.threshold = -11.0
+	voice_compressor.ratio = 2.0
+	voice_compressor.attack_us = 2400.0
+	voice_compressor.release_ms = 125.0
+	AudioServer.add_bus_effect(AudioServer.get_bus_index(&"Voice"), voice_compressor)
 	_voice_duck_sfx = AudioEffectAmplify.new()
 	_voice_duck_amb = AudioEffectAmplify.new()
 	AudioServer.add_bus_effect(AudioServer.get_bus_index(&"Sfx"), _voice_duck_sfx)
@@ -281,7 +352,18 @@ func _player(bus: StringName) -> AudioStreamPlayer:
 
 
 func has_sound(n: StringName) -> bool:
-	return _streams.has(n) and _streams[n] != null
+	return (_streams.has(n) and _streams[n] != null) or _stage_paths.has(n)
+
+
+## Дорожка главы остаётся в памяти, пока её удерживает один из плееров.
+func _source_stream(n: StringName) -> AudioStream:
+	var cached := _streams.get(n) as AudioStream
+	if cached != null or not _stage_paths.has(n):
+		return cached
+	var song := load(_stage_paths[n]) as AudioStreamOggVorbis
+	if song != null:
+		song.loop = true
+	return song
 
 
 func has_theme(n: StringName) -> bool:
@@ -308,18 +390,47 @@ func play(n: StringName, pitch: float = 1.0, vol_db: float = 0.0, bus: StringNam
 	if not has_sound(n):
 		push_warning("нет звука: %s" % n)
 		return
+	if UI_TRIM.has(n):
+		bus = &"UI"
+		vol_db += float(UI_TRIM[n])
+		var now := Time.get_ticks_msec()
+		if n == _last_ui_cue and now - _last_ui_at < 45:
+			return
+		_last_ui_at = now
+		_last_ui_cue = n
 	_note(n)
-	var stream_name := n
-	if VARIANTS.has(n):
-		var opts: Array = VARIANTS[n]
-		stream_name = opts[randi() % opts.size()]
 	var p := _pool[_next]
 	_next = (_next + 1) % POOL
+	_stop_fade(p)
+	p.stop()
 	p.bus = bus
-	p.stream = _one_shot(stream_name, n)
+	p.stream = _one_shot(_variant_for(n), n)
 	p.pitch_scale = clampf(pitch, 0.25, 4.0)
 	p.volume_db = vol_db + float(EFFECT_TRIM.get(n, 0.0))
 	p.play()
+
+
+func _variant_for(n: StringName) -> StringName:
+	if not VARIANTS.has(n):
+		return n
+	var variants: Array = VARIANTS[n]
+	var previous := int(_last_variant.get(n, -1))
+	var index: int
+	if previous >= 0:
+		index = (previous + _effect_rng.randi_range(1, variants.size() - 1)) % variants.size()
+	else:
+		index = _effect_rng.randi_range(0, variants.size() - 1)
+	_last_variant[n] = index
+	return variants[index]
+
+
+func footfall(surface: StringName, own: bool, distance: float) -> void:
+	var now := Time.get_ticks_msec()
+	if not own and (distance > 105.0 or now - _last_npc_footfall < 225):
+		return
+	if not own:
+		_last_npc_footfall = now
+	play(surface, randf_range(0.94, 1.06), -2.0 if own else -10.0 - distance * 0.10)
 
 
 ## Короткий траурный аккорд из внутренней темы, без длинного нарастающего эффекта.
@@ -346,7 +457,9 @@ var _one_shots: Dictionary = {}
 ## Разовый звук из набора петель (гудок, поезд, лязг) играет один раз, а не по кругу:
 ## у петель включён loop, поэтому для разового проигрывания берётся копия без него.
 func _one_shot(stream_name: StringName, fallback: StringName) -> AudioStream:
-	var s: AudioStream = _streams.get(stream_name, _streams[fallback])
+	var s := _source_stream(stream_name)
+	if s == null and fallback != stream_name:
+		s = _source_stream(fallback)
 	if s is AudioStreamOggVorbis and (s as AudioStreamOggVorbis).loop:
 		if not _one_shots.has(stream_name):
 			var c := (s as AudioStreamOggVorbis).duplicate() as AudioStreamOggVorbis
@@ -368,13 +481,9 @@ func play_panned(n: StringName, side: int, pitch: float = 1.0, vol_db: float = -
 	if not has_sound(n) or _panned_player == null:
 		return
 	_note(n)
-	var stream_name := n
-	if VARIANTS.has(n):
-		var opts: Array = VARIANTS[n]
-		stream_name = opts[randi() % opts.size()]
 	_panned_player.stop()
 	_panned_player.bus = HORROR_LEFT if side < 0 else HORROR_RIGHT
-	_panned_player.stream = _one_shot(stream_name, n)
+	_panned_player.stream = _one_shot(_variant_for(n), n)
 	_panned_player.pitch_scale = clampf(pitch, 0.25, 4.0)
 	_panned_player.volume_db = vol_db
 	_panned_player.play()
@@ -385,8 +494,6 @@ func stop_panned(fade: float = 0.12) -> void:
 		_fade(_panned_player, -80.0, fade, true)
 
 
-## Голос жителя: 2–4 слога-писка с высотой, своей у каждого. Слышно, кто говорит.
-## mood — состояние говорящего (TASK-009): в горе ниже и медленнее, в страхе выше и чаще.
 ## Реплика жителя: проигрывается записанный возглас, если для этого голоса есть файл.
 ## Пока набора записей нет, текст остаётся без звукового писка.
 func voice(speaker_id: int, female: bool, _text_len: int, mood: String = "", age: int = 34) -> void:
@@ -445,6 +552,7 @@ func bark(speaker_id: int, female: bool, age: int, mood: String = "") -> bool:
 func play_voice_line(path: String, vol_db: float = 0.0) -> float:
 	if path.is_empty() or not ResourceLoader.exists(path):
 		return -1.0
+	vol_db += float(VOICE_LEVEL.get(path.trim_prefix(VOICE_DIR), 0.0))
 	return play_voice_stream(load(path) as AudioStream, vol_db)
 
 
@@ -457,7 +565,7 @@ func _voice_mix_update() -> void:
 		_voice_duck_tween.kill()
 	var fx_db := VOICE_EFFECT_DUCK_DB if on else 0.0
 	var amb_db := VOICE_AMBIENCE_DUCK_DB if on else 0.0
-	var time := 0.18 if on else 0.65
+	var time := 0.09 if on else 0.65
 	if Juice.instant:
 		_voice_duck_sfx.volume_db = fx_db
 		_voice_duck_amb.volume_db = amb_db
@@ -465,43 +573,29 @@ func _voice_mix_update() -> void:
 		_voice_duck_tween = create_tween().set_parallel()
 		_voice_duck_tween.tween_property(_voice_duck_sfx, "volume_db", fx_db, time)
 		_voice_duck_tween.tween_property(_voice_duck_amb, "volume_db", amb_db, time)
+	_music_mix_update(time)
 
 
 func _voice_finished() -> void:
 	_voice_mix_update()
-	if _music_p != null and _music_p.playing and music_name != &"":
-		_fade(_music_p, _music_target_db(), 0.4, false)
 
 
 func play_voice_stream(stream: AudioStream, vol_db: float = 0.0) -> float:
 	if stream == null or _vo_p == null:
 		return -1.0
-	_vo_gen += 1
-	var gen := _vo_gen
 	_vo_p.stream = stream
 	_vo_p.volume_db = vol_db
 	_vo_p.pitch_scale = 1.0
 	_vo_p.play()
 	_voice_mix_update()
 	_note(&"озвучка")
-	var len_s := stream.get_length()
-	if music_name != &"":
-		if _music_p != null and _music_p.playing:
-			_fade(_music_p, _music_target_db(), 0.3, false)
-		if not Juice.instant:
-			get_tree().create_timer(len_s + 0.2).timeout.connect(func() -> void:
-				if gen == _vo_gen and _music_p != null and music_name != &"":
-					_fade(_music_p, _music_target_db(), 0.9, false))
-	return len_s
+	return stream.get_length()
 
 
 func stop_voice_line() -> void:
-	_vo_gen += 1
 	if _vo_p != null and _vo_p.playing:
 		_vo_p.stop()
 		_voice_mix_update()
-		if _music_p != null and _music_p.playing and music_name != &"":
-			_fade(_music_p, _music_target_db(), 0.4, false)
 
 
 func voice_line_playing() -> bool:
@@ -559,11 +653,13 @@ func _pick_menu_song() -> StringName:
 func _music_stream(n: StringName) -> AudioStream:
 	if SONGS.has(n) and n != _menu_song_pick and _song_loop_streams.has(n):
 		return _song_loop_streams[n] as AudioStream
-	return _streams[n] as AudioStream
+	return _source_stream(n)
 
 
-func _on_music_finished() -> void:
-	if _menu_song_pick == &"" or music_name != _menu_song_pick or _music_p == null or _menu_gap:
+func _on_music_finished(player: AudioStreamPlayer = null) -> void:
+	if player != null and player != _music_p:
+		return
+	if _menu_song_pick == &"" or music_name != _menu_song_pick or _menu_gap:
 		return
 	if not Juice.instant:
 		var generation := _music_gen
@@ -581,18 +677,16 @@ func _on_music_finished() -> void:
 	var history := ConfigFile.new()
 	history.set_value("menu", "last_song", String(next))
 	history.save(Diag.test_path("menu_music.cfg"))
-	if next == music_name:
-		_music_p.stream = _music_stream(next)
-		_music_p.volume_db = -80.0
-		_music_p.play()
-		_fade(_music_p, _music_target_db(), 1.6, false)
-		return
 	set_music(next, 1.6)
 
 
 ## Фон: «amb_day», «amb_night» или "" (тишина). Плавная смена за fade секунд.
 func set_ambience(n: StringName, fade: float = 2.8, level_db: float = -4.0) -> void:
-	if n == ambience_name and is_equal_approx(level_db, _ambience_level_db):
+	if n == ambience_name:
+		if not is_equal_approx(level_db, _ambience_level_db):
+			_ambience_level_db = level_db
+			if n != &"" and _amb_p.playing and _amb_p.stream == _streams.get(n):
+				_fade(_amb_p, level_db, fade * 0.5, false)
 		return
 	ambience_name = n
 	_ambience_level_db = level_db
@@ -613,16 +707,19 @@ func _dip(p: AudioStreamPlayer, n: StringName, level_db: float, fade: float, gen
 	if n == &"" or not has_sound(n):
 		return
 	p.stop()
-	p.stream = _music_stream(n) if which == &"music" else _streams[n]
+	p.stream = _streams[n]
 	p.volume_db = -80.0
 	p.play()
+	if which == &"amb":
+		level_db = _ambience_level_db
+	elif which == &"weather":
+		level_db = weather_db
 	_fade(p, level_db, half, false)
 
 
 func _gen_of(which: StringName) -> int:
 	match which:
 		&"amb": return _amb_gen
-		&"music": return _music_gen
 		&"weather": return _weather_gen
 	return _place_generation
 
@@ -637,8 +734,8 @@ func set_place_layer(ground: String, river: bool, primary: StringName, fade: flo
 			n = &"rails"
 			level = -24.0
 		elif ground == "ground_mill":
-			n = &"mill_wheel" # запись текущей воды; отдельной записи мельничного колеса нет
-			level = -20.0
+			n = &"mill_wheel"
+			level = -12.5
 		elif river:
 			n = &"amb_river"
 			level = -18.0
@@ -668,7 +765,7 @@ func set_place_layer(ground: String, river: bool, primary: StringName, fade: flo
 
 
 ## Какой слой дождя звучит при такой силе и ветре. В доме (у двери ночью) дождь слышен через стену или по крыше.
-## Громкость каждого слоя подобрана так, чтобы на слух смена слоя на границе силы не прыгала больше чем на 3 дБ.
+## Поправки громкости учитывают уровень фонограмм и сохраняют постепенное усиление дождя.
 static func rain_pick(power: float, wind: float, indoors: bool = false) -> Dictionary:
 	if indoors:
 		if power < 0.5:
@@ -677,9 +774,9 @@ static func rain_pick(power: float, wind: float, indoors: bool = false) -> Dicti
 	if power < 0.4:
 		return {"name": &"amb_rain_light", "db": -21.0 + 8.0 * power}
 	if power >= 0.7:
-		return {"name": &"amb_rain_heavy", "db": -24.0 + 10.0 * power}
+		return {"name": &"amb_rain_heavy", "db": -23.0 + 10.0 * power}
 	if wind < 0.2:
-		return {"name": &"amb_rain_drops", "db": -18.0 + 6.0 * power}
+		return {"name": &"amb_rain_drops", "db": -17.0 + 6.0 * power}
 	return {"name": &"amb_rain", "db": -22.5 + 10.0 * power}
 
 
@@ -710,10 +807,11 @@ func set_weather_layer(s: Dictionary, fade: float = 3.0, indoors: bool = false) 
 	var pick := weather_pick(s, indoors)
 	var n: StringName = pick["name"]
 	weather_db = float(pick["db"])
+	_wx_wind = absf(float(s.get("wind", 0.0))) if bool(s.get("active", false)) else 0.0
 	_wx_power = float(s.get("power", 0.0)) if bool(s.get("active", false)) and int(s.get("precip", Weather.Precip.NONE)) == Weather.Precip.RAIN else 0.0
 	_wx_indoors = indoors
 	if n == weather_name:
-		if n != &"" and _weather_p.playing:
+		if n != &"" and _weather_p.playing and _weather_p.stream == _streams.get(n):
 			_fade(_weather_p, weather_db, fade * 0.5, false)
 		return
 	if _wx_power >= THUNDER_MIN_POWER and weather_name == &"":
@@ -752,17 +850,20 @@ func set_tension(t: float, fade: float = 1.5) -> void:
 	tension = clampf(t, 0.0, 1.0)
 	var cutoff := lerpf(20500.0, 2600.0, tension)
 	if _amb_filter != null:
+		if _tension_tween != null and _tension_tween.is_running():
+			_tension_tween.kill()
 		if Juice.instant or fade <= 0.0:
 			_amb_filter.cutoff_hz = cutoff
 		else:
-			create_tween().tween_property(_amb_filter, "cutoff_hz", cutoff, fade)
+			_tension_tween = create_tween()
+			_tension_tween.tween_property(_amb_filter, "cutoff_hz", cutoff, fade)
 	_apply_pace()
 
 
 ## Сколько длинных потоков звучит сейчас. Не больше LONG_LIMIT.
 func long_streams() -> int:
 	var n := 0
-	for p: AudioStreamPlayer in [_music_p, _amb_p, _place, _weather_p, _life_p, _heart]:
+	for p: AudioStreamPlayer in [_music_p, _music_spare, _amb_p, _place, _weather_p, _life_p, _heart]:
 		if p != null and p.playing:
 			n += 1
 	return n
@@ -771,6 +872,8 @@ func long_streams() -> int:
 ## Сила дождя для грома и признак «в доме». Нулевая сила: дождя нет, грома нет.
 var _wx_power := 0.0
 var _wx_indoors := false
+var _wx_wind := 0.0
+var _branch_clock := 19.0
 var _thunder_clock := 25.0
 const THUNDER_MIN_POWER := 0.6
 
@@ -800,6 +903,7 @@ func _tick_thunder(delta: float) -> bool:
 
 func _process(delta: float) -> void:
 	_tick_thunder(delta)
+	_tick_branches(delta)
 	if not life_day and _place_ground != "ground_monastery":
 		return
 	_life_clock -= delta
@@ -816,24 +920,84 @@ func _process(delta: float) -> void:
 				play(&"bell", 1.0, -26.0)
 
 
-## Музыка: «menu», «day», «night» или "" (тишина).
-func set_music(n: StringName, fade: float = 2.8) -> void:
+func _tick_branches(delta: float) -> void:
+	if Game.m == null or _wx_indoors or _wx_wind < 0.30 or ambience_name == &"":
+		return
+	_branch_clock -= delta
+	if _branch_clock > 0.0:
+		return
+	_branch_clock = _effect_rng.randf_range(27.0, 48.0)
+	play(&"branch_creak", _effect_rng.randf_range(0.92, 1.07), -24.0)
+
+
+## То же состояние сохраняет позицию. Смена темы использует два постоянных плеера.
+func set_music(n: StringName, fade: float = MUSIC_FADE, position: float = 0.0) -> void:
+	if n != &"" and not has_sound(n):
+		return
 	if n != _menu_song_pick:
 		_menu_song_pick = &""
-		_menu_gap = false
-	if n == music_name:
-		if _menu_gap:
-			return
-		if n != &"" and _music_p != null and not _music_p.playing and has_sound(n):
-			_music_p.stream = _music_stream(n)
-			_music_p.volume_db = -80.0
-			_music_p.play()
-			_fade(_music_p, _music_target_db(), fade, false)
+	var stream: AudioStream = _music_stream(n) if n != &"" else null
+	if n != &"" and stream == null:
+		push_warning("не удалось прочитать музыкальную дорожку: %s" % n)
 		return
+	if n == music_name and (n == &"" or _menu_gap or (_music_p.playing and _music_p.stream == stream)):
+		return
+	_menu_gap = false
 	music_name = n
 	_note(StringName("музыка:" + String(n)))
 	_music_gen += 1
-	_dip(_music_p, n, _music_target_db(), fade, _music_gen, &"music")
+	if _music_fade != null and _music_fade.is_running():
+		_music_fade.kill()
+	if stream != null and not (_music_p.playing and _music_p.stream == stream):
+		var previous := _music_p
+		_music_p = _music_spare
+		_music_spare = previous
+		if not (_music_p.playing and _music_p.stream == stream):
+			_music_p.stop()
+			_music_p.stream = stream
+			_music_p.volume_db = QUIET_DB
+			var last_position := maxf(0.0, stream.get_length() - 0.1)
+			_music_p.play(clampf(position, 0.0, last_position))
+	var target := db_to_linear(_music_level(n)) if stream != null else 0.0
+	var active_gain := _player_gain(_music_p)
+	var spare_gain := _player_gain(_music_spare)
+	if Juice.instant or fade <= 0.0:
+		_crossfade_music(1.0, active_gain, spare_gain, target)
+		_finish_music_transition(target)
+	else:
+		_music_fade = create_tween()
+		_music_fade.tween_method(_crossfade_music.bind(active_gain, spare_gain, target), 0.0, 1.0, fade)
+		_music_fade.tween_callback(_finish_music_transition.bind(target))
+
+
+func _player_gain(player: AudioStreamPlayer) -> float:
+	return db_to_linear(player.volume_db) if player.playing else 0.0
+
+
+func _crossfade_music(progress: float, active_gain: float, spare_gain: float, target: float) -> void:
+	var active_db := linear_to_db(maxf(0.0001, sqrt(lerpf(active_gain * active_gain, target * target, progress))))
+	var spare_db := linear_to_db(maxf(0.0001, spare_gain * sqrt(1.0 - progress)))
+	_music_p.volume_db = active_db
+	_music_spare.volume_db = spare_db
+
+
+func _finish_music_transition(target: float) -> void:
+	_music_spare.stop()
+	_music_spare.stream = null
+	if target <= 0.0:
+		_music_p.stop()
+		_music_p.stream = null
+
+
+func capture_music() -> Dictionary:
+	return {"track": music_name, "menu_song": _menu_song_pick,
+		"position": _music_p.get_playback_position() if _music_p.playing else 0.0}
+
+
+func restore_music(snapshot: Dictionary, fade: float = 1.8) -> void:
+	var track := StringName(snapshot.get("track", &""))
+	_menu_song_pick = StringName(snapshot.get("menu_song", &""))
+	set_music(track, fade, float(snapshot.get("position", 0.0)))
 
 
 ## Сердцебиение: у двери и в последние секунды.
@@ -848,14 +1012,11 @@ func heartbeat(on: bool) -> void:
 		if not _heart.playing:
 			_heart.volume_db = -80.0
 			_heart.play()
-		_fade(_heart, -3.0, 0.8, false)
-		if _music_p.playing:
-			_fade(_music_p, _music_target_db(), 0.8, false)
+		_fade(_heart, -8.0, 0.8, false)
 	else:
 		_fade(_heart, -80.0, 0.8, true)
 		set_heartbeat_pace(1.0)
-		if _music_p.playing:
-			_fade(_music_p, _music_target_db(), 0.8, false)
+	_music_mix_update(0.55)
 
 
 ## Несколько ударов подряд немного ускоряют пульс; скорость не зависит от того, кого стучит.
@@ -871,16 +1032,33 @@ func _apply_pace() -> void:
 
 
 ## Уровень каждой темы относительно канала: днём музыка тише, чтобы не перекрывать реплики и фон.
-const MUSIC_LEVEL := {&"day": -4.0, &"night": -2.0, &"song": 0.0, &"song_pustite": 0.0, &"menu": -1.5}   # игровые темы +4 дБ; песни меню выровнены
+const MUSIC_LEVEL := {
+	&"day": -4.0, &"night": -2.0, &"song": 0.0, &"song_pustite": 2.4, &"menu": -1.5,
+	&"theme_tense": -5.5, &"theme_climax": -5.0, &"theme_pair": -6.0, &"theme_grief": -7.0,
+	&"end_dawn": -4.5, &"end_dark": -5.0,
+}
+
+
+func _music_level(track: StringName) -> float:
+	return MUSIC_LEVEL.get(track, MUSIC_LEVEL.get(StringName(String(track).get_slice("_", 0)), -8.0))
 
 
 func _music_target_db() -> float:
-	var base: float = MUSIC_LEVEL.get(music_name, MUSIC_LEVEL.get(StringName(String(music_name).get_slice("_", 0)), -8.0))
-	if heart_on:
-		base -= 5.0
-	if voice_line_playing() and not is_bus_muted(&"Voice"):
-		base -= DUCK_DB
-	return base
+	var voice := voice_line_playing() and not is_bus_muted(&"Voice")
+	return (-4.0 if heart_on else 0.0) - (DUCK_DB if voice else 0.0)
+
+
+func _music_mix_update(fade: float) -> void:
+	if _music_duck == null:
+		return
+	var db := _music_target_db()
+	if _music_duck_tween != null and _music_duck_tween.is_running():
+		_music_duck_tween.kill()
+	if Juice.instant:
+		_music_duck.volume_db = db
+	else:
+		_music_duck_tween = create_tween()
+		_music_duck_tween.tween_property(_music_duck, "volume_db", db, fade)
 
 
 ## Громкость канала, 0..1. 0 — канал заглушён полностью.
@@ -908,15 +1086,20 @@ func is_bus_muted(bus: StringName) -> bool:
 ## Свёрнуто или потерян фокус: заглушить всё. Вернулись: вернуть каналам их громкость.
 func os_mute(on: bool) -> void:
 	_muted_by_os = on
-	for b: StringName in BUSES:
+	for b: StringName in [&"Master"] + BUSES:
 		var i := AudioServer.get_bus_index(b)
 		if i >= 0:
 			AudioServer.set_bus_mute(i, on or volume(b) <= 0.001)
+	_voice_mix_update()
+
+
+func _stop_fade(p: AudioStreamPlayer) -> void:
+	if _tw.has(p) and (_tw[p] as Tween).is_valid():
+		(_tw[p] as Tween).kill()
 
 
 func _fade(p: AudioStreamPlayer, to_db: float, dur: float, stop_after: bool) -> Tween:
-	if _tw.has(p) and (_tw[p] as Tween).is_valid():
-		(_tw[p] as Tween).kill()
+	_stop_fade(p)
 	var t := create_tween()
 	_tw[p] = t
 	if Juice.instant or dur <= 0.0:
