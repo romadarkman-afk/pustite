@@ -54,10 +54,10 @@ func build() -> void:
 	var chapter_id := String(Game.chapter.get("id", ""))
 	var campaign_continuation := not chapter_id.is_empty() and chapter_id != "a1c1"
 	_add_illustration(_cast, 0.22)
-	var role: Label
-	var story: Label
-	var role_l: Control
-	var campaign_context: Control
+	var role: Label = null
+	var story: Label = null
+	var role_l: Control = null
+	var campaign_context: Control = null
 	if campaign_continuation:
 		campaign_context = W.panel(&"Card")
 		campaign_context.name = "CampaignContext"
