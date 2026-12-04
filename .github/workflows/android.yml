@@ -200,11 +200,13 @@ jobs:
           done
           echo "Комплект совпадает с описью: $(wc -l < /tmp/expected.txt) файлов"
 
-      - name: Подготовить сжатие иллюстраций
-        run: godot --headless --path game --script res://tools/prepare_slide_imports.gd
-
       - name: Импорт ресурсов
         run: |
+          godot --headless --path game --import
+
+      - name: Подготовить сжатие иллюстраций
+        run: |
+          godot --headless --path game --script res://tools/prepare_slide_imports.gd
           godot --headless --path game --import
 
       - name: Сохранить обновлённые аудиофайлы в main
