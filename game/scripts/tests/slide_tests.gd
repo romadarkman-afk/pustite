@@ -295,6 +295,8 @@ static func data(fails: PackedStringArray) -> int:
 			var p := ps[i] as Dictionary
 			var file := String(p.get("file", ""))
 			ok += SelfTest._expect(fails, file == "%s/%02d" % [id, i + 1], "%s: кадр %d называется %s" % [id, i + 1, file])
+			var art_file := String(p.get("art_file", file))
+			ok += SelfTest._expect(fails, not art_file.is_empty(), "%s: у кадра %d пустой путь к изображению" % [id, i + 1])
 			ok += SelfTest._expect(fails, not files.has(file), "%s: имя %s повторяется" % [id, file])
 			files[file] = true
 			ok += SelfTest._expect(fails, ["t", "w"].has(String(p.get("size", ""))), "%s/%d: размер %s" % [id, i + 1, p.get("size", "")])

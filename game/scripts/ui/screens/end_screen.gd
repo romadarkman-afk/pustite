@@ -349,6 +349,10 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 	var head := W.label(L.t("camp.passed" if bool(res.passed) else "camp.failed", {"title": L.t("camp.%s.title" % id)}), &"Speaker")
 	head.add_theme_color_override("font_color", ThemeFactory.LAMP if bool(res.passed) else ThemeFactory.BLOOD)
 	box.add_child(head)
+	if not bool(res.passed):
+		var rule := W.label(L.t("camp.failed_rule"), &"Hint")
+		rule.name = "ChapterFailureRule"
+		box.add_child(rule)
 	if bool(res.passed):
 		var st := W.label(Campaign.stars_text(int(res.stars)), &"Title")
 		st.name = "Stars"

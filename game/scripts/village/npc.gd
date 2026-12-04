@@ -21,10 +21,11 @@ const DEFS := {
 		"fallback": "res://assets/folk/npc_stationmaster.png", "spot": Vector2(488, 266),
 		"topics": ["list", "train", "night"]},
 }
-const LABEL_SIZE := 12
+const LABEL_SIZE := 10
 
 var npc_id := ""
 var who := ""
+var label_shift := Vector2.ZERO ## экранно свободное место рядом с хозяином места
 var _tex: Texture2D
 var _font: Font
 var _t := 0.0
@@ -34,6 +35,8 @@ var _sprite: Sprite2D               ## сама фигура: на неё лож
 var _over: _Over                    ## фонарь и рамка имени поверх фигуры
 var fx_frost := 0.0
 var fx_wet := 0.0
+var fx_fog := 0.0
+var fx_fog_tint := Color("b8c2c6")
 
 
 static func has_def(id: String) -> bool:
@@ -92,9 +95,22 @@ func setup(id: String) -> void:
 func set_weather_fx(frost: float, wet: float) -> void:
 	fx_frost = clampf(frost, 0.0, 1.0)
 	fx_wet = clampf(wet, 0.0, 1.0)
+	_refresh_weather_shader()
+
+
+func set_fog_strength(amount: float, tint: Color) -> void:
+	var next := clampf(amount, 0.0, 0.7)
+	if absf(next - fx_fog) < 0.015 and tint.is_equal_approx(fx_fog_tint):
+		return
+	fx_fog = next
+	fx_fog_tint = tint
+	_refresh_weather_shader()
+
+
+func _refresh_weather_shader() -> void:
 	if _sprite == null:
 		return
-	if fx_frost <= 0.01 and fx_wet <= 0.01:
+	if fx_frost <= 0.01 and fx_wet <= 0.01 and fx_fog <= 0.005:
 		_sprite.material = null
 		return
 	var mat := _sprite.material as ShaderMaterial
@@ -105,6 +121,8 @@ func set_weather_fx(frost: float, wet: float) -> void:
 	mat.set_shader_parameter("frost", fx_frost)
 	mat.set_shader_parameter("wet", fx_wet)
 	mat.set_shader_parameter("night", Nav.village.night if Nav.village != null else 0.0)
+	mat.set_shader_parameter("fog_strength", fx_fog)
+	mat.set_shader_parameter("fog_tint", fx_fog_tint)
 
 
 func poke() -> void:
@@ -170,6 +188,10 @@ func _draw_over(ci: CanvasItem) -> void:
 	var screen_rect := Rect2(origin, far - origin)
 	var safe_position := origin.clamp(field.position, (field.end - screen_rect.size).max(field.position))
 	rect.position += transform.affine_inverse().basis_xform(safe_position - origin)
+	var feet := Vector2(0, 3)
+	var edge := feet.clamp(rect.position, rect.end)
+	if edge.distance_to(feet) > 16.0:
+		ci.draw_line(feet, edge, Color(ThemeFactory.LAMP_D, 0.75), 1.0, true)
 	PhotoArt.panel(ci, rect, &"wood", Color(1.20, 1.06, 0.91))
 	ci.draw_string(_font, Vector2(rect.position.x + 8.0, rect.end.y - 5.0), who, HORIZONTAL_ALIGNMENT_LEFT,
 		-1, LABEL_SIZE, ThemeFactory.BONE)
@@ -185,7 +207,15 @@ func _lantern_position() -> Vector2:
 
 func label_rect_local() -> Rect2:
 	var tw := _font.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x if _font != null else 60.0
-	return Rect2(-tw * 0.5 - 9.0, 6, tw + 18.0, 22)
+	return Rect2(Vector2(-tw * 0.5 - 9.0, 18.0) + label_shift, Vector2(tw + 18.0, 22.0))
+
+
+func label_rect_global() -> Rect2:
+	var rect := label_rect_local()
+	var transform := get_global_transform_with_canvas()
+	var a := transform * rect.position
+	var b := transform * rect.end
+	return Rect2(a, b - a).abs()
 
 
 func hit_rect_global() -> Rect2:
@@ -193,6 +223,15 @@ func hit_rect_global() -> Rect2:
 	var sc := get_global_transform_with_canvas().get_scale().x
 	var half := Vector2(maxf(40.0, 30.0 * sc), maxf(54.0, 50.0 * sc))
 	return Rect2(c - half, half * 2.0)
+
+
+func body_rect_global() -> Rect2:
+	if _sprite == null or _tex == null:
+		return Rect2()
+	var transform := _sprite.get_global_transform_with_canvas()
+	var a := transform * Vector2.ZERO
+	var b := transform * _tex.get_size()
+	return Rect2(a, b - a).abs()
 
 
 static func _ellipse(c: Vector2, r: Vector2) -> PackedVector2Array:

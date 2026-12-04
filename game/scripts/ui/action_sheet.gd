@@ -11,6 +11,7 @@ var _pause_key: StringName
 
 static func ask(parent: Control, title: String, options: PackedStringArray, make_button: Callable = Callable()) -> int:
 	var s := ActionSheet.new()
+	s.name = "ActionSheet"
 	parent.add_child(s)
 	s._build(title, options, make_button)
 	var idx: int = await s.chosen

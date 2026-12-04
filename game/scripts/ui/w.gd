@@ -12,27 +12,25 @@ static func label(text: String, variation: StringName = &"Body") -> Label:
 	return l
 
 
-static func button(text: String, variation: StringName = &"Primary", min_h: int = ThemeFactory.TOUCH,
+static func button(text: String, variation: StringName = &"Primary", min_h: int = -1,
 		sound: StringName = &"auto") -> Button:
 	var b := _button(text, variation, min_h)
 	b.pressed.connect(func() -> void:
 		var cue: StringName = b.get_meta("pressed_sound", sound)
 		if cue == &"auto":
-			cue = &"ui_select"
-			if b.toggle_mode or b.button_group != null:
-				cue = &"ui_switch"
-			elif b.theme_type_variation in [&"Primary", &"Danger"]:
-				cue = &"ui_confirm"
+			cue = ThemeFactory.button_sound(b.theme_type_variation, b.toggle_mode or b.button_group != null)
 		if cue != &"":
 			Sfx.play(cue))
 	return b
 
 
-static func _button(text: String, variation: StringName = &"Primary", min_h: int = ThemeFactory.TOUCH) -> Button:
+static func _button(text: String, variation: StringName = &"Primary", min_h: int = -1) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.theme_type_variation = variation
-	b.custom_minimum_size = Vector2(0, min_h)
+	b.custom_minimum_size = Vector2(0, ThemeFactory.button_height(variation, min_h))
+	if variation == &"Blocked":
+		b.disabled = true
 	b.focus_mode = Control.FOCUS_ALL
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	Juice.press_feedback(b)
@@ -60,9 +58,29 @@ static func _button_state(b: Button, active: bool) -> void:
 ## Плашка с именем: ширина по тексту, имя никогда не обрезается.
 ## (С обрезкой многоточием Godot считает минимальную ширину нулевой — плашка схлопывается.)
 static func chip(text: String, variation: StringName) -> Button:
-	var b := button(text, variation, ThemeFactory.TOUCH - 4)
+	var b := button(text, variation, ThemeFactory.CHIP_TOUCH)
 	b.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return b
+
+
+## Одинаковая квадратная основа для кнопок только со значком.
+## Подпись остаётся доступной через системное имя и подсказку.
+static func icon_button(kind: String, label: String, sound: StringName = &"auto") -> Button:
+	var b := button("", &"Icon", ThemeFactory.ICON_TOUCH, sound)
+	b.name = "IconButton"
+	b.custom_minimum_size = Vector2.ONE * ThemeFactory.ICON_TOUCH
+	b.tooltip_text = label
+	b.accessibility_name = label
+	var center := CenterContainer.new()
+	center.name = "IconCenter"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(center)
+	var glyph := Glyph.make(kind, 32.0, ThemeFactory.BONE)
+	glyph.name = "ButtonIcon"
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(glyph)
 	return b
 
 
@@ -139,17 +157,13 @@ static func fit_row(buttons: Array, sep: int = 8) -> Container:
 	return box
 
 
-const _BTN_SIZE := {&"Primary": 22, &"Quick": 18, &"Compact": 15, &"Ghost": 20, &"Danger": 20, &"Row": 20, &"RowOn": 20, &"Chip": 17, &"ChipYou": 17, &"ChipDead": 17, &"ChipUpyr": 17}
-const _BTN_PAD := {&"Quick": 10, &"Compact": 7, &"Chip": 10, &"ChipYou": 10, &"ChipDead": 10, &"ChipUpyr": 10}
-
-
 ## Ширина кнопки по надписи — ещё до того, как она попала в дерево и получила тему.
 static func button_need(b: Button) -> float:
 	var v := b.theme_type_variation
-	var fsz := ThemeFactory.fs(_BTN_SIZE.get(v, 20))
+	var fsz := ThemeFactory.fs(ThemeFactory.button_font_size(v))
 	if b.has_theme_font_size_override("font_size"):
 		fsz = b.get_theme_font_size("font_size")
-	var pad: int = _BTN_PAD.get(v, 14)
+	var pad := ThemeFactory.button_padding(v)
 	return ThemeFactory.font_bold().get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + 2.0 * (pad + 2) + 4.0
 
 

@@ -37,7 +37,6 @@ var _menu_horror: Node
 var perf: PerfGuard               ## кадры: автоупрощение графики и счётчик в отладке (TASK-070)
 var _walk_gen := 0                 ## каждая новая прогулка игрока отменяет прежнюю цель
 var _spoiled_ji := -1              ## у этого дела только что испортили сделанное: всплывашка уже показана
-var _solo_after_howto := false
 var _launching_chapter := false
 var _wardrobe_return_page := -1
 const SIDE_UP := 1
@@ -223,7 +222,6 @@ func _update_night_grade(amount: float) -> void:
 func show_menu() -> void:
 	_wardrobe_return_page = -1
 	Game.abandon(true)
-	_solo_after_howto = false
 	_home_village()
 	var s := MenuScreen.new()
 	s.difficulty = Save.difficulty
@@ -320,11 +318,10 @@ func start_daily() -> bool:
 	return true
 
 
-func show_howto(then_play: bool) -> void:
+func show_howto() -> void:
 	Game.abandon(true)
 	_home_village()
 	var s := HowToScreen.new()
-	s.then_play = then_play
 	show(s)
 
 
@@ -470,7 +467,7 @@ func _frame_field(s: Screen) -> void:
 		village.follow = me_fig if follow_player else null
 		village.parallax = is_day                      # сдвиг слоёв только на дневном экране, ночью и в меню они стоят
 		var zoom := s.field_zoom() if not is_day or follow_player else 1.0
-		village.frame_to(r, ui.size.x, dur, zoom, me_fig.position.x if follow_player else -1.0, is_day)
+		village.frame_to(r, ui.size.x, dur, zoom, me_fig.position.x if follow_player else -1.0, is_day, s.field_camera_inset())
 		village.jobs_layer.m = Game.m
 		village.jobs_layer.visible = is_day
 		bubbles.field = r
@@ -768,28 +765,17 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 			_apply_settings(data)
 			if Campaign.is_new() and int(Save.stats["games"]) == 0:
 				start_chapter_with_intro("a1c1")
-			elif not Save.howto_seen:
-				show_howto(true)          # первая партия: сначала «Как играть»
 			else:
 				start_match()
 		Intent.START_SOLO:
 			_new_game_audio_cue()
 			_apply_settings(data)
-			if not Save.howto_seen:
-				_solo_after_howto = true
-				show_howto(true)
-			else:
-				start_match(true)
+			start_match(true)
 		Intent.OPEN_HOWTO:
-			show_howto(false)
+			show_howto()
 		Intent.HOWTO_DONE:
 			Save.mark_howto()
-			if data.get("play", false):
-				start_match(_solo_after_howto)
-				_solo_after_howto = false
-			else:
-				_solo_after_howto = false
-				show_menu()
+			show_menu()
 		Intent.OPEN_SETTINGS:
 			show_settings()
 		Intent.OPEN_DEBUG:
@@ -963,7 +949,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 				var selected: Array[ChatLine] = [bubble.entry]
 				JournalSheet.open(sender, selected)
 				return
-			var nid := village.crowd.npc_at(data.pos) if vid < 0 and day_play else ""
+			var nid := village.crowd.npc_at(data.pos) if day_play else ""
 			if not nid.is_empty():
 				village.crowd.npcs[nid].poke()          # хозяин места: один вопрос в день (TASK-021, 027)
 				Juice.haptic(Juice.Haptic.TAP)
@@ -1069,7 +1055,8 @@ func go_work(ji: int, sab: bool = false) -> void:
 			key = "box" if kind == JobDef.Kind.BOX else ("ward" if kind == JobDef.Kind.TALISMAN else "")
 		if not key.is_empty() and not Save.hint_seen("work_" + key):
 			Save.mark_hint("work_" + key)
-			toast(L.t("supply.tip." + key), 4.0)
+			var actual_effect := Game.m.resource_task_tip(kind)
+			toast(actual_effect if not actual_effect.is_empty() else L.t("supply.tip." + key), 4.0)
 	var active_match := Game.m
 	var start_on_arrival := func() -> void:
 		if gen == _walk_gen and Game.m == active_match and Game.m.phase == Match.Phase.DAY:

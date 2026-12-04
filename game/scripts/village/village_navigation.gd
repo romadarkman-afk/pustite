@@ -24,10 +24,12 @@ const PROP_FEET := {
 	"prop_laundry": Vector2(0.84, 0.19),
 }
 const STATION_FEET := {
-	JobDef.Kind.WATER: Vector2(23.0, 13.0),
-	JobDef.Kind.WOOD: Vector2(22.0, 13.0),
-	JobDef.Kind.LAMP: Vector2(10.0, 10.0),
-	JobDef.Kind.FISH: Vector2(34.0, 14.0),
+	JobDef.Kind.WATER: Vector2(30.0, 18.0),
+	JobDef.Kind.WOOD: Vector2(50.0, 30.0),
+	JobDef.Kind.LAMP: Vector2(48.0, 18.0),
+	JobDef.Kind.FISH: Vector2(55.0, 20.0),
+	JobDef.Kind.TALISMAN: Vector2(48.0, 18.0),
+	JobDef.Kind.BOX: Vector2(56.0, 24.0),
 }
 
 ## Контур включает место для ног. Прямоугольник нужен лишь для быстрого отбора.
@@ -99,11 +101,6 @@ func setup(view: VillageView) -> void:
 		if STATION_FEET.has(job.kind):
 			var footprint: Vector2 = STATION_FEET[job.kind]
 			_add_base("station_" + String(job.id), JobLayer.station_anchor(job), footprint)
-		match job.kind:
-			JobDef.Kind.WOOD:
-				_add_base("job_woodpile", job.pos + Vector2(36, 4), Vector2(61.0, 26.0))
-			JobDef.Kind.LAMP:
-				_add_base("job_barrel", job.pos + Vector2(-30, 3), Vector2(21.0, 14.0))
 	for i in view.def.shelters.size():
 		var door := view.door_rect(view.def.shelters[i])
 		var here := Vector2(door.get_center().x, obstacles[i].bounds.end.y + 3.0)

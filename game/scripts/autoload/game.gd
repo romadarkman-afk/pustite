@@ -84,7 +84,7 @@ func active() -> bool:
 func start(cfg: GameConfig, daily_date: String = "", chapter_data: Dictionary = {}, varied_solo_map: bool = false) -> void:
 	abandon()
 	chapter = chapter_data
-	diary_seen_signature = ""
+	diary_seen_signature = Save.diary_seen_signature
 	chapter_result = {}
 	progress_result = {}
 	Dread.reset()

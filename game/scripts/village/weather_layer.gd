@@ -28,9 +28,9 @@ const FULL := {
 
 ## Атласы: файл, столбцов, строк. Настоящие картинки ChatGPT ложатся на место заглушек.
 const SHEETS := {
-	"flake": ["flake_sheet.png", 4, 4], "rain": ["rain_sheet.png", 4, 1],
+	"flake": ["snow_crystal_sheet_v2.png", 4, 4], "rain": ["rain_streak_sheet.png", 4, 4],
 	"splash": ["splash_sheet.png", 4, 2], "ripple": ["ripple_sheet.png", 4, 2],
-	"leaf": ["leaf_sheet.png", 4, 2], "fluff": ["fluff_sheet.png", 4, 2],
+	"leaf": ["leaf_autumn_detail_sheet.png", 4, 4], "fluff": ["fluff_sheet.png", 4, 2],
 	"ember": ["ember_sheet.png", 4, 2], "mist": ["mist_sheet.png", 2, 2],
 }
 
@@ -348,23 +348,23 @@ func _emissive(key: String) -> bool:
 func _make(key: String) -> CPUParticles2D:
 	match key:
 		"rain_far":
-			return _rain(key, 330.0, 0.24, Color(0.78, 0.86, 0.96, 0.45))
+			return _rain(key, 250.0, 0.085, Color(0.72, 0.82, 0.94, 0.40))
 		"rain_back":
-			return _rain(key, 280.0, 0.19, Color(0.74, 0.82, 0.92, 0.34))
+			return _rain(key, 330.0, 0.11, Color(0.76, 0.85, 0.96, 0.50))
 		"rain_mid":
-			return _rain(key, 430.0, 0.34, Color(0.82, 0.89, 0.97, 0.55))
+			return _rain(key, 430.0, 0.15, Color(0.82, 0.9, 0.98, 0.62))
 		"rain_near":
-			return _rain(key, 560.0, 0.48, Color(0.86, 0.92, 0.98, 0.68))
+			return _rain(key, 560.0, 0.20, Color(0.88, 0.94, 1.0, 0.76))
 		"splash":
 			return _splash()
 		"ripples":
 			return _ripples()
 		"flakes_far":
-			return _flakes(key, 38.0, 0.045, 0.7)
+			return _flakes(key, 32.0, 0.022, 0.55)
 		"flakes_mid":
-			return _flakes(key, 62.0, 0.075, 0.85)
+			return _flakes(key, 58.0, 0.04, 0.72)
 		"flakes_near":
-			return _flakes(key, 96.0, 0.125, 0.95)
+			return _flakes(key, 94.0, 0.068, 0.86)
 		"drift":
 			return _drift()
 		"grains":

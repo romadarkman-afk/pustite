@@ -2,7 +2,7 @@ class_name Slides
 extends RefCounted
 ## Комиксы «Пустите» (TASK-101): колоды кадров с подписями и звуковой картой.
 ## Данные лежат в config/slides.json (кадры, камера, звук) и config/slides_text.json (подписи по языкам).
-## Их собирает tools/slides/build.py из раскадровок; картинки кладутся в assets/slides/<колода>/<NN>.webp|jpg|png.
+## Их собирает tools/slides/build.py из раскадровок; обычно картинки лежат как NN.webp|jpg|png, редкие варианты задаются art_file.
 ## Нет картинки: кадр рисуется заглушкой из старого арта (SlideStand), игра не ломается.
 
 const DATA_PATH := "res://config/slides.json"
@@ -144,7 +144,7 @@ static func title(id: String) -> String:
 
 ## Путь к картинке кадра или "", если картинки ещё нет.
 static func art_path(panel: Dictionary) -> String:
-	var base := ART_DIR + String(panel.get("file", ""))
+	var base := ART_DIR + String(panel.get("art_file", panel.get("file", "")))
 	for ext: String in EXTS:
 		var p := base + "." + ext
 		if ResourceLoader.exists(p):

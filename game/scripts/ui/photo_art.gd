@@ -5,6 +5,8 @@ extends RefCounted
 const LOGO_PATH := "res://assets/ui/photo_logo.png"
 const MENU_PATH := "res://assets/ui/photo_menu_plaque.png"
 const SYMBOLS_PATH := "res://assets/ui/photo_symbols.png"
+const RESOURCE_ATLAS_PATH := "res://assets/ui/resource_items_atlas.png"
+const RESOURCE_STATION_ATLAS_PATH := "res://assets/ui/resource_stations_atlas.png"
 const TEXTURES := {
 	&"wood": "res://assets/ui/photo_nameplate.png",
 	&"leather": "res://assets/ui/photo_leather.png",
@@ -23,8 +25,14 @@ const CELLS := {
 }
 const CELL_SIZE := Vector2(96.0, 96.0)
 const ATLAS_COLUMNS := 4
+const RESOURCE_CELL_SIZE := Vector2(512.0, 512.0)
+const RESOURCE_ATLAS_COLUMNS := 3
+const RESOURCE_CELLS := {"water": 0, "wood": 1, "lamp": 2, "fish": 3, "talisman": 4}
+const RESOURCE_STATION_CELLS := {"water": 0, "wood": 1, "lamp": 2, "fish": 3, "talisman": 4, "box": 5}
 
 static var _symbols: Texture2D
+static var _resources: Texture2D
+static var _resource_stations: Texture2D
 static var _textures: Dictionary = {}
 static var _canvas_plates: Dictionary = {}
 
@@ -40,6 +48,34 @@ static func _atlas() -> Texture2D:
 	return _symbols
 
 
+static func resource_rect_for(kind: String) -> Rect2:
+	if not RESOURCE_CELLS.has(kind):
+		return Rect2()
+	var i := int(RESOURCE_CELLS[kind])
+	return Rect2(Vector2(i % RESOURCE_ATLAS_COLUMNS, floori(float(i) / RESOURCE_ATLAS_COLUMNS)) * RESOURCE_CELL_SIZE,
+		RESOURCE_CELL_SIZE)
+
+
+static func resource_atlas() -> Texture2D:
+	if _resources == null:
+		_resources = load(RESOURCE_ATLAS_PATH) as Texture2D
+	return _resources
+
+
+static func resource_station_rect_for(kind: String) -> Rect2:
+	if not RESOURCE_STATION_CELLS.has(kind):
+		return Rect2()
+	var i := int(RESOURCE_STATION_CELLS[kind])
+	return Rect2(Vector2(i % RESOURCE_ATLAS_COLUMNS, floori(float(i) / RESOURCE_ATLAS_COLUMNS)) * RESOURCE_CELL_SIZE,
+		RESOURCE_CELL_SIZE)
+
+
+static func resource_station_atlas() -> Texture2D:
+	if _resource_stations == null:
+		_resource_stations = load(RESOURCE_STATION_ATLAS_PATH) as Texture2D
+	return _resource_stations
+
+
 static func icon(kind: String) -> AtlasTexture:
 	var symbol := AtlasTexture.new()
 	symbol.atlas = _atlas()
@@ -50,6 +86,18 @@ static func icon(kind: String) -> AtlasTexture:
 
 static func draw_icon(canvas: CanvasItem, kind: String, center: Vector2, extent: float,
 		tint: Color = Color.WHITE) -> void:
+	if kind == "box":
+		var stations := resource_station_atlas()
+		if stations != null:
+			var box_size := Vector2.ONE * extent
+			canvas.draw_texture_rect_region(stations, Rect2(center - box_size * 0.5, box_size), resource_station_rect_for(kind), tint)
+			return
+	if RESOURCE_CELLS.has(kind):
+		var resources := resource_atlas()
+		if resources != null:
+			var size := Vector2.ONE * extent
+			canvas.draw_texture_rect_region(resources, Rect2(center - size * 0.5, size), resource_rect_for(kind), tint)
+			return
 	var atlas := _atlas()
 	if atlas == null:
 		return

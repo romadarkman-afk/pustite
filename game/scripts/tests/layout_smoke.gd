@@ -91,8 +91,10 @@ static func _check_menu_layout(tree: SceneTree, problems: PackedStringArray) -> 
 		and art_a.get_global_rect().size.x >= vp.x - 1.0 and art_a.get_global_rect().size.y >= vp.y - 1.0
 		and shade != null and shade.get_global_rect().size.x >= vp.x - 1.0,
 		"720×1280: слайд-шоу заставок не заполнило фон экрана")
-	checks += _expect(problems, modes != null and modes.columns == 1 and modes.get_child_count() == 4,
-		"720×1280: кнопки режимов не собраны в один столбец")
+	var mode_count_ok := modes != null and (modes.get_child_count() == 4 or
+		(modes.get_child_count() == 5 and modes.find_child("Continue", true, false) is Button))
+	checks += _expect(problems, modes != null and modes.columns == 1 and mode_count_ok,
+		"720×1280: режимы меню или дополнительная кнопка продолжения собраны неверно")
 	checks += _expect(problems, online != null and online.disabled and online.find_child("TileDetail", true, false) != null,
 		"720×1280: онлайн доступен или не обозначен как будущий режим")
 	checks += _expect(problems, quit != null and quit.find_child("Plaque", true, false) is TextureRect,
@@ -171,13 +173,19 @@ static func _check_prologue_layout(screen: PrologueScreen, problems: PackedStrin
 static func _check_compact_day_ui(tree: SceneTree, screen: DayScreen, problems: PackedStringArray) -> int:
 	var checks := 0
 	var vp := Nav.frame.get_viewport_rect().size
-	var primary := screen.find_child("PrimaryActions", true, false) as GridContainer
-	var phase := screen.find_child("PhaseActions", true, false) as GridContainer
-	checks += _expect(problems, primary != null and primary.columns == 3
-		and primary.get_child_count() == 3 and phase != null and phase.columns <= 3
-		and phase.get_child_count() >= 2,
-		"720×1280: действия дня не собраны в две компактные строки")
-	checks += _expect(problems, screen.field_spacer.size.y >= vp.y * 0.50,
+	var actions := screen.find_child("DayActionsRow", true, false) as GridContainer
+	var actions_button := screen.find_child("DayActions", true, false) as Button
+	var ready_button := screen.find_child("Ready", true, false) as Button
+	var hud := screen.find_child("FieldHUD", true, false) as PanelContainer
+	checks += _expect(problems, actions != null and actions.columns == 2
+		and actions.get_child_count() == 2 and actions_button != null and ready_button != null,
+		"720×1280: основные действия дня не собраны в компактную панель")
+	checks += _expect(problems, hud != null and hud.is_visible_in_tree()
+		and hud.get_global_rect().position.y >= 0.0 and hud.get_global_rect().end.y <= vp.y + 1.0,
+		"720×1280: нижняя панель отсутствует или выходит за край экрана")
+	checks += _expect(problems, screen.field_spacer.get_global_rect().end.y >= vp.y * 0.94,
+		"720×1280: игровое поле не продолжается к нижнему краю экрана")
+	checks += _expect(problems, screen.field_spacer.size.y >= vp.y * 0.72,
 		"720×1280: игровому полю осталось только %.0f%% высоты" % (100.0 * screen.field_spacer.size.y / maxf(vp.y, 1.0)))
 
 	var diary := DiarySheet.open(screen, Game.m, Game.director)
@@ -280,7 +288,7 @@ static func _check_howto_layout(tree: SceneTree, problems: PackedStringArray) ->
 		Nav.frame.debug_insets = profile[1]
 		await SelfTest._settle(tree)
 		Nav.frame.refresh()
-		Nav.show_howto(false)
+		Nav.show_howto()
 		await SelfTest._settle(tree)
 		var screen := Nav.host.current as HowToScreen
 		if screen == null:
@@ -340,7 +348,7 @@ static func _check_day(tag: String, problems: PackedStringArray) -> int:
 			last_button_bottom = maxf(last_button_bottom, control.get_global_rect().end.y)
 	if last_button_bottom > vp.y - 12.0:
 		problems.append("%s: нижние кнопки слишком близко к краю экрана (%d из %d)" % [tag, int(last_button_bottom), int(vp.y)])
-	var field := Nav.village._field.grow(-4.0)
+	var field := Nav.village.field_rect_global().grow(-4.0)
 	var view := Nav.village
 	for figure: VillagerFigure in view.crowd.figures.values():
 		if not is_instance_valid(figure) or not figure.is_visible_in_tree() or figure.state == VillagerFigure.State.GONE:
@@ -349,7 +357,7 @@ static func _check_day(tag: String, problems: PackedStringArray) -> int:
 		if not field.grow(40.0).intersects(body_screen):
 			continue
 		if not field.encloses(figure.label_rect_global()):
-			problems.append("%s: подпись жителя выходит за поле: %s" % [tag, figure.who])
+			problems.append("%s: подпись жителя выходит за поле: %s label=%s field=%s scale=%.3f camera=%.1f" % [tag, figure.who, figure.label_rect_global(), field, view.scale.x, view.cam_x])
 	for i in range(view.open_count):
 		var plaque := view.shelter_label_rect_global(i)
 		if field.intersects(plaque) and not field.encloses(plaque):

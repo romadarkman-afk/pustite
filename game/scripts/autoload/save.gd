@@ -70,6 +70,7 @@ var xp: int = 0                                   ## опыт за все пар
 var achievements: PackedStringArray = []          ## полученные достижения
 var book: Dictionary[String, String] = {}         ## Книга посёлка: житель -> "встречали,погиб,упырь"
 var storybook: Dictionary[String, int] = {}        ## услышанные главы историй жителей и гостей: ключ -> 0..2
+var diary_seen_signature: String = ""             ## последняя версия дневника, которую игрок прочитал
 var endings: PackedStringArray = []               ## найденные концовки (Progress.ENDINGS)
 var hints_seen: Dictionary = {}       ## id подсказки -> true: больше не показывать
 var stats: Dictionary[String, int] = {
@@ -178,6 +179,7 @@ func load_all() -> void:
 				if not clean.is_empty():
 					campaign_memory.append(clean)
 	xp = int(cf.get_value("progress", "xp", 0)) if has else 0
+	diary_seen_signature = String(cf.get_value("progress", "diary_seen", "")) if has else ""
 	achievements = String(cf.get_value("progress", "achievements", "")).split(",", false) if has else PackedStringArray()
 	endings = String(cf.get_value("progress", "endings", "")).split(",", false) if has else PackedStringArray()
 	book.clear()
@@ -516,6 +518,7 @@ func flush() -> void:
 	cf.set_value("campaign", "memory", campaign_memory)
 	cf.set_value("campaign", "bonds", campaign_bonds)
 	cf.set_value("progress", "xp", xp)
+	cf.set_value("progress", "diary_seen", diary_seen_signature)
 	cf.set_value("progress", "achievements", ",".join(achievements))
 	cf.set_value("progress", "endings", ",".join(endings))
 	var bk := PackedStringArray()

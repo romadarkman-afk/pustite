@@ -7,6 +7,8 @@ uniform sampler2D ground_tex : filter_linear;
 uniform sampler2D water_mask : hint_default_black, filter_linear, repeat_disable;
 uniform float river_strength = 0.0;
 uniform float rain = 0.0;
+uniform float wind = 0.0;
+uniform vec2 flow_direction = vec2(0.12, 1.0);
 uniform vec2 area_size = vec2(816.0, 609.0);
 uniform vec4 square_area = vec4(420.0, 350.0, 235.0, 92.0);
 uniform float tile_px = 420.0;
@@ -19,6 +21,8 @@ uniform vec3 snow_night = vec3(0.38, 0.48, 0.66);
 uniform vec3 sky_day = vec3(0.42, 0.47, 0.52);
 uniform vec3 sky_night = vec3(0.1, 0.15, 0.27);
 uniform vec3 wet_tone = vec3(0.07, 0.09, 0.12);
+uniform float fog_amount : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 fog_tint : source_color = vec4(0.72, 0.77, 0.80, 1.0);
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -87,19 +91,40 @@ void fragment() {
 		float mask = water_masked;
 		float water = smoothstep(0.51, 0.91, mask);
 		if (water > 0.0) {
-			vec2 drift = pos + vec2(6.0, -14.0) * TIME;
-			float swell = texture(mask_tex, drift / vec2(124.0, 21.0)).r;
-			float threads = texture(mask_tex, (pos + vec2(3.0, -23.0) * TIME) / vec2(40.0, 9.0)).r;
+			vec2 axis = normalize(flow_direction);
+			vec2 across = vec2(-axis.y, axis.x);
+			vec2 river_pos = vec2(dot(pos, axis), dot(pos, across));
+			float bend = texture(mask_tex, pos / vec2(173.0, 94.0)
+				+ vec2(TIME * 0.006, -TIME * 0.004)).r - 0.5;
+			float shear = texture(mask_tex, pos / vec2(58.0, 111.0)
+				- vec2(TIME * 0.012, TIME * 0.005)).r - 0.5;
+			vec2 warped = river_pos + vec2(bend * 16.0, shear * 6.0);
+			float wind_energy = clamp(abs(wind), 0.0, 1.0);
+			vec2 slow_drift = vec2(TIME * (0.030 + wind_energy * 0.014), TIME * wind * 0.009);
+			float swell = texture(mask_tex, warped / vec2(128.0, 22.0) - slow_drift).r;
+			float threads = texture(mask_tex, warped / vec2(46.0, 8.0)
+				- vec2(TIME * (0.080 + wind_energy * 0.035), TIME * wind * 0.016)).r;
 			float wave = smoothstep(0.43, 0.80, swell * 0.67 + threads * 0.33);
-			float foam = smoothstep(0.54, 0.75, threads) * (1.0 - smoothstep(0.68, 0.97, mask));
+			float shore = smoothstep(0.50, 0.62, mask) * (1.0 - smoothstep(0.62, 0.92, mask));
+			float foam = smoothstep(0.53, 0.75, threads) * shore;
 			float flash = rain * smoothstep(0.59, 0.83, threads * swell + 0.34);
-			float gleam = clamp(0.19 + wave * 0.72 + foam * 0.42 + flash * 0.16, 0.0, 1.0);
-			float light = gleam * water * river_strength * (1.0 - 0.28 * night);
-			vec3 reflected = mix(vec3(0.48, 0.63, 0.66), vec3(0.20, 0.32, 0.48), night);
+			float gleam = clamp(0.16 + wave * 0.66 + foam * 0.52 + flash * 0.19 + wind_energy * wave * 0.08, 0.0, 1.0);
+			float depth = smoothstep(0.58, 0.98, mask);
+			vec3 shallow = mix(vec3(0.24, 0.35, 0.38), vec3(0.15, 0.23, 0.35), night);
+			vec3 deep = mix(vec3(0.09, 0.20, 0.27), vec3(0.055, 0.11, 0.22), night);
+			vec3 water_color = mix(shallow, deep, depth);
+			col = mix(col, water_color, water * river_strength * 0.40);
+			float light = gleam * water * river_strength * (1.0 - 0.24 * night) * (0.88 + wind_energy * 0.22);
+			vec3 reflected = mix(vec3(0.40, 0.53, 0.58), vec3(0.17, 0.28, 0.45), night);
 			reflected *= mix(0.62, 1.15, wave);
-			col = mix(col, reflected, light / max(out_a + light, 0.001));
+			reflected = mix(reflected, vec3(0.72, 0.79, 0.82), foam * 0.22);
+			col = mix(col, reflected, light);
+			out_a = max(out_a, water * river_strength * 0.12);
 			out_a = min(1.0, out_a + light);
 		}
 	}
+	float far_depth = 1.0 - smoothstep(0.22, 0.96, UV.y);
+	float atmospheric_fog = fog_amount * (0.06 + 0.48 * pow(far_depth, 1.25));
+	col = mix(col, fog_tint.rgb, atmospheric_fog);
 	COLOR = vec4(col, out_a);
 }

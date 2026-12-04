@@ -4,6 +4,8 @@ uniform float forest_strength : hint_range(0.0, 0.012) = 0.0;
 uniform float wind = 0.2;
 uniform float edge_depth : hint_range(0.005, 0.08) = 0.033;
 uniform float moonlight : hint_range(0.0, 1.0) = 0.0;
+uniform float fog_amount : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 fog_tint : source_color = vec4(0.72, 0.77, 0.80, 1.0);
 varying vec4 tint;
 
 void vertex() {
@@ -19,6 +21,9 @@ void fragment() {
 	float luminance = dot(surface.rgb, vec3(0.2126, 0.7152, 0.0722));
 	vec3 moon = mix(surface.rgb * vec3(0.40, 0.54, 0.78),
 		vec3(luminance) * vec3(0.44, 0.56, 0.72), 0.69);
-	COLOR = vec4(mix(surface.rgb, moon, moonlight), surface.a);
+	vec3 lit = mix(surface.rgb, moon, moonlight);
+	float far_depth = 1.0 - smoothstep(0.24, 0.96, UV.y);
+	float atmospheric_fog = fog_amount * (0.06 + 0.48 * pow(far_depth, 1.25));
+	COLOR = vec4(mix(lit, fog_tint.rgb, atmospheric_fog), surface.a);
 	COLOR.a *= smoothstep(0.0, edge_depth, UV.y);
 }

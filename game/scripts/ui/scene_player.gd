@@ -174,7 +174,7 @@ func _build() -> void:
 	hint.name = "TapHint"
 	box.add_child(hint)
 	if bool(scene.get("show_skip", false)):
-		_skip_button = W.button(L.t("ui.skip"), &"Ghost", ThemeFactory.COMPACT_TOUCH)
+		_skip_button = W.button(L.t("ui.skip"), &"Compact", ThemeFactory.COMPACT_TOUCH)
 		_skip_button.name = "SkipScene"
 		_skip_button.add_theme_font_size_override("font_size", ThemeFactory.fs(16))
 		_skip_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)

@@ -82,12 +82,15 @@ var _rig_info_cur: Dictionary = {}
 var _rig_pushed := ""
 var _rig_face := 0.0
 var _rig_chest := Vector2.ZERO         ## на сколько сдвинулась грудь: значок едет вместе с ней
+var _rig_body_motion := Vector4.ZERO
+var _active_wrist_uv := Vector2(0.88, 0.5)
 var _rig_grip := Vector2.ZERO
 var _lamp_grip := Vector2.ZERO
 var _work_side := 1.0
 var _rig_dimensions := Vector2(52.0, 85.0)
 var _arm_offset := Vector2.ZERO
 var _work_item: Sprite2D
+var _grip_overlay: Polygon2D
 var _player_lamp: Sprite2D
 var _brooch: Sprite2D
 var _idle_rng := RandomNumberGenerator.new()
@@ -148,14 +151,15 @@ const GAIT_BY_VIEW := {
 	FolkMotion.View.SIDE: [5, 12, 201, HERO_M, HERO_F],
 	FolkMotion.View.REAR: [12],
 }
-const SOLDIER_RUN_MIN_SPEED := 120.0
+const SOLDIER_RUN_MIN_SPEED := 100.0
 const HERO_LANTERN := [HERO_M, HERO_F]
 const CARRIED_LAMP_HEIGHT := 0.24
 const CARRIED_LAMP_HANDLE := Vector2(0.5, 0.085)
 const CARRIED_LAMP_WICK_Y := 0.67
 const WORK_PROP_HEIGHTS := {"bucket": 0.24, "axe": 0.34, "can": 0.23, "oar": 0.49, "chalk": 0.085}
-const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.10), "axe": Vector2(0.40, 0.73),
-	"can": Vector2(0.21, 0.43), "oar": Vector2(0.40, 0.33), "chalk": Vector2(0.47, 0.62)}
+## Нормированные точки на исходных PNG: топор и весло крепятся к видимому древку.
+const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.04), "axe": Vector2(0.20, 0.73),
+	"can": Vector2(0.21, 0.43), "oar": Vector2(0.32, 0.33), "chalk": Vector2(0.47, 0.62)}
 static var _folk_tex: Dictionary = {}
 static var _hero_hat_tex: Dictionary = {}
 static var _field_tex: Dictionary = {}
@@ -172,7 +176,7 @@ const CAST_KX := 0.4        ## те же числа, что у теней дом
 const CAST_KY := 0.17
 const REAL_SWAY := 1.0         ## таз уходит вбок над опорной ногой, единиц
 const REAL_LEAN := 0.04        ## наклон верха вперёд на ходу, рад
-const WALK_SPEED := 105.0   ## единиц посёлка в секунду: шаг взрослого, 1 единица около 2 см
+const WALK_SPEED := 70.0    ## единиц посёлка в секунду: шаг взрослого, 1 единица около 2 см
 
 
 func setup(name: String, l: LookDef, player: bool) -> void:
@@ -211,6 +215,10 @@ func setup(name: String, l: LookDef, player: bool) -> void:
 	_brooch = Sprite2D.new()
 	_brooch.visible = false
 	body.add_child(_brooch)
+	_grip_overlay = Polygon2D.new()
+	_grip_overlay.visible = false
+	_grip_overlay.antialiased = true
+	body.add_child(_grip_overlay)
 	set_identity_color(0 if player else absi(name.hash()) % IDENTITY_COLORS.size())
 	# имя, отметки и стрелка «Вы» — поверх домов и колодца: житель у угла дома не теряет подпись
 	tag = Node2D.new()
@@ -615,6 +623,8 @@ static func rig_info(tex: Texture2D) -> Dictionary:
 const FIGURE_FX := preload("res://shaders/figure_weather.gdshader")
 var fx_frost := 0.0                 ## иней на плечах и шапке, 0..1 (TASK-067)
 var fx_wet := 0.0                   ## влажный блеск, 0..1
+var fx_fog := 0.0
+var fx_fog_tint := Color("b8c2c6")
 var _lantern_tex: Texture2D
 
 
@@ -625,13 +635,23 @@ func set_weather_fx(frost: float, wet: float) -> void:
 	_refresh_fx()
 
 
+func set_fog_strength(amount: float, tint: Color) -> void:
+	var next := clampf(amount, 0.0, 0.7)
+	if absf(next - fx_fog) < 0.015 and tint.is_equal_approx(fx_fog_tint):
+		return
+	fx_fog = next
+	fx_fog_tint = tint
+	_refresh_fx()
+
+
 func _refresh_fx() -> void:
 	if _door_rig == null:
 		return
 	var tinted := is_player and lantern_id != "classic" and _lantern_tex != null
-	if fx_frost <= 0.01 and fx_wet <= 0.01 and not tinted and not _rig_live:
+	if fx_frost <= 0.01 and fx_wet <= 0.01 and fx_fog <= 0.005 and not tinted and not _rig_live:
 		if _door_rig.material != null:
 			_door_rig.material = null
+		_grip_overlay.material = null
 		return
 	var mat := _door_rig.material as ShaderMaterial
 	if mat == null or mat.shader != FIGURE_FX:
@@ -640,6 +660,7 @@ func _refresh_fx() -> void:
 		_door_rig.material = mat
 		_cast_poly.material = mat
 		_door_shadow.material = mat
+		_grip_overlay.material = mat
 	_rig_mat = mat
 	if tinted:
 		var r := lantern_rect(_lantern_tex)
@@ -651,6 +672,8 @@ func _refresh_fx() -> void:
 	mat.set_shader_parameter("frost", fx_frost)
 	mat.set_shader_parameter("wet", fx_wet)
 	mat.set_shader_parameter("night", night)
+	mat.set_shader_parameter("fog_strength", fx_fog)
+	mat.set_shader_parameter("fog_tint", fx_fog_tint)
 
 
 ## Цвет фонаря героя: стекло перекрашивает тот же шейдер. У обычного фонаря картинка как есть.
@@ -871,13 +894,8 @@ func label_rect_local() -> Rect2:
 	var map_view := _map_view()
 	if tag == null or map_view == null:
 		return rect
-	var field_value: Variant = map_view.get("_field")
-	if not field_value is Rect2:
-		return rect
-	var field: Rect2 = field_value
-	if field.size.x <= 0.0 or field.size.y <= 0.0:
-		return rect
-	var safe := field.grow(-4.0)
+	# Оставляем лишний пиксель внутри поля: при масштабе телефона край мог округлиться наружу.
+	var safe := map_view.field_rect_global().grow(-5.0)
 	if safe.size.x <= 0.0 or safe.size.y <= 0.0:
 		return rect
 	var transform := tag.get_global_transform_with_canvas()
@@ -997,6 +1015,13 @@ func label_rect_global() -> Rect2:
 	return _tag_global_rect(label_rect_local())
 
 
+## Расстояние таблички от ног с учётом масштаба камеры, в экранных пикселях.
+func label_shift_screen() -> float:
+	if tag == null or not is_inside_tree():
+		return label_shift.length()
+	return tag.get_global_transform_with_canvas().basis_xform(label_shift).length()
+
+
 func body_rect_global() -> Rect2:
 	return _global_rect(body_rect_local())
 
@@ -1006,7 +1031,7 @@ func at_field_edge_or_inside() -> bool:
 	var map_view := _map_view()
 	if map_view == null:
 		return true
-	var field: Rect2 = map_view.get("_field")
+	var field := map_view.field_rect_global()
 	if not field.has_area():
 		return true
 	var torso := get_global_transform_with_canvas() * Vector2(0, -39)
@@ -1053,26 +1078,48 @@ func _move_path(path: PackedVector2Array, duration: float, delay: float, finishe
 		return true
 	_turn_t = 0.0
 	turn = 0.0
-	_route_speed = total / maxf(duration, 0.012)
+	var move_duration := FolkMotion.route_duration(total, duration)
+	_route_speed = total / move_duration
+	_gait_span = FolkMotion.cycle_distance(_route_speed)
 	_last_position = position
-	if delay > 0.0:
-		_settle_idle()
-	else:
-		state = State.RUN
+	_settle_idle()
 	_tw = create_tween()
 	if delay > 0.0:
 		_tw.tween_interval(delay)
-		_tw.tween_callback(func() -> void: state = State.RUN)
 	var here := position
 	for point in path:
 		var offset := point - here
 		var length := offset.length()
 		if length > 0.01:
-			_tw.tween_callback(_face_route.bind(offset))
-			_tw.tween_property(self, "position", point, maxf(0.012, duration * length / total)).set_trans(Tween.TRANS_LINEAR)
+			if _route_needs_turn(offset):
+				_tw.tween_callback(_prepare_route_turn.bind(offset))
+				_tw.tween_interval(FolkMotion.TURN_SETTLE_SECONDS)
+				_tw.tween_callback(_face_route.bind(offset))
+			else:
+				_tw.tween_callback(_face_route.bind(offset))
+			_tw.tween_callback(func() -> void: state = State.RUN)
+			_tw.tween_property(self, "position", point, move_duration * length / total).set_trans(Tween.TRANS_LINEAR)
 		here = point
 	_tw.tween_callback(_finish_motion.bind(finished))
 	return true
+
+
+func _route_needs_turn(offset: Vector2) -> bool:
+	var next_view := FolkMotion.view_for(offset, _view)
+	var next_face := _face
+	if absf(offset.x) > maxf(absf(offset.y) * 0.25, 0.01):
+		next_face = signf(offset.x)
+	return next_view != _view or next_face != _face
+
+
+func _prepare_route_turn(offset: Vector2) -> void:
+	_settle_idle()
+	# Сначала взгляд переводится к следующему отрезку, пока корпус ещё смотрит
+	# в прежнюю сторону. Сам корпус разворачивается после короткой паузы.
+	var glance := signf(offset.x) if absf(offset.x) > 0.01 else -_face
+	turn = glance * 0.58
+	_turn_t = FolkMotion.TURN_SETTLE_SECONDS * 1.8
+	body.queue_redraw()
 
 
 func _face_route(offset: Vector2) -> void:
@@ -1297,16 +1344,15 @@ func _process(delta: float) -> void:
 		if not is_equal_approx(tag.scale.x, tag_scale):
 			tag.scale = Vector2.ONE * tag_scale
 		if has_marks() and map_view != null:
-			var field_value: Variant = map_view.get("_field")
-			if field_value is Rect2:
-				var bounds: Rect2 = field_value
-				var screen_x := tag.get_global_transform_with_canvas().origin.x
-				var left_room := screen_x - bounds.position.x
-				var right_room := bounds.end.x - screen_x
-				var next_marks_left := right_room < left_room and right_room < MARK_X + 20.0
-				if next_marks_left != marks_left:
-					marks_left = next_marks_left
-					tag.queue_redraw()
+			var bounds := map_view.field_rect_global()
+			var screen_x := tag.get_global_transform_with_canvas().origin.x
+			var left_room := screen_x - bounds.position.x
+			var right_room := bounds.end.x - screen_x
+			var tag_scale_x := maxf(absf(tag.get_global_transform_with_canvas().basis_xform(Vector2.RIGHT).x), 0.01)
+			var next_marks_left := right_room < left_room and right_room < (MARK_X + 20.0) * tag_scale_x
+			if next_marks_left != marks_left:
+				marks_left = next_marks_left
+				tag.queue_redraw()
 	_t += delta
 	var offset := position - _last_position if _last_position.is_finite() else Vector2.ZERO
 	var travelled := offset.length()
@@ -1315,12 +1361,10 @@ func _process(delta: float) -> void:
 		_knock_t = maxf(0.0, _knock_t - delta)
 		_anim_step(delta)
 	var walk_target := 1.0 if state == State.RUN and travelled > 0.0 and not Juice.instant else 0.0
-	_walk_weight = move_toward(_walk_weight, walk_target, delta * (18.0 if walk_target > 0.0 else 6.5))
+	_walk_weight = move_toward(_walk_weight, walk_target, delta * (7.5 if walk_target > 0.0 else 5.2))
 	var next_frame := -1
 	if walk_target > 0.0:
-		var speed := travelled / maxf(delta, 0.001)
 		var previous_foot := floori(_walk * 2.0)
-		_gait_span = FolkMotion.cycle_distance(speed)
 		_gait_dir = offset / travelled
 		_walk = fmod(_walk + travelled / _gait_span, 1.0)
 		if previous_foot != floori(_walk * 2.0) and get_parent() is Crowd:
@@ -1516,7 +1560,7 @@ func _draw() -> void:
 
 ## Отметки, стрелка «Вы» и имя в тёмной капсуле.
 func _draw_tag() -> void:
-	if state == State.GONE or occluded or not at_field_edge_or_inside():
+	if state == State.GONE or not at_field_edge_or_inside():
 		return
 	if state != State.DEAD:
 		_draw_marks()
@@ -1757,13 +1801,14 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	var left := FolkMotion.foot(_walk, _gait_span)
 	var right := FolkMotion.foot(_walk + 0.5, _gait_span)
 	var local_forward := Vector2(_gait_dir.x * _face, _gait_dir.y)
-	var lstep := (left.x * local_forward - Vector2(0.0, left.y)) * walking
-	var rstep := (right.x * local_forward - Vector2(0.0, right.y)) * walking
-	var ang_l := 0.0
-	var ang_r := 0.0
-	var lift_l := 0.0
-	var lift_r := 0.0
-	var drop := 1.05 * absf(cos(phase * 2.0)) * walking
+	var lstep := left.x * local_forward * walking
+	var rstep := right.x * local_forward * walking
+	var leg_swing := sin(phase) * 0.18 * walking
+	var ang_l := -leg_swing
+	var ang_r := leg_swing
+	var lift_l := left.y * walking * 0.75
+	var lift_r := right.y * walking * 0.75
+	var drop := 0.55 * absf(cos(phase * 2.0)) * walking
 	var sway := REAL_SWAY * (0.55 + 0.45 * legs_k) * cos(phase) * walking + sin(_t * 0.43 + _phase * 1.7) * 0.7 * idle
 	var breath := (0.5 + 0.5 * sin(_t * 1.7 + _phase)) * (0.85 * idle + 0.35 * walking)
 	var bend := _render_tilt * 1.6 + REAL_LEAN * walking + 0.004 * sin(_t * 1.7 + _phase)
@@ -1848,6 +1893,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	_rig_mat.set_shader_parameter("legs_anim", Vector4(ang_l, ang_r, lift_l, lift_r))
 	_rig_mat.set_shader_parameter("foot_travel", Vector4(lstep.x, lstep.y, rstep.x, rstep.y))
 	_rig_mat.set_shader_parameter("body_anim", Vector4(drop, sway, breath * 1.0, bend))
+	_rig_body_motion = Vector4(drop, sway, breath, bend)
 	_rig_mat.set_shader_parameter("wrist_travel", _arm_offset)
 	var head_tilt := turn * _face * 0.030 if _view != FolkMotion.View.REAR and walking < 0.1 else 0.0
 	_rig_mat.set_shader_parameter("head_anim", Vector4(head_tilt, head_tilt * 14.0, 0.0, 0.0))
@@ -1860,6 +1906,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
 	_work_item.texture = item_texture("tool", tool) if not door_portrait and pose.has("work") else null
 	_work_item.visible = _work_item.texture != null
+	_grip_overlay.visible = _work_item.visible and _rig_live and not door_portrait
 	var spare_hand := not working or HERO_LANTERN.has(sprite_id)
 	_player_lamp.texture = item_texture("lantern", lantern_id) if is_player and not bake_lamp and spare_hand else null
 	_player_lamp.visible = _player_lamp.texture != null
@@ -1870,8 +1917,11 @@ func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
 func _place_items(pose: Dictionary) -> void:
 	if _work_item.visible:
 		var motion := FolkMotion.working_hand(tool, float(pose.get("work", 0.0)))
-		var wrist := _rig_grip + Vector2(motion.x * _work_side, motion.y) + _rig_chest * 0.62
-		_set_item_geometry(_work_item, wrist, float(WORK_PROP_HEIGHTS[tool]), WORK_PROP_GRIPS[tool], motion.z * _work_side)
+		var wrist := _posed_wrist(motion)
+		var hip := float(_rig_info_cur.get("hip", 0.53))
+		var ramp := float(_rig_info_cur.get("ramp", 0.04))
+		var upper := 1.0 - smoothstep(hip - ramp, hip + ramp, _active_wrist_uv.y)
+		_set_item_geometry(_work_item, wrist, float(WORK_PROP_HEIGHTS[tool]), WORK_PROP_GRIPS[tool], motion.z * _work_side + upper * _rig_body_motion.w)
 	if _player_lamp.visible:
 		var sway := 0.08 * sin(_walk * TAU) * _walk_weight
 		var handle := _lamp_grip + _rig_chest * 0.65
@@ -1881,6 +1931,25 @@ func _place_items(pose: Dictionary) -> void:
 	if _brooch.visible:
 		var at := Vector2(-_rig_dimensions.x * 0.13, -_rig_dimensions.y * 0.68) + _rig_chest
 		_set_item_geometry(_brooch, at, 0.076, Vector2(0.5, 0.5), 0.0)
+
+
+## Повторяет преобразование кисти из figure_weather.gdshader в точке крепления реквизита.
+## Предмет следует за наклоном корпуса и рабочей рукой, не деформируя собственную текстуру.
+func _posed_wrist(motion: Vector3) -> Vector2:
+	var p := _rig_grip
+	var hip := float(_rig_info_cur.get("hip", 0.53))
+	var ramp := float(_rig_info_cur.get("ramp", 0.04))
+	var y := _active_wrist_uv.y
+	var upper := 1.0 - smoothstep(hip - ramp, hip + ramp, y)
+	var waist := Vector2(float(_rig_info_cur.get("cx", 0.0)) * _rig_dimensions.x, (hip - 1.0) * _rig_dimensions.y)
+	var relative := p - waist
+	p += upper * (relative.rotated(_rig_body_motion.w) - relative)
+	var contact := 1.0 - smoothstep(hip, 1.0, y)
+	p.x += _rig_body_motion.y * contact
+	p.y -= _rig_body_motion.z * clampf(1.0 - y / maxf(hip, 0.01), 0.0, 1.0)
+	p.y += _rig_body_motion.x * contact
+	p += Vector2(motion.x * _work_side, motion.y)
+	return p
 
 
 func _set_item_geometry(sprite: Sprite2D, at: Vector2, height: float, grip: Vector2, angle: float) -> void:
@@ -1950,6 +2019,7 @@ func _build_sprite_rig(tex: Texture2D, h: float, w: float) -> void:
 		if captured_gait and _door_rig.texture != tex:
 			_door_rig.texture = tex
 			_cast_poly.texture = tex
+			_grip_overlay.texture = tex
 		return
 	_rig_key = key
 	_rig_dimensions = Vector2(w, h)
@@ -1964,6 +2034,7 @@ func _build_sprite_rig(tex: Texture2D, h: float, w: float) -> void:
 	var rows := _grid_lines(28, [hip - ramp, hip, hip + ramp, neck - 0.025, neck, neck + 0.02])
 	var uv := PackedVector2Array()
 	var faces: Array = []
+	var grip_faces: Array = []
 	_door_base.clear()
 	_door_weights.clear()
 	_left_wrist_weights.clear()
@@ -1990,6 +2061,7 @@ func _build_sprite_rig(tex: Texture2D, h: float, w: float) -> void:
 		_work_side = 1.0
 		_lamp_grip = (active_wrist - Vector2(0.5, 1.0)) * _rig_dimensions
 	_rig_grip = (active_wrist - Vector2(0.5, 1.0)) * _rig_dimensions
+	_active_wrist_uv = active_wrist
 	for yy in rows:
 		for xx in columns:
 			var x := float(xx)
@@ -2004,13 +2076,30 @@ func _build_sprite_rig(tex: Texture2D, h: float, w: float) -> void:
 	for row in range(rows.size() - 1):
 		for column in range(n - 1):
 			var corner := row * n + column
-			faces.append(PackedInt32Array([corner, corner + 1, corner + n]))
-			faces.append(PackedInt32Array([corner + 1, corner + n + 1, corner + n]))
+			var first := PackedInt32Array([corner, corner + 1, corner + n])
+			var second := PackedInt32Array([corner + 1, corner + n + 1, corner + n])
+			faces.append(first)
+			faces.append(second)
+			for triangle: PackedInt32Array in [first, second]:
+				var center := Vector2.ZERO
+				for vertex_index in triangle:
+					center += Vector2(float(columns[vertex_index % n]), float(rows[floori(float(vertex_index) / float(n))]))
+				center /= 3.0
+				var grip_delta := Vector2((center.x - active_wrist.x) / 0.075, (center.y - active_wrist.y) / 0.065)
+				if grip_delta.length_squared() <= 1.35:
+					grip_faces.append(triangle)
 	for rig: Polygon2D in [_door_rig, _door_shadow, _cast_poly]:
 		rig.texture = tex
 		rig.polygon = _door_base
 		rig.uv = uv
 		rig.polygons = faces
+	_grip_overlay.texture = tex
+	_grip_overlay.polygon = _door_base
+	_grip_overlay.uv = uv
+	_grip_overlay.polygons = grip_faces
+	_grip_overlay.position = Vector2.ZERO
+	_grip_overlay.rotation = 0.0
+	_grip_overlay.scale = Vector2.ONE
 	_rig_pushed = ""
 
 

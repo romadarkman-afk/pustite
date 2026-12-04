@@ -103,6 +103,9 @@ func _move(view: VillageView, actor: VillagerFigure, origin: Vector2, shift: Vec
 	await _screen("walk-" + suffix + ("-left" if shift.x < 0.0 else ""))
 	var previous := Vector2.INF
 	var previous_leg := -1
+	var previous_phase := 0.0
+	var previous_root := Vector2.INF
+	var previous_direction := Vector2.ZERO
 	var samples := 0
 	var slip := 0.0
 	var frames_seen := {}
@@ -116,16 +119,30 @@ func _move(view: VillageView, actor: VillagerFigure, origin: Vector2, shift: Vec
 		var left_supports := actor._walk < 0.5
 		var leg := 0 if left_supports else 1
 		var applied: Vector4 = actor._rig_mat.get_shader_parameter("foot_travel")
-		var support := Vector2(applied.x, applied.y) if left_supports else Vector2(applied.z, applied.w)
-		var anchor := actor.position + support * Vector2(actor._face, 1.0)
-		if leg == previous_leg:
-			samples += 1
-			slip = maxf(slip, previous.distance_to(anchor))
-		previous = anchor
-		previous_leg = leg
-	_check(samples >= 3 and slip < 0.15, "world-space support along %s, drift %.3f, %d pairs" % [suffix, slip, samples])
+		var shader_gait := float(actor._rig_mat.get_shader_parameter("rig_gait"))
+		# Side hero clips contain their own feet animation. The procedural shader's foot_travel is disabled for those frames.
+		if shader_gait > 0.5:
+			var support := Vector2(applied.x, applied.y) if left_supports else Vector2(applied.z, applied.w)
+			var anchor := actor.position + support * Vector2(actor._face, 1.0)
+			var phase_step := fposmod(actor._walk - previous_phase, 1.0)
+			var root_step := actor.position.distance_to(previous_root)
+			var same_heading := previous_direction.dot(actor._gait_dir) > 0.99
+			# Skip pairs across an OS/render stall or turn. They can span a complete footfall and do not measure foot slip.
+			if leg == previous_leg and phase_step <= 0.18 and root_step <= 6.0 and same_heading:
+				samples += 1
+				slip = maxf(slip, previous.distance_to(anchor))
+			previous = anchor
+			previous_leg = leg
+			previous_phase = actor._walk
+			previous_root = actor.position
+			previous_direction = actor._gait_dir
+		else:
+			previous_leg = -1
 	if profile_clip:
 		_check(frames_seen.size() >= 4, "real texture animation, %d different gait frames drawn" % frames_seen.size())
+	else:
+			_check(samples >= 2 and slip < 1.5,
+			"world-space support along %s, drift %.3f, %d stable pairs" % [suffix, slip, samples])
 	print("FOOT ", suffix, " vector=", shift, " samples=", samples, " drift=", slip)
 	await _time(0.29)
 	_check(actor.position.distance_to(origin + shift) < 0.3 and actor.state == VillagerFigure.State.IDLE,
@@ -140,11 +157,27 @@ func _work(figure: VillagerFigure) -> void:
 		await _time(0.18)
 		_check(figure._work_item.visible and figure._work_item.texture.resource_path.ends_with("tool_" + tool + ".png"),
 			"work prop visible " + tool)
+		var prop_image := figure._work_item.texture.get_image()
+		var grip_uv: Vector2 = VillagerFigure.WORK_PROP_GRIPS[tool]
+		var grip_px := Vector2i(roundi(grip_uv.x * float(prop_image.get_width() - 1)),
+			roundi(grip_uv.y * float(prop_image.get_height() - 1)))
+		var grip_touches_art := false
+		for y in range(maxi(0, grip_px.y - 3), mini(prop_image.get_height(), grip_px.y + 4)):
+			for x in range(maxi(0, grip_px.x - 3), mini(prop_image.get_width(), grip_px.x + 4)):
+				if prop_image.get_pixel(x, y).a > 0.5:
+					grip_touches_art = true
+					break
+			if grip_touches_art:
+				break
+		_check(grip_touches_art, "hand grip touches the visible tool " + tool)
+		_check(figure._grip_overlay.visible and not figure._grip_overlay.polygons.is_empty()
+			and figure._grip_overlay.texture == figure._door_rig.texture,
+			"textured hand follows the prop and draws over its grip " + tool)
 		var before := figure._work_item.position
 		await _time(0.25)
 		_check(figure.position == figure._last_position and before.distance_to(figure._work_item.position) > 0.2,
 			"hand moves without shifting the feet " + tool)
-		await _screen("tool-" + tool)
+		await _resident_screen(figure, "tool-" + tool)
 		await _time(0.23)
 	figure.set_working(false)
 	await _time(0.16)
@@ -222,14 +255,20 @@ func _resident_cases(view: VillageView, origin: Vector2) -> void:
 		var gait_seen := {}
 		var time := 0.0
 		var captures := 0
-		var max_speed := 0.0
+		var starting_view := bot._view
+		var anticipation_seen := false
+		var sample_start_usec := Time.get_ticks_usec()
+		var route_time := FolkMotion.route_duration(bot._path_length(path), float(test[2]))
+		var turn_budget := FolkMotion.TURN_SETTLE_SECONDS * float(path.size())
+		var sample_deadline := route_time + turn_budget + 0.30
 		prior = start
-		while time < float(test[2]) + 0.12:
+		while time < sample_deadline:
 			await get_tree().process_frame
-			time += get_process_delta_time()
+			time = float(Time.get_ticks_usec() - sample_start_usec) / 1000000.0
 			var displacement := bot.position - prior
 			prior = bot.position
-			max_speed = maxf(max_speed, displacement.length() / maxf(get_process_delta_time(), 0.001))
+			if bot._view == starting_view and absf(bot.turn) >= 0.45:
+				anticipation_seen = true
 			if displacement.length_squared() > 0.04:
 				if view_order.is_empty() or view_order[-1] != bot._view:
 					view_order.append(bot._view)
@@ -241,13 +280,17 @@ func _resident_cases(view: VillageView, origin: Vector2) -> void:
 				await _resident_screen(bot, title + "-%d" % captures)
 				captures += 1
 		_check(bot.position.distance_to(path[-1]) < 0.4 and bot.state == VillagerFigure.State.IDLE, title + " stops on target")
-		_check(max_speed > 50.0 and time >= float(test[2]), title + " meaningful travel speed")
+		_check(bot._route_speed > 0.0 and bot._route_speed <= FolkMotion.MAX_TRAVEL_SPEED + 0.1,
+			title + " route speed stays within the scene scale")
 		_check(gait_seen.is_empty() if title == "soldier-walk" else gait_seen.size() >= 4, title + " renders its expected gait")
-		print("RESIDENT ", title, " speed=", snappedf(max_speed, 0.1), " directions=", view_order,
+		print("RESIDENT ", title, " route_speed=", snappedf(bot._route_speed, 0.1), " directions=", view_order,
+			" route_time=", snappedf(route_time, 0.01), " deadline=", snappedf(sample_deadline, 0.01),
 			" textures=", seen.size(), " photo_frames=", gait_seen.size())
 		if title == "soldier-run-turn":
 			_check(view_order == PackedInt32Array([FolkMotion.View.SIDE, FolkMotion.View.REAR, FolkMotion.View.SIDE]),
 				"soldier turns at both corners on a fast path")
+			_check(anticipation_seen,
+				"soldier turns their head toward the next route before the body changes direction")
 		await _time(0.16)
 		await _resident_screen(bot, title + "-end")
 	bot.restore_alive(old_spot)

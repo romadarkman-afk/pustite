@@ -1,7 +1,7 @@
 class_name HowToScreen
 extends Screen
-## «Как играть»: карточки с картинками. Перед первой партией показываются шесть основных, один раз,
-## потом по кнопке в меню все. Листается кнопкой «Дальше» и свайпом.
+## «Как играть»: необязательный справочник из карточек с актуальными иллюстрациями.
+## Открывается из меню, листается кнопками и свайпом.
 
 ## Карточки: ключ заголовка, ключ текста, картинка (HowToArt.kind) и строки со значками [значок, ключ текста].
 ## Значки и тексты строк те же, что в игре, поэтому переводить заново нечего.
@@ -21,25 +21,26 @@ const PAGES := [
 	["howto.roles.title", "howto.roles.text", "roles", []],
 	["howto.campaign.title", "howto.campaign.text", "campaign", []],
 ]
-const CORE := 6                   ## сколько карточек видит новичок перед первой партией
+const BACKDROP_PATH := "res://assets/ui/howto_backdrop.png"
 
 var page: int = 0
-var then_play: bool = false       ## true — после последней карточки начинается партия
 var art: HowToArt
+var _backdrop: TextureRect
+var _content: VBoxContainer
 var _press_x := INF
 
 
 func show_navigation() -> bool:
-	return not then_play
+	return true
 
 
 func screen_id() -> String:
 	return "howto"
 
 
-## Сколько карточек в этом показе: перед первой партией основные, из меню все.
+## В справочнике доступны все темы.
 func page_count() -> int:
-	return CORE if then_play else PAGES.size()
+	return PAGES.size()
 
 
 func title() -> String:
@@ -55,11 +56,20 @@ func mood() -> Vector2:
 
 
 func build() -> void:
+	_ensure_backdrop()
 	W.clear(body)
 	W.clear(footer)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.alignment = BoxContainer.ALIGNMENT_BEGIN if then_play else BoxContainer.ALIGNMENT_CENTER
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	body.add_theme_constant_override("separation", 11)
+	var page_card := W.panel(&"Card")
+	page_card.name = "GuideCard"
+	page_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(page_card)
+	_content = W.vbox(11)
+	_content.name = "GuideContent"
+	page_card.add_child(_content)
+
 	var card: Array = PAGES[page]
 	art = HowToArt.new()
 	art.setup(String(card[2]))
@@ -67,25 +77,25 @@ func build() -> void:
 	if not resized.is_connected(_size_art):
 		resized.connect(_size_art)
 	art.gui_input.connect(_on_art_input)
-	body.add_child(art)
+	_content.add_child(art)
 
 	var heading := W.label(L.t(String(card[0])), &"Title")
-	heading.add_theme_font_size_override("font_size", ThemeFactory.fs(25))
-	body.add_child(heading)
-	var description := W.label(L.t(String(card[1])), &"Tale")
-	description.add_theme_font_size_override("font_size", ThemeFactory.fs(21))
-	body.add_child(description)
+	heading.add_theme_font_size_override("font_size", ThemeFactory.fs(26))
+	_content.add_child(heading)
+	var paragraphs := L.t(String(card[1])).split("\n\n", false)
+	for i in range(paragraphs.size()):
+		var description := W.label(String(paragraphs[i]).strip_edges(), &"Tale")
+		description.name = "Paragraph_%d" % (i + 1)
+		description.add_theme_font_size_override("font_size", ThemeFactory.fs(19))
+		_content.add_child(description)
 	if art.kind == "marks":
 		_mark_picker(card[3])
 	else:
 		for row: Array in card[3]:
 			var line := W.icon_line(String(row[0]), L.t(String(row[1])), &"Small", 46.0)
 			line.name = "Row_" + String(row[0])
-			body.add_child(line)
+			_content.add_child(line)
 	var last := page == page_count() - 1
-	if last and then_play:
-		body.add_child(W.label(L.t("howto.more"), &"Hint"))
-
 	var controls := W.hbox(8)
 	if page > 0:
 		var previous := W.button(L.t("ui.back"), &"Ghost", 55)
@@ -94,7 +104,7 @@ func build() -> void:
 		previous.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
 		previous.pressed.connect(prev_page)
 		controls.add_child(previous)
-	var next := W.button(L.t(("menu.play" if then_play else "howto.got_it") if last else "ui.next"), &"Primary", 68)
+	var next := W.button(L.t("howto.got_it" if last else "ui.next"), &"Primary", 68)
 	next.name = "NextPage"
 	next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	next.add_theme_font_size_override("font_size", ThemeFactory.fs(18))
@@ -103,15 +113,30 @@ func build() -> void:
 	footer.add_child(controls)
 
 	if not last:
-		var skip := W.button(L.t("ui.skip"), &"Ghost", 48)
-		skip.name = "SkipHowTo"
+		var skip := W.button(L.t("ui.close"), &"Ghost", 48)
+		skip.name = "CloseHowTo"
 		skip.add_theme_font_size_override("font_size", ThemeFactory.fs(14))
-		skip.pressed.connect(func() -> void: commit(Intent.HOWTO_DONE, {"play": then_play}))
+		skip.pressed.connect(func() -> void: commit(Intent.HOWTO_DONE))
 		footer.add_child(skip)
 	if not scroll.resized.is_connected(_queue_art_layout):
 		scroll.resized.connect(_queue_art_layout)
 		body.minimum_size_changed.connect(_queue_art_layout)
 	_queue_art_layout()
+
+
+func _ensure_backdrop() -> void:
+	if is_instance_valid(_backdrop):
+		return
+	_backdrop = TextureRect.new()
+	_backdrop.name = "HowToBackdrop"
+	_backdrop.texture = load(BACKDROP_PATH) as Texture2D
+	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop.modulate = Color(0.72, 0.78, 0.86, 0.76)
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_backdrop)
+	move_child(_backdrop, 0)
 
 
 func _mark_picker(rows: Array) -> void:
@@ -120,7 +145,7 @@ func _mark_picker(rows: Array) -> void:
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
-	body.add_child(grid)
+	_content.add_child(grid)
 	var details := W.label(L.t(String(rows[0][1])), &"Small")
 	details.name = "MarkMeaning"
 	details.add_theme_font_size_override("font_size", ThemeFactory.fs(17))
@@ -147,21 +172,14 @@ func _mark_picker(rows: Array) -> void:
 		buttons.append(button)
 		grid.add_child(button)
 	buttons[0].theme_type_variation = &"RowOn"
-	body.add_child(details)
+	_content.add_child(details)
 
 
 ## Иллюстрация занимает меньше места, чтобы текст и навигация оставались видны.
 func _size_art() -> void:
 	if is_instance_valid(art):
 		var minimum := 174.0 if art.kind in ["jobs", "marks"] else 155.0
-		if then_play:
-			var rows: int = (PAGES[page][3] as Array).size()
-			var dense := art.kind in ["jobs", "marks"] or rows > 3
-			var share := 0.29 if dense else 0.38
-			var limit := 300.0 if dense else 390.0
-			art.custom_minimum_size.y = clampf(size.y * share, minimum, limit)
-			return
-		fit_illustration(art, minimum, 0.58, 1.04)
+		fit_illustration(art, minimum, 0.34, 0.92)
 
 
 func _queue_art_layout() -> void:
@@ -170,7 +188,7 @@ func _queue_art_layout() -> void:
 
 func next_page() -> void:
 	if page >= page_count() - 1:
-		commit(Intent.HOWTO_DONE, {"play": then_play, "finished": true})
+		commit(Intent.HOWTO_DONE, {"finished": true})
 		return
 	page += 1
 	_refresh()

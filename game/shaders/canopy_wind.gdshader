@@ -5,6 +5,8 @@ uniform float phase = 0.0;
 uniform float wind : hint_range(-1.0, 1.0) = 0.18;
 uniform float flexibility = 0.65;
 uniform float snow : hint_range(0.0, 1.0) = 0.0;
+uniform float fog_strength : hint_range(0.0, 0.7) = 0.0;
+uniform vec4 fog_tint : source_color = vec4(0.72, 0.77, 0.80, 1.0);
 
 varying vec4 plant_tint;
 
@@ -28,5 +30,7 @@ void fragment() {
 	leaf.a *= step(0.0, uv.x) * step(uv.x, 1.0);
 	float dusting = snow * smoothstep(0.35, 0.96, height) * 0.46;
 	leaf.rgb = mix(leaf.rgb, vec3(0.67, 0.72, 0.75), dusting);
-	COLOR = leaf * plant_tint;
+	leaf *= plant_tint;
+	leaf.rgb = mix(leaf.rgb, fog_tint.rgb, clamp(fog_strength, 0.0, 0.7));
+	COLOR = leaf;
 }

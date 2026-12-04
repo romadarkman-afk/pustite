@@ -31,37 +31,48 @@ func setup(t: String) -> void:
 
 
 ## Встать над прямоугольником target (координаты родителя) или под ним, стрелкой к нему.
-func place(target: Rect2, width: float, below: bool) -> void:
+func place(target: Rect2, width: float, below: bool, bounds := Rect2()) -> void:
 	var host := get_parent() as Control
 	if host == null or width <= 0.0:
 		return
-	var side := minf(12.0, maxf(4.0, (host.size.x - 120.0) * 0.5))
-	var card_w := minf(width, maxf(0.0, host.size.x - side * 2.0))
+	if bounds.size.x <= 0.0 or bounds.size.y <= 0.0:
+		bounds = Rect2(Vector2.ZERO, host.size)
+	var side := minf(12.0, maxf(4.0, (bounds.size.x - 120.0) * 0.5))
+	var card_w := minf(width, maxf(0.0, bounds.size.x - side * 2.0))
 	if card_w <= 0.0:
 		return
 	var inner := card_w - PAD.x * 2.0
 	_text_size = _font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, inner, ThemeFactory.fs(FONT_SIZE))
 	var h := ceilf(_text_size.y) + PAD.y * 2.0
 	var total_h := h + ARROW
-	var safe_top := 8.0
-	var safe_bottom := host.size.y - 8.0
-	var footer := host.get("footer") as Control
-	if footer != null and footer.is_visible_in_tree():
-		var footer_top := footer.global_position.y - host.global_position.y
-		safe_bottom = minf(safe_bottom, footer_top - 10.0)
-	var x := clampf(target.get_center().x - card_w * 0.5, side, maxf(side, host.size.x - card_w - side))
+	var safe_top := bounds.position.y + 8.0
+	var safe_bottom := bounds.end.y - 8.0
+	var hud := host.get("field_hud_panel") as Control
+	if hud != null and hud.is_visible_in_tree():
+		var hud_top := hud.global_position.y - host.global_position.y
+		safe_bottom = minf(safe_bottom, hud_top - 10.0)
+	else:
+		var footer := host.get("footer") as Control
+		if footer != null and footer.is_visible_in_tree():
+			var footer_top := footer.global_position.y - host.global_position.y
+			safe_bottom = minf(safe_bottom, footer_top - 10.0)
+	var target_point := Vector2(
+		clampf(target.get_center().x, bounds.position.x + side, bounds.end.x - side),
+		clampf(target.get_center().y, bounds.position.y + 8.0, bounds.end.y - 8.0)
+	)
+	var x := clampf(target_point.x - card_w * 0.5, bounds.position.x + side, maxf(bounds.position.x + side, bounds.end.x - card_w - side))
 	var place_below := below
-	var y := (target.end.y + ARROW) if place_below else (target.position.y - ARROW - total_h)
+	var y := (target_point.y + ARROW) if place_below else (target_point.y - ARROW - total_h)
 	if place_below and y + total_h > safe_bottom:
 		place_below = false
-		y = target.position.y - ARROW - total_h
+		y = target_point.y - ARROW - total_h
 	var max_y := maxf(safe_top, safe_bottom - total_h)
 	y = clampf(y, safe_top, max_y)
 	position = Vector2(x, y)
 	size = Vector2(card_w, total_h)
 	card_rect = Rect2(Vector2(0, ARROW if place_below else 0.0), Vector2(card_w, h))
 	_arrow_up = place_below
-	_arrow_x = clampf(target.get_center().x - x, 24.0, card_w - 24.0)
+	_arrow_x = clampf(target_point.x - x, 24.0, card_w - 24.0)
 	queue_redraw()
 
 

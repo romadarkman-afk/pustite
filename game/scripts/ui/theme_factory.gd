@@ -73,6 +73,64 @@ const CLEAR := Color(0, 0, 0, 0)
 ## (48 dp), выбрано сознательно: кнопки должны занимать меньше места, а не больше.
 const TOUCH := 72
 const COMPACT_TOUCH := 60
+const ICON_TOUCH := 72
+const CHIP_TOUCH := 68
+
+## Высоты и размеры шрифта для всех кнопок собраны здесь. Отдельный экран может
+## увеличить кнопку, но не уменьшает её ниже высоты своей роли.
+const BUTTON_ROLES: Array[StringName] = [&"Primary", &"Secondary", &"Context", &"Danger", &"Icon", &"Compact", &"Blocked"]
+const BUTTON_HEIGHTS := {
+	&"Primary": 72, &"Secondary": 72, &"Context": 72, &"Danger": 72, &"Icon": ICON_TOUCH,
+	&"Compact": COMPACT_TOUCH, &"Blocked": 72,
+	&"Ghost": 72, &"Row": 72, &"RowOn": 72, &"Quick": COMPACT_TOUCH,
+	&"Chip": CHIP_TOUCH, &"ChipYou": CHIP_TOUCH, &"ChipDead": CHIP_TOUCH, &"ChipUpyr": CHIP_TOUCH,
+}
+const BUTTON_FONT_SIZES := {
+	&"Primary": 22, &"Secondary": 20, &"Context": 20, &"Danger": 20, &"Icon": 18,
+	&"Compact": 15, &"Blocked": 17,
+	&"Ghost": 20, &"Row": 20, &"RowOn": 20, &"Quick": 18,
+	&"Chip": 17, &"ChipYou": 17, &"ChipDead": 17, &"ChipUpyr": 17,
+}
+const BUTTON_PADDING := {
+	&"Primary": 14, &"Secondary": 14, &"Context": 14, &"Danger": 14, &"Icon": 8,
+	&"Compact": 7, &"Blocked": 14,
+	&"Ghost": 14, &"Row": 14, &"RowOn": 14, &"Quick": 10,
+	&"Chip": 10, &"ChipYou": 10, &"ChipDead": 10, &"ChipUpyr": 10,
+}
+
+
+static func button_role(variation: StringName) -> StringName:
+	match variation:
+		&"Ghost": return &"Secondary"
+		&"Row", &"RowOn": return &"Context"
+		&"Quick": return &"Compact"
+		&"Chip", &"ChipYou", &"ChipDead", &"ChipUpyr": return &"Context"
+	return variation
+
+
+static func button_height(variation: StringName, requested: int = -1) -> int:
+	var role := button_role(variation)
+	var floor_height := int(BUTTON_HEIGHTS.get(variation, BUTTON_HEIGHTS.get(role, TOUCH)))
+	return maxi(floor_height, requested)
+
+
+static func button_font_size(variation: StringName) -> int:
+	var role := button_role(variation)
+	return int(BUTTON_FONT_SIZES.get(variation, BUTTON_FONT_SIZES.get(role, 20)))
+
+
+static func button_padding(variation: StringName) -> int:
+	var role := button_role(variation)
+	return int(BUTTON_PADDING.get(variation, BUTTON_PADDING.get(role, 14)))
+
+
+static func button_sound(variation: StringName, toggle: bool = false) -> StringName:
+	if variation == &"Blocked":
+		return &""
+	if toggle:
+		return &"ui_switch"
+	var role := button_role(variation)
+	return &"ui_confirm" if role in [&"Primary", &"Danger"] else &"ui_select"
 
 
 static func build() -> Theme:
@@ -98,8 +156,15 @@ static func build() -> Theme:
 	_label(t, "Danger", ui_font, 19, BLOOD, 5)
 
 	_button(t, "Primary", Color("754829"), Color("fff2da"), Color("e0ac70"), 22)
-	_button(t, "Ghost", Color(1, 1, 1, 0.05), BONE, Color(1, 1, 1, 0.3), 20)
+	_button(t, "Secondary", Color(1, 1, 1, 0.05), BONE, Color(1, 1, 1, 0.3), 20)
+	_button(t, "Context", PANEL, BONE, EDGE, 20)
 	_button(t, "Danger", Color(BLOOD, 0.12), BLOOD, BLOOD, 20)
+	_button(t, "Icon", Color("292521"), BONE, EDGE, 18, 8)
+	_button(t, "Compact", PANEL, LAMP, EDGE, 15, 7)
+	_button(t, "Blocked", Color("48484b"), Color("d0c9bd"), Color("77716a"), 17)
+	# Старые имена оставлены как совместимые варианты для экранов, которые ещё
+	# не переведены на новые роли. Фактура, цвета и размеры совпадают.
+	_button(t, "Ghost", Color(1, 1, 1, 0.05), BONE, Color(1, 1, 1, 0.3), 20)
 	_button(t, "Row", PANEL, BONE, EDGE, 20)
 	_button(t, "RowOn", Color("3a2f22"), BONE, LAMP, 20)
 	_button(t, "Chip", Color(1, 1, 1, 0.05), FROST, EDGE, 17, 10)
@@ -107,8 +172,8 @@ static func build() -> Theme:
 	_button(t, "ChipDead", CLEAR, Color("6a5a68"), Color(1, 1, 1, 0.08), 17, 10)
 	_button(t, "ChipUpyr", Color(BLOOD, 0.12), BLOOD, BLOOD, 17, 10)
 	_button(t, "Quick", PANEL, LAMP, EDGE, 18, 10)
-	_button(t, "Compact", PANEL, LAMP, EDGE, 15, 7)
-	for bn: StringName in [&"Primary", &"Ghost", &"Danger", &"Row", &"RowOn", &"Chip", &"ChipYou", &"ChipDead", &"ChipUpyr", &"Quick", &"Compact"]:
+	for bn: StringName in [&"Primary", &"Secondary", &"Context", &"Danger", &"Icon", &"Compact", &"Blocked",
+		&"Ghost", &"Row", &"RowOn", &"Chip", &"ChipYou", &"ChipDead", &"ChipUpyr", &"Quick"]:
 		t.set_font("font", bn, bold)
 
 	_panel(t, "Bubble", PANEL, EDGE)
@@ -183,13 +248,15 @@ static func _box(bg: Color, border: Color, radius: int = 4, pad: int = 14) -> St
 
 static func _button(t: Theme, name: StringName, bg: Color, fg: Color, edge: Color, size: int, pad: int = 14) -> void:
 	t.set_type_variation(name, "Button")
-	var leather := name in [&"Ghost", &"Danger", &"ChipDead", &"ChipUpyr"]
+	var leather := name in [&"Secondary", &"Ghost", &"Danger", &"Icon", &"Blocked", &"ChipDead", &"ChipUpyr"]
 	var surface := &"leather" if leather else &"wood"
 	var shade := Color(bg.lightened(0.50), 0.89) if bg.a > 0.3 else Color(0.8, 0.78, 0.73, 0.86)
 	if name in [&"Primary", &"RowOn", &"ChipYou"]:
 		shade = Color(1.48, 1.27, 1.0)
 	if name in [&"Danger", &"ChipUpyr"]:
 		shade = Color(1.05, 0.66, 0.62)
+	if name == &"Blocked":
+		shade = Color(0.82, 0.79, 0.72, 0.72)
 	var hover := Color(shade.r * 1.19, shade.g * 1.16, shade.b * 1.11, 1.0)
 	var pressed := shade.darkened(0.24)
 	t.set_stylebox("normal", name, PhotoArt.style(surface, shade, pad))

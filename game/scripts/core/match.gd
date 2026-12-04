@@ -812,28 +812,44 @@ func mark_resource_tip(kind: int) -> bool:
 	return true
 
 
+func resource_info_line(kind: int) -> String:
+	var done := resource_count(kind)
+	var total := resource_kind_total(kind)
+	if total <= 0:
+		return ""
+	match kind:
+		JobDef.Kind.WATER:
+			var effect := mini(done, WATER_MAX) * roundi(WATER_RISK_PER * 100.0)
+			return L.t("supply.info.water", {"done": done, "total": total, "effect": effect})
+		JobDef.Kind.WOOD:
+			var count := mini(done, WOOD_MAX)
+			var risk := roundi(100.0 * count * WOOD_RISK_PER) if night_event != Event.RAIN else 0
+			var rest := roundi(100.0 * count * WOOD_REST_PER)
+			return L.t("supply.info.wood", {"done": done, "total": total, "risk": risk, "rest": rest})
+		JobDef.Kind.LAMP:
+			var count := mini(done, LAMP_MAX)
+			var effect := roundi(100.0 * count * LAMP_TELL_PER) if night_event != Event.RAIN else 0
+			return L.t("supply.info.lamp", {"done": done, "total": total, "effect": effect})
+		JobDef.Kind.FISH:
+			var count := mini(done, FISH_MAX)
+			return L.t("supply.info.fish", {"done": done, "total": total,
+				"hope": roundi(100.0 * count * FISH_HOPE_PER), "despair": roundi(100.0 * count * FISH_DESPAIR_PER)})
+	return ""
+
+
+## Кратко сообщает пользу следующего сбора. Эта строка нужна в подсказках до первого действия,
+## поэтому здесь показывается эффект единицы припаса, а не накопленный нулевой результат.
+func resource_task_tip(kind: int) -> String:
+	var key := resource_kind_key(kind)
+	return L.t("supply.tip." + key) if not key.is_empty() else ""
+
+
 func resource_info_lines() -> Array:
 	var out: Array = []
-	var water_total := resource_kind_total(JobDef.Kind.WATER)
-	if water_total > 0:
-		var water_effect := mini(resource_count(JobDef.Kind.WATER), WATER_MAX) * roundi(WATER_RISK_PER * 100.0)
-		out.append(["", L.t("supply.info.water", {"done": resource_count(JobDef.Kind.WATER), "total": water_total, "effect": water_effect})])
-	var wood_total := resource_kind_total(JobDef.Kind.WOOD)
-	if wood_total > 0:
-		var wood_count := mini(resource_count(JobDef.Kind.WOOD), WOOD_MAX)
-		var wood_risk := roundi(100.0 * wood_count * WOOD_RISK_PER) if night_event != Event.RAIN else 0
-		var wood_rest := roundi(100.0 * wood_count * WOOD_REST_PER)
-		out.append(["", L.t("supply.info.wood", {"done": resource_count(JobDef.Kind.WOOD), "total": wood_total, "risk": wood_risk, "rest": wood_rest})])
-	var lamp_total := resource_kind_total(JobDef.Kind.LAMP)
-	if lamp_total > 0:
-		var lamp_count := mini(resource_count(JobDef.Kind.LAMP), LAMP_MAX)
-		var lamp_effect := roundi(100.0 * lamp_count * LAMP_TELL_PER) if night_event != Event.RAIN else 0
-		out.append(["", L.t("supply.info.lamp", {"done": resource_count(JobDef.Kind.LAMP), "total": lamp_total, "effect": lamp_effect})])
-	var fish_total := resource_kind_total(JobDef.Kind.FISH)
-	if fish_total > 0:
-		var fish_count := mini(resource_count(JobDef.Kind.FISH), FISH_MAX)
-		out.append(["", L.t("supply.info.fish", {"done": resource_count(JobDef.Kind.FISH), "total": fish_total,
-			"hope": roundi(100.0 * fish_count * FISH_HOPE_PER), "despair": roundi(100.0 * fish_count * FISH_DESPAIR_PER)})])
+	for kind: int in PROVISION_KINDS:
+		var line := resource_info_line(kind)
+		if not line.is_empty():
+			out.append(["", line])
 	if chapter_id in ["a1c3", "a2c1"] and not has_ledger_scene():
 		out.append(["info", L.t("sc.ledger.supply_hint")])
 	return out

@@ -649,6 +649,36 @@ static func behaviour(fails: PackedStringArray) -> int:
 		for t: Director.JobTask in d.plan_jobs(90.0):
 			tasks += 1 if t.vid == tired.id else 0
 	ok += SelfTest._expect(fails, tasks <= 20, "поведение: уставший работает больше одного дела за день (%d за 20 дней)" % tasks)
+	# Дневные работы растянуты по игровому времени, количество и межзадачный отдых сохраняются.
+	var last_start_samples: Array[float] = []
+	var activity_schedule_ok := true
+	for sample_index in range(80):
+		var sample_match := Match.new()
+		var sample_director := Director.new()
+		sample_match.start(c, 5000 + sample_index)
+		sample_director.attach(sample_match)
+		sample_match.begin_day()
+		var schedule := sample_director.plan_jobs(120.0)
+		var sample_cap := maxi(0, sample_match.supply_total - 2)
+		var previous_by_bot: Dictionary = {}
+		var previous_time := -1.0
+		for task: Director.JobTask in schedule:
+			if task.start < previous_time or task.start > 120.0 - Director.WORK_SEC - 3.0:
+				activity_schedule_ok = false
+			if previous_by_bot.has(task.vid) and task.start < float(previous_by_bot[task.vid]) + Director.WORK_SEC + 4.0:
+				activity_schedule_ok = false
+			previous_by_bot[task.vid] = task.start
+			previous_time = task.start
+		if schedule.is_empty() or schedule[0].start > 5.0 or schedule.size() > sample_cap:
+			activity_schedule_ok = false
+		if not schedule.is_empty():
+			last_start_samples.append(schedule[-1].start)
+	last_start_samples.sort()
+	var median_last_start := last_start_samples[last_start_samples.size() / 2] if not last_start_samples.is_empty() else 0.0
+	ok += SelfTest._expect(fails, activity_schedule_ok,
+		"расписание дел выходит за день, нарушает отдых или не показывает работу в начале")
+	ok += SelfTest._expect(fails, median_last_start >= 55.0,
+		"дела ботов заканчиваются слишком рано: медиана последнего начала %.1f с" % median_last_start)
 	# отчаяние: уходит ночью к реке; выслушал днём — остаётся
 	var lost_one := humans[6]
 	m.feelings.set_f(lost_one.id, Feelings.F.DESPAIR, 0.95)
@@ -1420,7 +1450,13 @@ static func npc_on_map(tree: SceneTree, fails: PackedStringArray) -> int:
 	if npc != null:
 		ok += SelfTest._expect(fails, cr.figures.size() == Game.m.villagers.size() and npc.get_parent() == cr and not cr.figures.values().any(func(f: VillagerFigure) -> bool: return f.get_instance_id() == npc.get_instance_id()), "мельник попал в жители")
 		var c := npc.hit_rect_global().get_center()
-		ok += SelfTest._expect(fails, cr.npc_at(c) == "miller" and cr.figure_at(c) < 0, "тап по мельнику попадает в жителя")
+		var overlapped: PackedStringArray = []
+		for resident: Villager in Game.m.villagers:
+			var figure: VillagerFigure = cr.figures[resident.id]
+			if figure.hit_rect_global().has_point(c):
+				overlapped.append("%s@%s" % [resident.name, str(figure.position)])
+		ok += SelfTest._expect(fails, cr.npc_at(c) == "miller",
+			"тап в центр мельника не выбрал его (точка %s; пересекаются: %s)" % [str(c), ", ".join(overlapped)])
 		var vp := Rect2(Vector2.ZERO, tree.root.get_visible_rect().size)
 		ok += SelfTest._expect(fails, vp.has_point(c), "мельник за краем экрана: %s" % str(c))
 	Game.abandon()

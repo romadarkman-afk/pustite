@@ -11,7 +11,7 @@ kind = 0
 pos = Vector2(114, 200)
 size = Vector2(130, 70)
 art = "cells"
-art_w = 1.85
+art_w = 1.5
 art_door = Rect2(0.10, 0.50, 0.17, 0.34)
 
 [sub_resource type="Resource" id="house_1"]
@@ -21,7 +21,7 @@ kind = 1
 pos = Vector2(622, 256)
 size = Vector2(120, 80)
 art = "refectory"
-art_w = 1.75
+art_w = 1.5
 art_door = Rect2(0.26, 0.48, 0.14, 0.31)
 art_chimney = Vector2(0.6, 0.06)
 
@@ -32,7 +32,7 @@ kind = 2
 pos = Vector2(355, 177)
 size = Vector2(110, 96)
 art = "cathedral"
-art_w = 1.9
+art_w = 1.65
 art_door = Rect2(0.19, 0.63, 0.19, 0.26)
 
 [sub_resource type="Resource" id="house_3"]
@@ -42,7 +42,7 @@ kind = 3
 pos = Vector2(121, 493)
 size = Vector2(110, 64)
 art = "crypt"
-art_w = 1.75
+art_w = 1.5
 art_door = Rect2(0.24, 0.27, 0.24, 0.54)
 
 [sub_resource type="Resource" id="house_4"]

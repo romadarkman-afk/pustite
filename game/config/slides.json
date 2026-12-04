@@ -166,11 +166,8 @@
      "sound": [
       {
        "at": 0.0,
-       "do": "start",
-       "layer": "amb",
-       "id": "amb_night",
-       "fade": 1.25,
-       "vol": -26.0
+       "do": "silence",
+       "fade": 0.6
       }
      ],
      "cast": []
@@ -1883,9 +1880,8 @@
        "at": 0.0,
        "do": "start",
        "layer": "amb",
-       "id": "amb_dusk",
-       "fade": 2.2,
-       "vol": -18.0
+       "id": "amb_wind",
+       "fade": 1.4
       },
       {
        "at": 0.0,
@@ -1989,9 +1985,8 @@
        "at": 0.0,
        "do": "start",
        "layer": "amb",
-       "id": "amb_dusk",
-       "fade": 2.2,
-       "vol": -18.0
+       "id": "amb_wind",
+       "fade": 1.4
       },
       {
        "at": 0.0,
@@ -2616,6 +2611,7 @@
    "panels": [
     {
      "file": "a2c1_intro/01",
+     "art_file": "a2c1_intro/01_people",
      "size": "w",
      "cam": "pan_r",
      "wave": "A",

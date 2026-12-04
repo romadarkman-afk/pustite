@@ -199,12 +199,39 @@ func plan_jobs(day_sec: float) -> Array[JobTask]:
 			n = mini(n, 1)
 		planned_by_bot[bot.id] = n
 		next_start[bot.id] = rng.randf_range(2.5, maxf(5.0, day_sec * 0.3))
+	var first_candidates := 0
+	var second_candidates := 0
+	for bot: Villager in workers:
+		var planned_for_bot := int(planned_by_bot[bot.id])
+		if planned_for_bot > 0:
+			first_candidates += 1
+		if planned_for_bot > 1:
+			second_candidates += 1
+	var max_start := maxf(0.0, day_sec - WORK_SEC - 3.0)
+	var first_start := minf(5.0, max_start)
+	var second_band_start := lerpf(first_start, max_start, 0.58)
+	var first_slots := mini(first_candidates, cap)
+	var second_slots := mini(second_candidates, maxi(0, cap - first_slots))
+	var first_slot_index := 0
+	var second_slot_index := 0
 	for round_index in range(2):
 		for bot: Villager in workers:
 			if int(planned_by_bot[bot.id]) <= round_index or planned >= cap:
 				continue
-			var t: float = next_start[bot.id]
-			if t > day_sec - WORK_SEC - 3.0:
+			var t: float
+			if round_index == 0:
+				var initial_time: float = next_start[bot.id]
+				var random_span := maxf(0.01, maxf(5.0, day_sec * 0.3) - 2.5)
+				var jitter := clampf((initial_time - 2.5) / random_span, 0.0, 1.0)
+				var first_fraction := 0.5 if first_slots <= 1 else (float(first_slot_index) + 0.2 + jitter * 0.6) / first_slots
+				t = lerpf(first_start, second_band_start, first_fraction)
+				if first_slot_index == 0:
+					t = minf(t, 5.0)
+			else:
+				var second_fraction := (float(second_slot_index) + 0.5) / maxi(1, second_slots)
+				var spread_time := lerpf(second_band_start, max_start, second_fraction)
+				t = maxf(float(next_start[bot.id]), spread_time)
+			if t > max_start:
 				continue
 			var ji := _pick_job(load)
 			if ji < 0:
@@ -220,6 +247,10 @@ func plan_jobs(day_sec: float) -> Array[JobTask]:
 			out.append(task)
 			var tired := m.feelings.get_f(bot.id, Feelings.F.EXHAUSTION)
 			next_start[bot.id] = t + WORK_SEC + rng.randf_range(4.0, 9.0) + tired * 8.0
+			if round_index == 0:
+				first_slot_index += 1
+			else:
+				second_slot_index += 1
 	out.sort_custom(func(a: JobTask, b: JobTask) -> bool: return a.start < b.start)
 	# Первую работу видно в начале дня. Состав, саботаж и две порции для игрока остаются прежними.
 	if not out.is_empty():

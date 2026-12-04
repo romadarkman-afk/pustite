@@ -13,6 +13,8 @@ var scroll: ScrollContainer
 var field_spacer: Control
 ## Колонка шапка · поле · содержимое · подвал; нужна, чтобы считать высоту поля по реальным размерам.
 var chrome: VBoxContainer
+var field_hud_panel: PanelContainer
+var field_hud_stack: VBoxContainer
 var _title_label: Label
 var hint: Hint
 var _clock: Label
@@ -94,6 +96,16 @@ func field_height(h: float) -> float:
 	var content := min_content_ratio() * get_viewport_rect().size.y
 	var left := h - bar - footer.get_combined_minimum_size().y - 3.0 * sep - content
 	return clampf(left, h * 0.2, wanted)
+
+
+## Переопределяется экраном с управлением поверх игровой карты.
+func field_overlays_controls() -> bool:
+	return false
+
+
+## Нижняя часть карты скрыта плавающей панелью; камера кадрирует видимую область.
+func field_camera_inset() -> float:
+	return 0.0
 
 
 ## Прямоугольник поля в координатах экрана (без учёта анимации появления).
@@ -221,6 +233,11 @@ func hint_target() -> Rect2:
 	return Rect2(Vector2(size.x * 0.5, scroll.position.y + 40.0), Vector2.ZERO)
 
 
+## Экран с игровым полем может ограничить подсказку его рамкой.
+func hint_bounds() -> Rect2:
+	return Rect2(Vector2.ZERO, size)
+
+
 func hint_below() -> bool:
 	return true
 
@@ -237,7 +254,12 @@ func show_hint() -> void:
 	hint = Hint.new()
 	add_child(hint)
 	hint.setup(hint_text())
-	hint.place(hint_target(), minf(size.x, 520.0), hint_below())
+	_reposition_hint()
+
+
+func _reposition_hint() -> void:
+	if is_instance_valid(hint) and hint.is_visible_in_tree():
+		hint.place(hint_target(), minf(size.x, 520.0), hint_below(), hint_bounds())
 
 
 func hide_hint() -> void:
@@ -404,6 +426,7 @@ func _chrome() -> void:
 		col.add_child(field_spacer)
 		resized.connect(_fit_field_spacer)
 		field_spacer.resized.connect(Nav._queue_field_layout)
+		field_spacer.resized.connect(_reposition_hint.call_deferred)
 
 	scroll = TouchScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -419,6 +442,67 @@ func _chrome() -> void:
 	# ряд кнопок внизу может перестроиться (строка → сетка) после первой раскладки: поле подстраиваем под него
 	if field_spacer != null:
 		footer.minimum_size_changed.connect(_fit_field_spacer)
+	if field_overlays_controls():
+		col.remove_child(scroll)
+		col.remove_child(footer)
+		field_hud_panel = W.panel(&"Card")
+		field_hud_panel.name = "FieldHUD"
+		var hud_style := StyleBoxFlat.new()
+		hud_style.bg_color = Color(0.055, 0.043, 0.037, 0.90)
+		hud_style.border_color = Color(0.72, 0.50, 0.30, 0.82)
+		hud_style.set_border_width_all(1)
+		hud_style.set_corner_radius_all(14)
+		hud_style.content_margin_left = 10
+		hud_style.content_margin_right = 10
+		hud_style.content_margin_top = 8
+		hud_style.content_margin_bottom = 8
+		field_hud_panel.add_theme_stylebox_override("panel", hud_style)
+		field_hud_panel.clip_contents = true
+		field_hud_stack = W.vbox(6)
+		field_hud_panel.add_child(field_hud_stack)
+		var scroll_view := Control.new()
+		scroll_view.name = "FieldHUDScrollView"
+		scroll_view.custom_minimum_size.y = 72.0
+		scroll_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll_view.clip_contents = true
+		scroll_view.add_child(scroll)
+		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		field_hud_stack.add_child(scroll_view)
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		field_hud_stack.add_child(footer)
+		add_child(field_hud_panel)
+		field_hud_panel.minimum_size_changed.connect(_layout_field_hud)
+		field_hud_panel.resized.connect(Nav._queue_field_layout)
+		field_hud_panel.resized.connect(_reposition_hint.call_deferred)
+		resized.connect(_layout_field_hud)
+		_layout_field_hud()
+
+
+func _layout_field_hud() -> void:
+	if field_hud_panel == null or not is_instance_valid(field_hud_panel):
+		return
+	field_hud_panel.anchor_left = 0.0
+	field_hud_panel.anchor_right = 1.0
+	field_hud_panel.anchor_top = 1.0
+	field_hud_panel.anchor_bottom = 1.0
+	field_hud_panel.offset_left = 12.0
+	field_hud_panel.offset_right = -12.0
+	field_hud_panel.offset_bottom = -12.0
+	var wanted_height := field_hud_panel.get_combined_minimum_size().y
+	var height := minf(wanted_height, maxf(1.0, size.y * 0.36))
+	field_hud_panel.offset_top = -height - 12.0
+
+
+## Перемещает срочное обращение из прокручиваемого блока в постоянно видимую панель.
+func add_field_hud_priority(control: Control) -> void:
+	if control == null or field_hud_stack == null:
+		return
+	if control.get_parent() != null:
+		control.get_parent().remove_child(control)
+	field_hud_stack.add_child(control)
+	field_hud_stack.move_child(control, maxi(1, field_hud_stack.get_child_count() - 2))
+	control.visibility_changed.connect(_layout_field_hud)
+	_layout_field_hud.call_deferred()
 
 
 func _fit_field_spacer() -> void:

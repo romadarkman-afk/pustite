@@ -101,7 +101,7 @@ func _forest_layer() -> Sprite2D:
 	var mat := ShaderMaterial.new()
 	mat.shader = WIND
 	mat.set_shader_parameter("phase", 3.2)
-	mat.set_shader_parameter("flexibility", 0.052)
+	mat.set_shader_parameter("flexibility", 0.018)
 	layer.material = mat
 	add_child(layer)
 	return layer
@@ -122,12 +122,13 @@ func apply_state() -> void:
 		return
 	var wind := float(_scene.weather_state.get("wind", 0.16))
 	var night := _scene.night
-	var fog := float(_scene.weather_state.get("fog", 0.0))
 	var day_color := Color("a0a592").lerp(_scene.def.color_grade, 0.2) * _scene.season_mod()
 	var dark_color := Color("5d6c87")
 	for plant: Sprite2D in get_children():
 		var mat := plant.material as ShaderMaterial
 		mat.set_shader_parameter("wind", wind * (0.6 if _scene.simplified_graphics else 1.0))
+		mat.set_shader_parameter("fog_strength", _scene.fog_depth_strength(plant.position.y))
+		mat.set_shader_parameter("fog_tint", _scene.fog_tint())
 		if plant == _treeline:
 			var forest_tint := Color("a6b2ae").lerp(Color("445570"), night)
 			forest_tint.a = 0.8
@@ -136,7 +137,6 @@ func apply_state() -> void:
 			continue
 		var depth := float(plant.get_meta("depth"))
 		var tint := day_color.lerp(dark_color, night)
-		tint = tint.lerp(Color("93a0a2").lerp(Color("58657a"), night), depth * (0.18 + 0.18 * fog))
 		tint.a = lerpf(0.91, 0.72, depth)
 		plant.modulate = tint
 		mat.set_shader_parameter("snow", _scene.snow_cover)

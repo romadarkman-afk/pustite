@@ -6,6 +6,9 @@ enum View { FRONT, SIDE, REAR }
 
 const WALK_CYCLE := 46.0
 const RUN_CADENCE := 2.65
+const MAX_CYCLE_DISTANCE := 64.0
+const MAX_TRAVEL_SPEED := 110.0
+const TURN_SETTLE_SECONDS := 0.12
 
 
 static func view_for(direction: Vector2, previous: View) -> View:
@@ -16,7 +19,12 @@ static func view_for(direction: Vector2, previous: View) -> View:
 
 
 static func cycle_distance(speed: float) -> float:
-	return maxf(WALK_CYCLE, speed / RUN_CADENCE)
+	return clampf(speed / RUN_CADENCE, WALK_CYCLE, MAX_CYCLE_DISTANCE)
+
+
+## Короткие команды не разгоняют фигуру выше заданной скорости.
+static func route_duration(distance: float, requested: float) -> float:
+	return maxf(maxf(requested, 0.012), maxf(0.0, distance) / MAX_TRAVEL_SPEED)
 
 
 ## x — сдвиг подошвы вдоль пути, y — высота стопы над землёй.

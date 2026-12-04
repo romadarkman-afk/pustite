@@ -1,12 +1,14 @@
 extends Control
 
 const LayoutSmoke = preload("res://scripts/tests/layout_smoke.gd")
+const MenuReworkProbe = preload("res://scripts/tests/menu_rework_probe.gd")
+const ButtonSystemProbe = preload("res://scripts/tests/button_system_probe.gd")
 ## Точка входа. Логотип ровно 1 секунду → меню. Тап — пропустить.
 ## Фон логотипа совпадает с актуальной сценой меню.
 ## Самотесты запускаются вручную флагами ниже. Текущий android.yml выполняет короткий smoke-запуск, не полный набор тестов.
 ## --lang=en рядом с любым самотестом гоняет его на другом языке, --text=2 — с самым крупным текстом.
 
-const TEST_FLAGS: PackedStringArray = ["--sim", "--simchapters", "--chapters", "--story", "--flow", "--layout", "--layout-smoke", "--lifecycle", "--field", "--crowd", "--bubbles", "--marks", "--input", "--hints", "--difficulty", "--howto", "--night", "--eyes", "--lights", "--checkpoint", "--sound", "--village", "--talisman", "--bell", "--events", "--mimic", "--sabotage", "--box", "--roles", "--meeting", "--tunnel", "--diary", "--recap", "--chapter1", "--folk", "--loc", "--access", "--daily", "--cosmetics", "--adapt", "--display", "--gestures", "--doors", "--emptying", "--pairs", "--themes", "--soundmaps", "--actscenes", "--campmap", "--achicons", "--parallax", "--traces", "--tension", "--portraits", "--haptics", "--candle", "--storage", "--save", "--weather", "--perf", "--debugmenu", "--release", "--slides", "--voice-assets"]
+const TEST_FLAGS: PackedStringArray = ["--sim", "--simchapters", "--chapters", "--story", "--flow", "--layout", "--layout-smoke", "--lifecycle", "--field", "--crowd", "--bubbles", "--marks", "--input", "--hints", "--difficulty", "--howto", "--night", "--eyes", "--lights", "--checkpoint", "--sound", "--village", "--talisman", "--bell", "--events", "--mimic", "--sabotage", "--box", "--roles", "--meeting", "--tunnel", "--diary", "--resource-art", "--recap", "--chapter1", "--folk", "--loc", "--access", "--daily", "--cosmetics", "--adapt", "--display", "--gestures", "--doors", "--emptying", "--pairs", "--themes", "--button-system", "--soundmaps", "--actscenes", "--campmap", "--achicons", "--parallax", "--traces", "--tension", "--portraits", "--haptics", "--candle", "--storage", "--save", "--weather", "--perf", "--debugmenu", "--release", "--slides", "--voice-assets"]
 const TEST_TIMEOUT_SEC := 240.0
 const LONG_TEST_TIMEOUT_SEC := 3600.0      ## полная таблица баланса глав
 const LAYOUT_TEST_TIMEOUT_SEC := 720.0     ## раскладка: 23 типа экранов и 11 устройств из списка проекта
@@ -44,7 +46,7 @@ func _ready() -> void:
 			continue
 		if a.begins_with("--runs=") or a.begins_with("--only=") or a.begins_with("--out=") or a.begins_with("--add=") or a.begins_with("--tune=") or a.begins_with("--diff=") or a == "--grid" or a == "--checks" or a == "--campaign" or a.begins_with("--report="):
 			continue                                   # параметры --simchapters
-		if a.begins_with("--") and not TEST_FLAGS.has(a):
+		if a.begins_with("--") and not TEST_FLAGS.has(a) and a != "--menu-rework":
 			print("ИТОГ: неизвестный режим %s. Есть: %s" % [a, ", ".join(TEST_FLAGS)])
 			get_tree().quit(1)
 			return
@@ -52,6 +54,13 @@ func _ready() -> void:
 		if args.has(f):
 			await _run_test(f)
 			return
+	if args.has("--menu-rework"):
+		visible = false
+		get_tree().create_timer(TEST_TIMEOUT_SEC, true, false, true).timeout.connect(func() -> void:
+			print("ИТОГ: ТАЙМАУТ — проверка меню не закончилась за %d с" % int(TEST_TIMEOUT_SEC))
+			get_tree().quit(2))
+		add_child(MenuReworkProbe.new())
+		return
 	_play_logo()
 
 
@@ -59,7 +68,7 @@ func _run_test(flag: String) -> void:
 	var limit := TEST_TIMEOUT_SEC
 	if flag == "--simchapters":
 		limit = LONG_TEST_TIMEOUT_SEC
-	elif flag == "--layout":
+	elif flag in ["--layout", "--crowd"]:
 		limit = LAYOUT_TEST_TIMEOUT_SEC
 	get_tree().create_timer(limit, true, false, true).timeout.connect(func() -> void:
 		print("ИТОГ: ТАЙМАУТ — самотест %s не закончился за %d с" % [flag, int(limit)])
@@ -193,6 +202,10 @@ func _run_test(flag: String) -> void:
 			Juice.instant = true
 			Nav.start()
 			await SelfTest.diary()
+		"--resource-art":
+			Juice.instant = true
+			Nav.start()
+			await SelfTest.resource_art()
 		"--chapter1":
 			Juice.instant = true
 			Nav.start()
@@ -243,6 +256,13 @@ func _run_test(flag: String) -> void:
 			Juice.instant = true
 			Nav.start()
 			await SelfTest.themes()
+		"--button-system":
+			Juice.instant = true
+			Nav.start()
+			await get_tree().process_frame
+			var probe := ButtonSystemProbe.new()
+			Nav.ui.add_child(probe)
+			await probe.run()
 		"--slides":
 			Juice.instant = true
 			Nav.start()

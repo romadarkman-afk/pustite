@@ -5,6 +5,7 @@ extends Node2D
 ## где их застала ночь. Изгнанные уходят в туман.
 
 const ARC := 2.3          ## полудуга кольца, рад: задний сектор за колодцем пустой
+const MAX_ACTIVE_FIDGETS := 2  ## свободные жители двигаются независимо, без синхронного «строя»
 
 var view: VillageView
 var book: LookBook
@@ -105,13 +106,28 @@ func populate(m: Match) -> void:
 			npc = n
 
 
-## Тап по хозяину места: его id или "", если палец не на нём.
+## Хозяин места получает тап, если он ближе жителя в зоне пересечения.
 func npc_at(global_pos: Vector2) -> String:
+	var resident_distance := INF
+	for vid: int in figures:
+		var figure: VillagerFigure = figures[vid]
+		if not figure.visible or figure.shelter_position == VillagerFigure.ShelterPosition.INSIDE \
+			or figure.state == VillagerFigure.State.DEAD or figure.state == VillagerFigure.State.GONE:
+			continue
+		var resident_hit := figure.hit_rect_global()
+		if resident_hit.has_point(global_pos):
+			resident_distance = minf(resident_distance, resident_hit.get_center().distance_to(global_pos))
+	var best_id := ""
+	var best_distance := INF
 	for id: String in npcs:
 		var n: Npc = npcs[id]
-		if n.visible and n.hit_rect_global().has_point(global_pos):
-			return id
-	return ""
+		var host_hit := n.hit_rect_global()
+		if n.visible and host_hit.has_point(global_pos):
+			var distance := host_hit.get_center().distance_to(global_pos)
+			if distance < best_distance and distance < resident_distance:
+				best_id = id
+				best_distance = distance
+	return best_id
 
 
 ## Днём — два ряда. Передний перед колодцем (вы в центре), задний на уровне колодца,
@@ -289,6 +305,31 @@ func _roomiest_spot(out: Array[Vector2], widths: Array[float], i: int, obs: Arra
 
 
 ## Стоял бы за домом или колодцем: ступни внутри картинки предмета, выше точки, где тот стоит.
+## Резервная раскладка ищет свободную точку по всей видимой площади. Старый запасной
+## вариант выбирал место с наименьшим перекрытием, из-за чего жители могли закрывать друг друга.
+func _collision_free_spot(out: Array[Vector2], widths: Array[float], i: int, width: float, obs: Array[Rect2], walls: Array[Rect2]) -> Vector2:
+	var center := view.def.square_center
+	var radii := view.def.square_radii * Vector2(1.35, 1.45)
+	var top := VillageView.BAND.position.y + VillagerFigure.FIG_TOP * VillagerFigure.LOOK_HEIGHT_MAX + 8.0
+	var bottom := VillageView.BAND.end.y - 30.0
+	var best := Vector2.INF
+	var best_cost := INF
+	for y in range(roundi(top), roundi(bottom) + 1, 10):
+		for x in range(roundi(VillageView.SAFE_X.x + width * 0.5), roundi(VillageView.SAFE_X.y - width * 0.5) + 1, 10):
+			var p := Vector2(x, y)
+			var normalized := ((p - center) / radii).length_squared()
+			if not _spot_ok(p, width, obs, walls) or _conflicts(p, width, out, widths, i) > 0:
+				continue
+			var nearest := INF
+			for k in range(i):
+				nearest = minf(nearest, p.distance_to(out[k]))
+			var cost := normalized * 100.0 - minf(nearest, 180.0) * 0.08
+			if cost < best_cost:
+				best_cost = cost
+				best = p
+	return best
+
+
 func _hidden(p: Vector2, check_torso: bool = false) -> bool:
 	if view == null:
 		return false
@@ -419,6 +460,8 @@ func _layout_day(widths: Array[float], wide: bool, walls: Array[Rect2]) -> Array
 				best = _any_spot(out, widths, i, w - GAP, obs + c_used, walls)
 			if best == Vector2.INF:
 				# мест без наложения нет: встаём туда, где просторнее всего, но не за дом и не в стену
+				best = _collision_free_spot(out, widths, i, w - GAP, obs + c_used, walls)
+			if best == Vector2.INF:
 				best = _roomiest_spot(out, widths, i, obs, walls)
 			if best == Vector2.INF:
 				best = _visible_fallback_spot(c, w - GAP, walls, obs + c_used)
@@ -565,7 +608,7 @@ func figure_at(global_pos: Vector2) -> int:
 	var best_d := INF
 	for vid: int in figures:
 		var f: VillagerFigure = figures[vid]
-		if not f.visible or f.occluded or f.shelter_position == VillagerFigure.ShelterPosition.INSIDE \
+		if not f.visible or f.shelter_position == VillagerFigure.ShelterPosition.INSIDE \
 			or f.state == VillagerFigure.State.DEAD or f.state == VillagerFigure.State.GONE:
 			continue
 		var r := f.hit_rect_global()
@@ -776,6 +819,7 @@ func arrange_night(m: Match, player_house: int) -> void:
 				groups[v.announced_house] = []
 			groups[v.announced_house].append(v.id)
 	_place_groups(m, groups, me_goes, func(_vid: int) -> Vector2: return Vector2(0.9, 0.0))
+	_layout_name_plaques()
 
 
 ## Бег по колоколу: у каждой двери встают в порядке прибытия, первый — у самой двери.
@@ -802,6 +846,7 @@ func arrange_run(m: Match, choices: Dictionary[int, int], react: Dictionary[int,
 	_place_groups(m, groups, me_goes, func(vid: int) -> Vector2:
 		var start := maxf(now, react.get(vid, now))
 		return Vector2(maxf(0.25, arrive.get(vid, now + 1.0) - start), start - now))
+	_layout_name_plaques()
 
 
 ## Расставить группы у дверей. timing(vid) → (секунды бега, секунды ожидания перед стартом).
@@ -961,7 +1006,7 @@ func _process(delta: float) -> void:
 	life_step(delta)
 	_label_layout_clock -= delta
 	if _label_layout_clock <= 0.0:
-		_label_layout_clock = 0.20
+		_label_layout_clock = 0.10
 		_layout_name_plaques()
 
 
@@ -970,58 +1015,78 @@ func _process(delta: float) -> void:
 func _layout_name_plaques() -> void:
 	if view == null or view._field.size.x <= 0.0 or view._field.size.y <= 0.0:
 		return
-	var field := view._field.grow(-5.0)
-	var focus: VillagerFigure = figures.get(view.focused_resident, figures.get(0))
+	var field := view.field_rect_global().grow(-5.0)
+	var focus: VillagerFigure = figures.get(view.focused_resident)
+	if focus == null:
+		for candidate: VillagerFigure in figures.values():
+			if candidate.is_player:
+				focus = candidate
+				break
+	if focus == null and not figures.is_empty():
+		focus = figures.values()[0]
 	view.focus_around_actor(focus)
 	var ordered: Array[VillagerFigure] = []
 	var actor_boxes: Dictionary[VillagerFigure, Rect2] = {}
 	var blockers := view.hidden_zones()
 	for f: VillagerFigure in figures.values():
-		if is_instance_valid(f) and f.visible and f.state != VillagerFigure.State.GONE and f.at_field_edge_or_inside():
-			var hidden := _actor_behind_prop(f, blockers)
-			if hidden != f.occluded:
-				f.occluded = hidden
-				f.tag.queue_redraw()
-			var show_name := not hidden and (view.show_all_markers or view.show_going or f.is_player or f == focus)
-			if f.map_show_name != show_name:
-				f.map_show_name = show_name
-				f.tag.queue_redraw()
-			if not hidden:
-				actor_boxes[f] = f.body_rect_global()
-			if show_name:
-				ordered.append(f)
+		if not is_instance_valid(f) or not f.visible or f.state == VillagerFigure.State.GONE:
+			continue
+		# Подпись может сместиться к краю экрана, поэтому любое видимое тело
+		# учитывается как препятствие, даже если точка персонажа ушла за край поля.
+		actor_boxes[f] = f.body_rect_global()
+		var body_on_field := field.intersects(actor_boxes[f])
+		var hidden := body_on_field and _actor_behind_prop(f, blockers)
+		if hidden and view.actor_cover_revealed(f):
+			hidden = false
+		if hidden != f.occluded:
+			f.occluded = hidden
+			f.tag.queue_redraw()
+		var show_name := body_on_field and (view.show_all_markers or view.show_going or f.is_player or f == focus)
+		if f.map_show_name != show_name:
+			f.map_show_name = show_name
+			f.tag.queue_redraw()
+		if show_name:
+			ordered.append(f)
 	ordered.sort_custom(func(a: VillagerFigure, b: VillagerFigure) -> bool:
 		if a.is_player != b.is_player:
 			return a.is_player
+		if a == focus and b != focus:
+			return true
+		if b == focus and a != focus:
+			return false
+		# Подписи у края и длинные имена имеют меньше свободных позиций. Сначала
+		# размещаем их, чтобы центральные имена не занимали единственные доступные места.
+		var ar := actor_boxes[a]
+		var br := actor_boxes[b]
+		var a_edge := minf(minf(ar.position.x - field.position.x, field.end.x - ar.end.x), minf(ar.position.y - field.position.y, field.end.y - ar.end.y))
+		var b_edge := minf(minf(br.position.x - field.position.x, field.end.x - br.end.x), minf(br.position.y - field.position.y, field.end.y - br.end.y))
+		if absf(a_edge - b_edge) > 1.0:
+			return a_edge < b_edge
+		var a_width := a.label_rect_global().size.x
+		var b_width := b.label_rect_global().size.x
+		if absf(a_width - b_width) > 1.0:
+			return a_width > b_width
 		return a.position.distance_squared_to(view.def.square_center) < b.position.distance_squared_to(view.def.square_center))
 	var occupied: Array[Rect2] = []
 	for i in range(view.open_count):
 		var plaque := view.shelter_label_rect_global(i)
 		if view.show_shelter_marker(i) and field.intersects(plaque):
 			occupied.append(plaque.grow(2.0))
-	var view_transform := view.get_global_transform_with_canvas()
-	for house: HouseDef in view.def.shelters:
-		var local_rect := view.house_rect(house)
-		var a := view_transform * local_rect.position
-		var b := view_transform * local_rect.end
-		var screen_rect := Rect2(a, b - a).abs()
-		if field.intersects(screen_rect):
-			occupied.append(screen_rect.grow(3.0))
-	for house: HouseDef in view.def.decor:
-		var decor_rect := view.house_rect(house)
-		var decor_a := view_transform * decor_rect.position
-		var decor_b := view_transform * decor_rect.end
-		var decor_screen_rect := Rect2(decor_a, decor_b - decor_a).abs()
-		if field.intersects(decor_screen_rect):
-			occupied.append(decor_screen_rect.grow(3.0))
+	# Таблички домов и знаки дел занимают отдельные прямоугольники выше. Крыши
+	# остаются допустимым местом для таблички жителя: запрет на всю картинку дома
+	# выталкивал имена стоящих у двери людей к краю экрана.
 	if view.jobs_layer != null and view.jobs_layer.visible and view.jobs_layer.m != null:
 		for i in range(view.jobs_layer.m.jobs.size()):
 			var sign := view.jobs_layer.sign_rect_global(i)
 			if field.intersects(sign):
 				occupied.append(sign.grow(4.0))
+	if Nav.bubbles != null:
+		for bubble: Bubbles.Bubble in Nav.bubbles.alive():
+			if field.intersects(bubble.rect):
+				occupied.append(bubble.rect.grow(4.0))
 	var candidates: Array[Vector2] = [Vector2.ZERO]
-	var xs: Array[float] = [0.0, -48.0, 48.0, -96.0, 96.0]
-	var ys: Array[float] = [0.0, 20.0, 38.0, 54.0, -42.0]
+	var xs: Array[float] = [0.0, -48.0, 48.0, -96.0, 96.0, -144.0, 144.0, -192.0, 192.0, -240.0, 240.0, -288.0, 288.0]
+	var ys: Array[float] = [0.0, 20.0, 38.0, 54.0, -42.0, 84.0, -84.0, 108.0, -108.0, 138.0, -138.0, 168.0, -168.0, 198.0, -198.0, 228.0, -228.0]
 	for y: float in ys:
 		for x: float in xs:
 			candidates.append(Vector2(x, y))
@@ -1030,33 +1095,152 @@ func _layout_name_plaques() -> void:
 		var best_shift := old_shift
 		var best_cost := INF
 		var options: Array[Vector2] = [old_shift]
+		# Подбирать сдвиг по границам реальных препятствий. Шаги сетки в 48 px
+		# пропускали узкие свободные промежутки между фигурой и краем экрана.
+		var base_rect := f.label_rect_global()
+		var half := base_rect.size * 0.5
+		var tag_transform := f.tag.get_global_transform_with_canvas()
+		var tag_inverse := tag_transform.affine_inverse()
+		var targets: Array[Vector2] = []
+		var obstacles: Array[Rect2] = occupied.duplicate()
+		for actor: VillagerFigure in actor_boxes:
+			if actor != f:
+				obstacles.append(actor_boxes[actor])
+		for obstacle: Rect2 in obstacles:
+			var gap := 5.0
+			targets.append(Vector2(obstacle.position.x - half.x - gap, base_rect.get_center().y))
+			targets.append(Vector2(obstacle.end.x + half.x + gap, base_rect.get_center().y))
+			targets.append(Vector2(base_rect.get_center().x, obstacle.position.y - half.y - gap))
+			targets.append(Vector2(base_rect.get_center().x, obstacle.end.y + half.y + gap))
+			targets.append(Vector2(obstacle.position.x - half.x - gap, obstacle.position.y - half.y - gap))
+			targets.append(Vector2(obstacle.end.x + half.x + gap, obstacle.end.y + half.y + gap))
+			targets.append(Vector2(obstacle.position.x - half.x - gap, obstacle.end.y + half.y + gap))
+			targets.append(Vector2(obstacle.end.x + half.x + gap, obstacle.position.y - half.y - gap))
+		for target: Vector2 in targets:
+			if not field.encloses(Rect2(target - half, base_rect.size)):
+				continue
+			var edge_candidate := old_shift + tag_inverse.basis_xform(target - base_rect.get_center())
+			if not options.has(edge_candidate):
+				options.append(edge_candidate)
 		for candidate: Vector2 in candidates:
 			if not options.has(candidate):
 				options.append(candidate)
 		for candidate: Vector2 in options:
 			f.label_shift = candidate
 			var rect := f.label_rect_global()
-			var cost := candidate.length() * 0.02
+			# label_shift задан в координатах карты. Считаем цену в экранных
+			# пикселях, иначе на увеличенной карте подписи расходятся дальше.
+			var cost := tag_transform.basis_xform(candidate).length() * 0.02
 			if not field.encloses(rect):
-				cost += 100000.0
+				cost += 10000000.0
 			for other: Rect2 in occupied:
 				if rect.intersects(other):
-					cost += 10000.0 + rect.intersection(other).get_area()
+					cost += 1000000.0 + rect.intersection(other).get_area() * 100.0
 			for other_figure: VillagerFigure in actor_boxes:
 				if other_figure == f:
 					continue
 				var body_rect := actor_boxes[other_figure]
 				if rect.intersects(body_rect):
-					cost += 5000.0 + rect.intersection(body_rect).get_area()
+					cost += 2000000.0 + rect.intersection(body_rect).get_area() * 100.0
 			if cost < best_cost:
 				best_cost = cost
 				best_shift = candidate
 			if cost < 0.01:
 				break
+		if best_cost >= 1000000.0:
+			# В плотной ночной очереди редкая табличка могла остаться поверх чужого тела:
+			# локальные смещения пропускали свободные карманы между фигурами. Ищем их по экранной сетке.
+			# Если все обычные варианты заняты, ищем ближайшее место в пределах
+			# 120 экранных пикселей. Дальняя табличка хуже небольшого пересечения.
+			var radius := 120.0
+			var step := 8.0
+			var cells := ceili(radius / step)
+			for gy in range(-cells, cells + 1):
+				for gx in range(-cells, cells + 1):
+					var screen_delta := Vector2(gx, gy) * step
+					if screen_delta.length_squared() > radius * radius:
+						continue
+					var target_center := base_rect.get_center() + screen_delta
+					var grid_rect := Rect2(target_center - half, base_rect.size)
+					if not field.encloses(grid_rect):
+						continue
+					var blocked := false
+					for other: Rect2 in occupied:
+						if grid_rect.intersects(other):
+							blocked = true
+							break
+					if blocked:
+						continue
+					for other_figure: VillagerFigure in actor_boxes:
+						if other_figure != f and grid_rect.intersects(actor_boxes[other_figure]):
+							blocked = true
+							break
+					if blocked:
+						continue
+					var grid_candidate := old_shift + tag_inverse.basis_xform(screen_delta)
+					var grid_cost := tag_transform.basis_xform(grid_candidate).length() * 0.02
+					if grid_cost < best_cost:
+						best_cost = grid_cost
+						best_shift = grid_candidate
 		f.label_shift = best_shift
 		if f.tag != null and f.label_shift != old_shift:
 			f.tag.queue_redraw()
 		occupied.append(f.label_rect_global().grow(2.0))
+	_layout_npc_plaques(field, occupied, actor_boxes)
+
+
+func _layout_npc_plaques(field: Rect2, occupied: Array[Rect2], actor_boxes: Dictionary[VillagerFigure, Rect2]) -> void:
+	var visible_npcs: Array[Npc] = []
+	for candidate: Npc in npcs.values():
+		if not is_instance_valid(candidate) or not candidate.visible:
+			continue
+		if field.intersects(candidate.hit_rect_global()) or field.intersects(candidate.label_rect_global()):
+			visible_npcs.append(candidate)
+	for current: Npc in visible_npcs:
+		if not view.show_all_markers and current._glow <= 0.0:
+			current.label_shift = Vector2.ZERO
+			continue
+		var transform := current.get_global_transform_with_canvas()
+		var inverse := transform.affine_inverse()
+		var old_shift := current.label_shift
+		current.label_shift = Vector2.ZERO
+		var base := current.label_rect_global()
+		var best_delta := Vector2.ZERO
+		var best_cost := INF
+		var step := 12.0
+		var max_radius := 144.0
+		var cells := ceili(max_radius / step)
+		for ring in range(cells + 1):
+			for gy in range(-ring, ring + 1):
+				for gx in range(-ring, ring + 1):
+					if maxi(absi(gx), absi(gy)) != ring:
+						continue
+					var delta := Vector2(gx, gy) * step
+					if delta.length_squared() > max_radius * max_radius:
+						continue
+					var rect := Rect2(base.position + delta, base.size)
+					if not field.encloses(rect):
+						continue
+					var cost := delta.length() * 0.04
+					for blocker: Rect2 in occupied:
+						if rect.intersects(blocker):
+							cost += 1000000.0 + rect.intersection(blocker).get_area() * 100.0
+					for body_rect: Rect2 in actor_boxes.values():
+						if rect.intersects(body_rect.grow(2.0)):
+							cost += 2000000.0 + rect.intersection(body_rect).get_area() * 100.0
+					for other: Npc in visible_npcs:
+						var body_rect := other.body_rect_global().grow(2.0)
+						if rect.intersects(body_rect):
+							cost += 2000000.0 + rect.intersection(body_rect).get_area() * 100.0
+					if cost < best_cost:
+						best_cost = cost
+						best_delta = delta
+			if best_cost < 1000000.0:
+				break
+		current.label_shift = inverse.basis_xform(best_delta)
+		if current.label_shift != old_shift and current._over != null:
+			current._over.queue_redraw()
+		occupied.append(current.label_rect_global().grow(2.0))
 
 
 func _actor_behind_prop(figure: VillagerFigure, blockers: Array[Rect2]) -> bool:
@@ -1100,13 +1284,13 @@ func _schedule_fidget(delta: float) -> void:
 	_fidget_clock -= delta
 	if _fidget_clock > 0.0:
 		return
-	var active := false
+	var active_count := 0
 	var least_used := 2147483647
 	var candidates: Array[VillagerFigure] = []
 	for f: VillagerFigure in figures.values():
 		if f.fidget != "":
-			active = true
-			break
+			active_count += 1
+			continue
 		if not f.is_free() or f.mood in ["grief", "despair"]:
 			continue
 		if f.fidget_count < least_used:
@@ -1114,7 +1298,7 @@ func _schedule_fidget(delta: float) -> void:
 			candidates.clear()
 		if f.fidget_count == least_used:
 			candidates.append(f)
-	if active:
+	if active_count >= MAX_ACTIVE_FIDGETS:
 		_fidget_clock = 0.25
 		return
 	if candidates.is_empty():
@@ -1126,10 +1310,10 @@ func _schedule_fidget(delta: float) -> void:
 		var side := -1.0 if _life_rng.randf() < 0.5 else 1.0
 		var offset := Vector2(side * _life_rng.randf_range(16.0, 34.0), _life_rng.randf_range(-4.0, 4.0))
 		if not _hidden(pick.position + offset, true) and pick.stroll(offset, _life_rng.randf_range(1.2, 3.0)):
-			_fidget_clock = _life_rng.randf_range(2.5, 4.5)
+			_fidget_clock = _life_rng.randf_range(0.9, 1.4)
 			return
 	pick.start_fidget()
-	_fidget_clock = _life_rng.randf_range(1.6, 2.8)
+	_fidget_clock = _life_rng.randf_range(0.9, 1.4)
 
 
 func strollers() -> int:

@@ -82,7 +82,7 @@ func build() -> void:
 			text += "\n" + L.t("night.tal_broken" if m.talisman[i] <= 0 else "night.tal_cracked")
 		if i == m.flooded_house:
 			text += "\n" + L.t("night.flooded")        # половодье (TASK-024): дом залит, туда не бегут
-		var b := W.wrap(W.button(text, &"Row", 60))
+		var b := W.wrap(W.button(text, &"Compact", ThemeFactory.COMPACT_TOUCH))
 		b.add_theme_font_size_override("font_size", ThemeFactory.fs(16))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.disabled = i == m.flooded_house
@@ -92,7 +92,8 @@ func build() -> void:
 		list.add_child(b)
 	body.add_child(list)
 	if me.role == Match.Role.HEALER and not me.role_used:
-		heal_button = W.wrap(W.button(L.t("night.heal"), &"Row"))
+		heal_button = W.wrap(W.button(L.t("night.heal"), &"Compact", ThemeFactory.COMPACT_TOUCH))
+		heal_button.add_theme_font_size_override("font_size", ThemeFactory.fs(16))
 		heal_button.pressed.connect(func() -> void: emit_intent(Intent.HEAL))
 		body.add_child(heal_button)
 

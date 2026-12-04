@@ -13,7 +13,7 @@ var _bump := 0.0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeFactory.font_bold()
-	custom_minimum_size = Vector2(178, 48)
+	custom_minimum_size = Vector2(168, 48)
 	size = custom_minimum_size
 
 

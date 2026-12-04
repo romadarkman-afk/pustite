@@ -14,6 +14,11 @@ const SH_CLOUDS := "res://shaders/cloud_shadow.gdshader"
 const SH_GRASS := "res://shaders/grass_sway.gdshader"
 
 const MAX_TUFTS := 76
+const RIVER_AXES := {
+	"ground": Vector2(0.12, 1.0),
+	"ground_mill": Vector2(0.88, 0.48),
+	"ground_station": Vector2(-0.16, 1.0),
+}
 ## Листы травы лежат в проекте; шейдер качает пучки только на участках с растительностью.
 static var grass_enabled := true
 const TUFT_W := 26.0                   ## ширина пучка на переднем плане, пиксели посёлка
@@ -123,11 +128,22 @@ func _set_current() -> void:
 	var mask := _water_masks[key] as Texture2D
 	_has_current = mask != null
 	_mat.set_shader_parameter("water_mask", mask)
+	var axis: Vector2 = RIVER_AXES.get(String(view.def.ground), Vector2(0.12, 1.0))
+	_mat.set_shader_parameter("flow_direction", axis.normalized())
 	_update_river_strength()
 
 
 func _update_river_strength() -> void:
 	_mat.set_shader_parameter("river_strength", (0.20 if simplified else 0.42) if _has_current else 0.0)
+
+
+func set_depth_fog(amount: float, tint: Color) -> void:
+	if _mat != null:
+		_mat.set_shader_parameter("fog_amount", amount)
+		_mat.set_shader_parameter("fog_tint", tint)
+	if _grass_mat != null:
+		_grass_mat.set_shader_parameter("fog_strength", amount * 0.58)
+		_grass_mat.set_shader_parameter("fog_tint", tint)
 
 
 ## Состояние погоды и время суток.
@@ -144,6 +160,7 @@ func update_state(s: Dictionary, night: float) -> void:
 		_mat.set_shader_parameter("cover", cover)
 		_mat.set_shader_parameter("wet", wet)
 		_mat.set_shader_parameter("rain", float(s.get("power", 0.0)) if rain else 0.0)
+		_mat.set_shader_parameter("wind", float(s.get("wind", 0.0)) if active else 0.0)
 		_mat.set_shader_parameter("night", night)
 		var flowing := _has_current
 		_rect.visible = cover > 0.01 or wet > 0.01 or flowing
@@ -189,6 +206,8 @@ func _update_grass(s: Dictionary, night: float, active: bool, cover: float) -> v
 	_grass_mat.set_shader_parameter("wind", 0.0 if simplified else float(s.get("wind", 0.0)))
 	_grass_mat.set_shader_parameter("snow", cover)
 	_grass_mat.set_shader_parameter("night", night)
+	_grass_mat.set_shader_parameter("fog_strength", view._fog_k() * 0.58)
+	_grass_mat.set_shader_parameter("fog_tint", view.fog_tint())
 
 
 func _build_grass(dry: bool) -> void:

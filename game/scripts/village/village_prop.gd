@@ -6,9 +6,26 @@ extends Node2D
 ## Рисует VillageView в координатах посёлка (paint получает этот узел как холст).
 
 var paint: Callable
+var fog_strength := 0.0
+var _fog_material: ShaderMaterial
+
+const DEPTH_FOG := preload("res://shaders/depth_fog.gdshader")
 
 
 func _draw() -> void:
 	draw_set_transform(-position)
 	paint.call(self)
 	draw_set_transform(Vector2.ZERO)
+
+
+func set_fog_strength(amount: float, tint: Color) -> void:
+	fog_strength = clampf(amount, 0.0, 0.7)
+	if fog_strength <= 0.005:
+		material = null
+		return
+	if _fog_material == null:
+		_fog_material = ShaderMaterial.new()
+		_fog_material.shader = DEPTH_FOG
+	_fog_material.set_shader_parameter("fog_strength", fog_strength)
+	_fog_material.set_shader_parameter("fog_tint", tint)
+	material = _fog_material

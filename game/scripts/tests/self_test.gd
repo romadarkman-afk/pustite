@@ -746,7 +746,7 @@ static func layout() -> void:
 		await _settle(tree)
 		checks += _check(tag + " · мельница", problems)
 		Save.campaign_stars.assign(keep_st)
-		Nav.show_howto(false)
+		Nav.show_howto()
 		await _settle(tree)
 		for pg in range(HowToScreen.PAGES.size()):
 			checks += _check(tag + " · карточка %d" % (pg + 1), problems)
@@ -991,21 +991,29 @@ static func _check(tag: String, out: PackedStringArray) -> int:
 		var fld := s.field_rect_local()
 		fld.position += Nav.host.global_position
 		var band := Nav.village.band_global_rect()
+		if OS.get_environment("LAYOUT_DEBUG") != "" and s is DayScreen:
+			var day := s as DayScreen
+			var hud := day.field_hud_panel.get_global_rect() if is_instance_valid(day.field_hud_panel) else Rect2()
+			var day_unused := day.get_global_rect().end.y - day.footer.get_global_rect().end.y
+			print("  день: экран=%s поле=%s камера_отступ=%.1f карта=%s hud=%s footer=%s пусто=%.1f" % [
+				Nav.host.size, fld, day.field_camera_inset(), band, hud, day.footer.get_global_rect(), day_unused])
 		if fld.size.y < vp.y * 0.18:
 			out.append("%s: поле схлопнуто (%d px)" % [w, int(fld.size.y)])
 		if Nav.village.modulate.a < 0.9:
 			out.append("%s: посёлок не виден" % w)
-		# полоса с домами внутри поля; долю неба задаёт VillageView.SKY_SHARE
-		var extra := fld.size.y - band.size.y
-		var want_top := fld.position.y + maxf(0.0, extra) * VillageView.SKY_SHARE
+		# Камера кадрирует видимую часть поля над плавающим HUD. Проверяем полосу относительно этой области.
+		var camera_fld := fld
+		camera_fld.size.y = maxf(1.0, fld.size.y - s.field_camera_inset())
+		var extra := camera_fld.size.y - band.size.y
+		var want_top := camera_fld.position.y + maxf(0.0, extra) * VillageView.SKY_SHARE
 		# днём полоса может сидеть ниже: кадр оставляет над головами место под реплики (VillageView.BUBBLE_HEADROOM)
 		var misplaced := band.position.y < want_top - 3.0 if s is DayScreen else absf(band.position.y - want_top) > 3.0
 		if extra >= 0.0 and misplaced:
 			out.append("%s: посёлок не на своём месте в поле (верх %d, ждали %d)" % [w, int(band.position.y), int(want_top)])
-		if extra >= -1.0 and (band.position.y < fld.position.y - 1.0 or band.end.y > fld.end.y + 1.0):
+		if extra >= -1.0 and (band.position.y < camera_fld.position.y - 1.0 or band.end.y > camera_fld.end.y + 1.0):
 			out.append("%s: полоса с домами вылезает из поля" % w)
-		if band.size.y > fld.size.y + 3.0:
-			out.append("%s: дома не влезают в поле (%d > %d)" % [w, int(band.size.y), int(fld.size.y)])
+		if band.size.y > camera_fld.size.y + 3.0:
+			out.append("%s: дома не влезают в видимое поле (%d > %d)" % [w, int(band.size.y), int(camera_fld.size.y)])
 		var has_menu_art := s is MenuScreen and s.find_child("MenuBackdrop0", true, false) != null
 		# посёлок в ширину 720 ед.: на экране уже 720 он по ширине не больше vp.x / 720, поэтому порог 80% берётся от этого
 		var min_scale := minf(MIN_FIELD_SCALE, 0.75 * vp.x / VillageView.LOGICAL.x)
@@ -1241,6 +1249,18 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 	var fail_res := Campaign.finish(m, Campaign.chapter("a1c3"))
 	ok += _expect(fails, not bool(fail_res.passed) and Save.campaign_dead.size() == dead_before and not Save.campaign_stars.has("a1c3"),
 		"проваленная глава записала погибших или звёзды")
+	var end_probe := EndScreen.new()
+	end_probe.m = m
+	var failed_card := end_probe.chapter_card({"passed": false, "id": "a1c3", "goals": [], "lost": []}, true)
+	var failed_rule := failed_card.find_child("ChapterFailureRule", true, false) as Label
+	ok += _expect(fails, failed_rule != null and failed_rule.text == L.t("camp.failed_rule"),
+		"итог главы не объясняет, что для прохождения нужна основная цель")
+	var passed_card := end_probe.chapter_card({"passed": true, "id": "a1c3", "goals": [], "lost": []}, true)
+	ok += _expect(fails, passed_card.find_child("ChapterFailureRule", true, false) == null,
+		"пояснение о провале показано после пройденной главы")
+	failed_card.free()
+	passed_card.free()
+	end_probe.free()
 	# повтор пройденной главы: звёзды не падают, погибшие, память и отношения не меняются, состав как при первом заходе
 	var stars_a1c1 := int(Save.campaign_stars.get("a1c1", 0))
 	var memory_before := str(Save.campaign_memory)
@@ -2372,6 +2392,14 @@ static func crowd() -> void:
 	for sz: Vector2i in LAYOUT_SIZES:
 		profiles.append([sz, Vector4(-1, -1, -1, -1)])
 	profiles.append_array(LAYOUT_CUTOUTS)
+	var only_profile := ""
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			only_profile = arg.trim_prefix("--only=")
+	if not only_profile.is_empty():
+		profiles = profiles.filter(func(profile: Array) -> bool:
+			var size: Vector2i = profile[0]
+			return str(size.x) == only_profile or (str(size.x) + "x" + str(size.y)) == only_profile)
 	for prof: Array in profiles:
 		var sz: Vector2i = prof[0]
 		Nav.frame.debug_insets = prof[1]
@@ -2386,6 +2414,11 @@ static func crowd() -> void:
 			Save.config = c.sanitized()
 			Nav.start_match()
 			await _settle(tree)
+			# Game.start открывает пролог. Проверка дневной/ночной раскладки должна идти
+			# после перехода в игровой экран, где карта получает реальные границы поля.
+			if Game.m != null and Game.m.phase == Match.Phase.PROLOGUE:
+				Game.proceed()
+				await _settle(tree)
 			var tag := "%d×%d · %d жителей" % [sz.x, sz.y, n]
 			if sz == LAYOUT_SIZES[0] and n >= 11:
 				checks += _layout_fuzz(Nav.village.crowd, n, 150, problems, tag)
@@ -2408,7 +2441,7 @@ static func crowd() -> void:
 				if outside != null:
 					outside.announced_house = -1  # оставшийся на улице житель тоже мешает очередям
 				cr.arrange_night(Game.m, -1)
-				await _frames(tree, 1)
+				await tree.create_timer(0.24).timeout
 				checks += _check_crowd("%s · ночь у «%s»" % [tag, Game.m.house_name(hi)], problems)
 			# настоящий экран дня: камера ближе и смотрит на игрока
 			Nav.handle_intent(Intent.CONTINUE, {}, Nav.host.current)
@@ -2421,7 +2454,7 @@ static func crowd() -> void:
 		print("ИТОГ: OK — от 5 до 12 жителей, днём и ночью, все в кадре и все имена читаются")
 		tree.quit(0)
 	else:
-		for p: String in problems.slice(0, 25):
+		for p: String in problems.slice(0, 100):
 			print("  ✗ " + p)
 		print("ИТОГ: НАРУШЕНИЙ: %d" % problems.size())
 		tree.quit(1)
@@ -2444,15 +2477,15 @@ static func _layout_fuzz(cr: Crowd, n: int, count: int, problems: PackedStringAr
 		var spots := cr.layout_day(ws, hs)
 		var found := ""
 		for a in range(n):
-			var la := Rect2(spots[a].x - ws[a] * 0.5, spots[a].y, ws[a], 19.3).grow(-1.0)
+			if not spots[a].is_finite() or spots[a].x < VillageView.SAFE_X.x or spots[a].x > VillageView.SAFE_X.y or spots[a].y < VillageView.BAND.position.y or spots[a].y > VillageView.BAND.end.y:
+				found = "житель %d получил точку вне карты: %s" % [a, spots[a]]
 			for b in range(n):
 				if a == b:
 					continue
-				var lb := Rect2(spots[b].x - ws[b] * 0.5, spots[b].y, ws[b], 19.3).grow(-1.0)
-				if b > a and la.intersects(lb):
-					found = "имена %d и %d налезают: %s %s" % [a, b, spots[a], spots[b]]
-				elif spots[b].y > spots[a].y + 0.5 and la.intersects(Crowd._body_box(spots[b], b == 0, hs[b]).grow(-2.0)):
-					found = "имя %d закрыто телом %d: %s %s" % [a, b, spots[a], spots[b]]
+				if b > a and spots[a].distance_to(spots[b]) < 1.0:
+					found = "жители %d и %d получили одну точку: %s %s" % [a, b, spots[a], spots[b]]
+		# Размеры здесь случайные, а имена реально сдвигаются относительно фигур и камеры.
+		# Поэтому этот fuzz проверяет точки жителей, а их подписи проверяет _check_crowd ниже.
 		if found != "":
 			bad_runs += 1
 			if sample.is_empty():
@@ -2464,9 +2497,18 @@ static func _layout_fuzz(cr: Crowd, n: int, count: int, problems: PackedStringAr
 
 static func _check_crowd(tag: String, out: PackedStringArray) -> int:
 	var vp := Nav.frame.get_viewport_rect().size
-	var fld := Nav.host.current.field_rect_local()
-	fld.position += Nav.host.global_position
-	var bottom := Nav.scrim.top
+	var screen: Screen = Nav.host.current
+	var local_field := screen.field_rect_local()
+	var transform := screen.get_global_transform_with_canvas()
+	var field_start := transform * local_field.position
+	var field_end := transform * local_field.end
+	var fld := Rect2(field_start, field_end - field_start).abs()
+	if not fld.has_area():
+		var map_transform := Nav.village.get_global_transform_with_canvas()
+		var map_start := map_transform * Nav.village._field.position
+		var map_end := map_transform * Nav.village._field.end
+		fld = Rect2(map_start, map_end - map_start).abs()
+	var bottom := fld.end.y
 	var figs: Array[VillagerFigure] = []
 	for f: VillagerFigure in Nav.village.crowd.figures.values():
 		if f.visible and f.state != VillagerFigure.State.GONE:
@@ -2475,7 +2517,7 @@ static func _check_crowd(tag: String, out: PackedStringArray) -> int:
 	for f: VillagerFigure in figs:
 		var lr := f.label_rect_global()
 		var br := f.body_rect_global()
-		var all := lr.merge(br)
+		var all := br.merge(lr) if f.map_show_name else br
 		var off := all.position.x < -1.0 or all.end.x > vp.x + 1.0
 		if zoomed:
 			# днём камера ближе: край кадра — не край посёлка
@@ -2504,6 +2546,8 @@ static func _check_crowd(tag: String, out: PackedStringArray) -> int:
 			if i == j:
 				continue
 			var a := figs[i]
+			if not a.map_show_name:
+				continue
 			# Во время пробега жители пересекают траектории друг друга; проверяем устойчивую раскладку
 			# после прибытия, иначе одноразовый кадр движения даёт ложное перекрытие имён.
 			if a.state == VillagerFigure.State.RUN:
@@ -2512,10 +2556,18 @@ static func _check_crowd(tag: String, out: PackedStringArray) -> int:
 			if b.state == VillagerFigure.State.RUN:
 				continue
 			var la := a.label_rect_global().grow(-1.0)
-			if j > i and la.intersects(b.label_rect_global().grow(-1.0)):
-				out.append("%s: имена «%s» и «%s» налезают друг на друга (%s %s / %s %s)" % [tag, a.who, b.who, a.position, a.label_rect_global(), b.position, b.label_rect_global()])
-			if b.position.y > a.position.y + 0.5 and la.intersects(b.body_rect_global().grow(-2.0)):
-				out.append("%s: имя «%s» закрыто фигурой %s (имя %s в точке %s, тело %s в точке %s, рост %.2f, отметки %s)" % [tag, a.who, b.who, la, a.position, b.body_rect_global(), b.position, b.look.height if b.look != null else 1.0, b.has_marks()])
+			var body_b := b.body_rect_global().grow(-2.0)
+			if b.map_show_name and j > i:
+				var lb := b.label_rect_global().grow(-1.0)
+				if la.intersects(lb):
+					out.append("%s: имена «%s» и «%s» налезают друг на друга (%s %s / %s %s)" % [tag, a.who, b.who, a.position, la, b.position, lb])
+			if b.position.y > a.position.y + 0.5 and la.intersects(body_b):
+				var chosen_shift := a.label_shift
+				a.label_shift = Vector2.ZERO
+				var natural_label := a.label_rect_global()
+				a.label_shift = chosen_shift
+				var body_in_field := Nav.village.field_rect_global().intersects(body_b)
+				out.append("%s: имя «%s» закрыто фигурой %s (имя %s в точке %s, тело %s в точке %s, рост %.2f, отметки %s, сдвиг %s, без сдвига %s, тело в поле %s)" % [tag, a.who, b.who, la, a.position, body_b, b.position, b.look.height if b.look != null else 1.0, b.has_marks(), chosen_shift, natural_label, body_in_field])
 	return 1
 
 
@@ -2642,7 +2694,9 @@ static func bubbles() -> void:
 				if absf(newest.tail_x - clampf(head.x, newest.rect.position.x + 14.0, newest.rect.end.x - 14.0)) > 1.0:
 					problems.append("%s: хвостик пузыря %s не указывает на говорящего" % [tag, who.name])
 				if newest.rect.end.y > head.y:
-					problems.append("%s: пузырь %s ниже головы говорящего" % [tag, who.name])
+					problems.append("%s: пузырь %s ниже головы: rect=%s head=%s field=%s" % [tag, who.name, newest.rect, head, fld])
+				elif head.y - newest.rect.end.y > 90.0:
+					problems.append("%s: пузырь %s слишком далеко от говорящего: %s px" % [tag, who.name, head.y - newest.rect.end.y])
 			for i in range(live.size()):
 				var a := live[i]
 				# длинная реплика не занимает пол экрана: до 90% ширины поля и до трети его высоты
@@ -2994,6 +3048,8 @@ static func hints() -> void:
 	var fails: PackedStringArray = []
 	var ok := 0
 	tree.root.size = Vector2i(1080, 2340)
+	ok += _expect(fails, bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", false)),
+		"касания Android не преобразуются в нажатия интерфейса")
 	await _frames(tree, 3)
 	Nav.frame.refresh()
 	Save.hints_seen.clear()
@@ -3308,7 +3364,7 @@ static func _offer_case(tree: SceneTree, diff: String, win: bool, streak_before:
 
 
 # =============================================================
-# «Как играть» (Task 15): один раз перед первой партией, повтор из меню.
+# «Как играть»: полный справочник из меню, доступный по желанию.
 # =============================================================
 static func howto() -> void:
 	var tree := Nav.get_tree()
@@ -3318,7 +3374,7 @@ static func howto() -> void:
 	await _frames(tree, 3)
 	Nav.frame.refresh()
 	Save.howto_seen = false
-	# совсем новый игрок с «Играть» попадает в первую главу кампании (--recap); здесь — тот, кто уже играл
+	# Проверяем, что справочник не блокирует первый запуск одиночной игры.
 	Save.stats["games"] = maxi(1, int(Save.stats["games"]))
 
 	Nav.show_menu()
@@ -3329,14 +3385,27 @@ static func howto() -> void:
 		start.pressed.emit()
 		await _settle(tree)
 	var h := Nav.host.current as HowToScreen
-	ok += _expect(fails, h != null and h.then_play, "первая одиночная игра не открыла «Как играть»")
+	ok += _expect(fails, h == null and Game.active(), "первый запуск одиночной игры заблокирован справочником")
+	ok += _expect(fails, not Save.howto_seen, "справочник автоматически отметил себя просмотренным")
+
+	Nav.show_menu()
+	await _settle(tree)
+	Nav.handle_intent(Intent.OPEN_HOWTO, {}, Nav.host.current)
+	await _settle(tree)
+	h = Nav.host.current as HowToScreen
+	ok += _expect(fails, h != null, "кнопка «Как играть» в меню не открыла справочник")
 	if h != null:
+		var backdrop := h.find_child("HowToBackdrop", true, false) as TextureRect
+		ok += _expect(fails, backdrop != null and backdrop.texture != null and backdrop.size.is_equal_approx(h.size),
+			"справочник не получил полноэкранный атмосферный фон")
+		ok += _expect(fails, h.body.get_child_count() == 1 and h.body.find_child("GuideCard", true, false) != null,
+			"текст и иллюстрация страницы не собраны в одну карточку")
 		var host_h := Nav.host.size.y
-		ok += _expect(fails, h.page_count() == HowToScreen.CORE and HowToScreen.CORE < HowToScreen.PAGES.size(),
-			"перед первой партией показано %d карточек вместо основных %d" % [h.page_count(), HowToScreen.CORE])
+		ok += _expect(fails, h.page_count() == HowToScreen.PAGES.size(),
+			"в справочнике показано %d карточек вместо %d" % [h.page_count(), HowToScreen.PAGES.size()])
 		for pg in range(h.page_count()):
 			var ar := h.art.get_global_rect()
-			var art_cap := minf(420.0, host_h * 0.51)
+			var art_cap := h.size.y * 0.38
 			ok += _expect(fails, h.page == pg and ar.size.y >= 140.0 and ar.size.y <= art_cap,
 				"карточка %d: высота иллюстрации %d превышает бюджет %d" % [pg + 1, int(ar.size.y), int(art_cap)])
 			var inside := true
@@ -3348,60 +3417,45 @@ static func howto() -> void:
 			var last := pg == h.page_count() - 1
 			ok += _expect(fails, h.body.find_child("Row_" + (String(HowToScreen.PAGES[pg][3][0][0]) if not (HowToScreen.PAGES[pg][3] as Array).is_empty() else "-"), true, false) != null or (HowToScreen.PAGES[pg][3] as Array).is_empty(),
 				"карточка %d: нет строк со значками" % (pg + 1))
-			var btn := _find_button(h, "Играть" if last else "Дальше")
-			ok += _expect(fails, btn != null, "карточка %d: нет кнопки «%s»" % [pg + 1, "Играть" if last else "Дальше"])
+			for row: Array in HowToScreen.PAGES[pg][3]:
+				ok += _expect(fails, h.body.find_child("Row_" + String(row[0]), true, false) != null,
+					"карточка %d: нет значка %s" % [pg + 1, String(row[0])])
+			var btn := _find_button(h, "Понятно" if last else "Дальше")
+			ok += _expect(fails, btn != null, "карточка %d: нет кнопки «%s»" % [pg + 1, "Понятно" if last else "Дальше"])
 			if btn != null:
 				btn.pressed.emit()
 				await _settle(tree)
-		ok += _expect(fails, Nav.host.current is PrologueScreen and Save.howto_seen, "после «Как играть» не началась партия")
+		ok += _expect(fails, Nav.host.current is MenuScreen and Save.howto_seen, "закрытие справочника не вернуло в меню")
 
-	Nav.show_menu()
-	await _settle(tree)
-	start = Nav.host.current.find_child("Start", true, false) as Button
-	ok += _expect(fails, start != null, "после «Как играть» в меню нет кнопки одиночной игры")
-	if start != null:
-		start.pressed.emit()
-	await _settle(tree)
-	ok += _expect(fails, Nav.host.current is PrologueScreen, "повторный запуск снова показал «Как играть»")
+	Save.flush()
+	Save.load_all()
+	ok += _expect(fails, Save.howto_seen, "после перезапуска просмотр справочника не сохранился")
 
-	Nav.show_menu()
-	await _settle(tree)
-	Nav.handle_intent(Intent.OPEN_HOWTO, {}, Nav.host.current)
-	await _settle(tree)
-	h = Nav.host.current as HowToScreen
-	ok += _expect(fails, h != null and not h.then_play, "кнопка «Как играть» в меню не открыла карточки")
-	if h != null:
-		ok += _expect(fails, h.page_count() == HowToScreen.PAGES.size(), "из меню показаны не все карточки")
-		var every_row := true
-		for pg in range(h.page_count()):
-			for row: Array in HowToScreen.PAGES[pg][3]:
-				every_row = every_row and h.body.find_child("Row_" + String(row[0]), true, false) != null
-			ok += _expect(fails, not _all_text(h.body).contains("{") and h.art.figures.size() > 0, "меню, карточка %d: метка подстановки или пустая картинка" % (pg + 1))
-			if pg < h.page_count() - 1:
-				h.next_page()
-				await _settle(tree)
-		ok += _expect(fails, every_row, "в карточках «Как играть» не хватает строк со значками")
-		var done := _find_button(Nav.host.current, "Понятно")
-		ok += _expect(fails, done != null, "из меню на последней карточке нет «Понятно»")
-		if done != null:
-			done.pressed.emit()
-			await _settle(tree)
-		ok += _expect(fails, Nav.host.current is MenuScreen, "«Понятно» не вернуло в меню")
-
+	# И после просмотра справочника игра запускается сразу.
 	Save.howto_seen = false
 	start = Nav.host.current.find_child("Start", true, false) as Button
-	ok += _expect(fails, start != null, "в меню нет кнопки одиночной игры перед проверкой пропуска")
+	ok += _expect(fails, start != null, "в меню нет кнопки одиночной игры")
 	if start != null:
 		start.pressed.emit()
 	await _settle(tree)
-	var skip := _find_button(Nav.host.current, "Пропустить")
-	ok += _expect(fails, skip != null, "нет «Пропустить»")
-	if skip != null:
-		skip.pressed.emit()
-		await _settle(tree)
-	ok += _expect(fails, Nav.host.current is PrologueScreen and Save.howto_seen, "«Пропустить» не начало партию")
+	ok += _expect(fails, Nav.host.current is not HowToScreen and Game.active(), "повторный запуск снова заблокирован справочником")
 
-	Nav.show_howto(false)
+	Nav.show_menu()
+	await _settle(tree)
+	Nav.show_howto()
+	await _settle(tree)
+	h = Nav.host.current as HowToScreen
+	ok += _expect(fails, h != null, "справочник нельзя открыть из меню")
+	if h != null:
+		ok += _expect(fails, h.page_count() == HowToScreen.PAGES.size(), "открыта не вся справка")
+		var close := _find_button(Nav.host.current, "Закрыть")
+		ok += _expect(fails, close != null, "в справочнике нет кнопки «Закрыть»")
+		if close != null:
+			close.pressed.emit()
+			await _settle(tree)
+		ok += _expect(fails, Nav.host.current is MenuScreen, "«Закрыть» не вернуло в меню")
+
+	Nav.show_howto()
 	await _settle(tree)
 	root_back(tree)
 	await _settle(tree)
@@ -3409,8 +3463,6 @@ static func howto() -> void:
 
 	Save.flush()
 	Save.load_all()
-	ok += _expect(fails, Save.howto_seen, "после перезапуска «Как играть» забылось")
-
 	# В кампании правила появляются в своих фазах. Отдельная справка свободно открывается из меню.
 	Save.howto_seen = true
 	Nav.handle_intent(Intent.PLAY_CHAPTER, {"id": "a1c1"}, Nav.host.current)
@@ -3448,7 +3500,7 @@ static func howto() -> void:
 		"выход с открытой сюжетной сцены оставил партию или паузу")
 	print("=== «Как играть»: %d проверок ===" % (ok + fails.size()))
 	if fails.is_empty():
-		print("ИТОГ: OK — показывается один раз перед первой партией и открывается из меню")
+		print("ИТОГ: OK — одиночная игра запускается сразу, справочник открывается отдельно из меню")
 		tree.quit(0)
 	else:
 		for f2: String in fails:
@@ -3483,14 +3535,46 @@ static func night() -> void:
 	var question := ChatLine.say(Game.m.villagers[1], SocialContent.question("alibi", Game.m.player().name, Game.m.rng))
 	question.asks_player = true
 	question.question_kind = "alibi"
+	var speaker_figure: VillagerFigure = v.crowd.figures.get(question.speaker.id)
+	var followup := ChatLine.say(Game.m.villagers[2], "Подожди, у меня тоже есть вопрос.")
+	followup.asks_player = true
+	followup.question_kind = "alibi"
 	if _text_sheet(day_screen) == null:
 		day_screen._question_prompt_open = false
 		day_screen.append_line(question)
 		ok += _expect(fails, _text_sheet(day_screen) == null and day_screen._question_button.visible,
 			"реплика открыла окно без действия или не оставила кнопку ответа")
+		ok += _expect(fails, day_screen._pending_question == question and is_instance_valid(speaker_figure) and speaker_figure.highlight,
+			"важный вопрос не закрепил говорящего и не выделил его на карте")
+		day_screen.append_line(followup)
+		ok += _expect(fails, day_screen._pending_question == question and day_screen._pending_questions.size() == 2
+			and day_screen._question_button.text.contains(L.t("day.questions_waiting", {"n": 1})),
+			"новый вопрос вытеснил ожидающий вместо добавления в очередь")
 		day_screen._question_button.pressed.emit()
 	await _frames(tree, 3)
 	ok += _expect(fails, _text_sheet(day_screen) != null and Game.held_by(&"dialog"), "вопрос перед ночью не открылся или не остановил время")
+	ok += _expect(fails, day_screen._pending_question == question and day_screen._question_button.visible,
+		"вопрос и кнопка ответа исчезли до реакции игрока")
+	var canceled_prompt := _text_sheet(day_screen)
+	if canceled_prompt != null:
+		canceled_prompt.close("")
+	await _frames(tree, 3)
+	ok += _expect(fails, day_screen._pending_question == question and day_screen._question_button.visible and not Game.held_by(&"dialog"),
+		"после отмены вопрос пропал или оставил паузу")
+	day_screen._question_button.pressed.emit()
+	await _frames(tree, 3)
+	var first_reply := _text_sheet(day_screen)
+	ok += _expect(fails, first_reply != null and Game.held_by(&"dialog"), "вопрос нельзя открыть повторно после отмены")
+	if first_reply != null and first_reply.quick_box.get_child_count() > 0:
+		(first_reply.quick_box.get_child(0) as Button).pressed.emit()
+	await _frames(tree, 3)
+	var next_speaker: VillagerFigure = v.crowd.figures.get(followup.speaker.id)
+	ok += _expect(fails, day_screen._pending_question == followup and day_screen._pending_questions.size() == 1
+		and is_instance_valid(next_speaker) and next_speaker.highlight and not speaker_figure.highlight,
+		"после ответа не показан следующий вопрос из очереди")
+	day_screen._question_button.pressed.emit()
+	await _frames(tree, 3)
+	ok += _expect(fails, _text_sheet(day_screen) != null and Game.held_by(&"dialog"), "следующий вопрос не открыл окно ответа")
 
 	# сумерки в живом темпе
 	Juice.instant = false
@@ -3646,6 +3730,56 @@ static func weather() -> void:
 		ok += _expect(fails, corners < 0.01 and sides < 0.01, "мягкая текстура непрозрачна по краям (углы %.2f, стороны %.2f): тени и пыль станут квадратами" % [corners, sides])
 		ok += _expect(fails, soft_img.get_pixel(64, 64).a > 0.8 and soft_img.get_pixel(64, 40).a < soft_img.get_pixel(64, 64).a,
 			"мягкая текстура не светлее в центре (%.2f)" % soft_img.get_pixel(64, 64).a)
+	var snow_tex := load(WeatherLayer.DIR + "snow_crystal_sheet_v2.png") as Texture2D
+	var snow_ok := snow_tex != null and snow_tex.get_width() % 4 == 0 and snow_tex.get_height() % 4 == 0 and snow_tex.get_width() == snow_tex.get_height()
+	var snow_coverage: Dictionary = {}
+	if snow_ok:
+		var snow_img := snow_tex.get_image()
+		var cell_size := Vector2i(snow_img.get_width() / 4, snow_img.get_height() / 4)
+		for fy in range(4):
+			for fx in range(4):
+				var strongest := 0.0
+				var visible_samples := 0
+				for iy in range(0, cell_size.y, 3):
+					for ix in range(0, cell_size.x, 3):
+						var alpha := snow_img.get_pixel(fx * cell_size.x + ix, fy * cell_size.y + iy).a
+						strongest = maxf(strongest, alpha)
+						if alpha > 0.25:
+							visible_samples += 1
+				snow_coverage[visible_samples] = true
+				snow_ok = snow_ok and strongest >= 0.65 and visible_samples >= 5
+		snow_ok = snow_ok and snow_coverage.size() >= 4
+	ok += _expect(fails, snow_ok, "атлас снега должен содержать 16 прозрачных кристаллов разных размеров в квадратной сетке 4×4")
+	var rain_tex := load(WeatherLayer.DIR + "rain_streak_sheet.png") as Texture2D
+	var rain_ok := rain_tex != null and rain_tex.get_width() % 4 == 0 and rain_tex.get_height() % 4 == 0
+	if rain_ok:
+		var rain_img := rain_tex.get_image()
+		var rain_cell := Vector2i(rain_img.get_width() / 4, rain_img.get_height() / 4)
+		for fy in range(4):
+			for fx in range(4):
+				var strongest := 0.0
+				var visible_samples := 0
+				for iy in range(0, rain_cell.y, 4):
+					for ix in range(0, rain_cell.x, 4):
+						var alpha := rain_img.get_pixel(fx * rain_cell.x + ix, fy * rain_cell.y + iy).a
+						strongest = maxf(strongest, alpha)
+						if alpha > 0.2:
+							visible_samples += 1
+				rain_ok = rain_ok and strongest >= 0.65 and visible_samples >= 5
+	ok += _expect(fails, rain_ok, "атлас дождя отсутствует, не делится на 4×4 или содержит плохо читаемый кадр")
+	var leaf_tex := load(WeatherLayer.DIR + "leaf_autumn_detail_sheet.png") as Texture2D
+	var leaf_ok := leaf_tex != null and leaf_tex.get_width() % 4 == 0 and leaf_tex.get_height() % 4 == 0
+	if leaf_ok:
+		var leaf_img := leaf_tex.get_image()
+		var leaf_cell := Vector2i(leaf_img.get_width() / 4, leaf_img.get_height() / 4)
+		for fy in range(4):
+			for fx in range(4):
+				var strongest := 0.0
+				for iy in range(0, leaf_cell.y, 6):
+					for ix in range(0, leaf_cell.x, 6):
+						strongest = maxf(strongest, leaf_img.get_pixel(fx * leaf_cell.x + ix, fy * leaf_cell.y + iy).a)
+				leaf_ok = leaf_ok and strongest >= 0.45
+	ok += _expect(fails, leaf_ok, "атлас осенних листьев отсутствует, не делится на 4×4 или содержит пустой кадр")
 
 
 	# Брызги и круги целиком остаются вне построек на всех четырёх картах.
@@ -3655,11 +3789,31 @@ static func weather() -> void:
 	for map_id: String in ["default", "mill", "monastery", "station"]:
 		var map_def := load(String(Campaign.MAPS[map_id])) as VillageDef
 		view.set_village(map_def, mini(original_open, map_def.shelters.size()), original_titles)
-		view.set_weather(Weather.state("rain_swollen_river", 2))
+		view.set_weather(Weather.state("a2c1", 2, Match.Event.RAIN))
+		if map_id == "default":
+			var rain_far := layer.emitter("rain_far") as CPUParticles2D
+			var rain_back := layer.emitter("rain_back") as CPUParticles2D
+			var rain_mid := layer.emitter("rain_mid") as CPUParticles2D
+			var rain_near := layer.emitter("rain_near") as CPUParticles2D
+			ok += _expect(fails, rain_far != null and rain_back != null and rain_mid != null and rain_near != null,
+				"ливень не создал четыре слоя дождя")
+			if rain_far != null and rain_back != null and rain_mid != null and rain_near != null:
+				ok += _expect(fails, rain_far.initial_velocity_min < rain_back.initial_velocity_min
+					and rain_back.initial_velocity_min < rain_mid.initial_velocity_min
+					and rain_mid.initial_velocity_min < rain_near.initial_velocity_min,
+					"скорость дождя не растёт от дальнего плана к переднему")
+				ok += _expect(fails, rain_far.scale_amount_max < rain_back.scale_amount_max
+					and rain_back.scale_amount_max < rain_mid.scale_amount_max
+					and rain_mid.scale_amount_max < rain_near.scale_amount_max,
+					"размер капель не растёт от дальнего плана к переднему")
+				ok += _expect(fails, rain_far.texture == rain_tex and rain_near.texture == rain_tex,
+					"слои дождя не используют новый атлас капель")
 		layer.refresh_geometry()
 		var splash_pts := layer.splash_points()
 		var ripple_pts := layer.ripple_points()
-		print("дождь %s: брызги %d, рябь %d" % [map_id, splash_pts.size(), ripple_pts.size()])
+		var splash_node := layer.emitter("splash") as CPUParticles2D
+		var ripple_node := layer.emitter("ripples") as CPUParticles2D
+		print("дождь %s: брызги %d/%d, рябь %d/%d, эмиттеры %s" % [map_id, splash_pts.size(), splash_node.emission_points.size() if splash_node != null else -1, ripple_pts.size(), ripple_node.emission_points.size() if ripple_node != null else -1, layer.emitter_names()])
 		var bad_splash := 0
 		var bad_ripple := 0
 		for house: HouseDef in map_def.shelters + map_def.decor:
@@ -3670,8 +3824,6 @@ static func weather() -> void:
 			for at: Vector2 in ripple_pts:
 				if bounds.grow(WeatherLayer.RIPPLE_CLEARANCE).has_point(at):
 					bad_ripple += 1
-		var splash_node := layer.emitter("splash") as CPUParticles2D
-		var ripple_node := layer.emitter("ripples") as CPUParticles2D
 		ok += _expect(fails, splash_pts.size() > 0 and bad_splash == 0,
 			"%s: брызг %d, перекрытий построек %d" % [map_id, splash_pts.size(), bad_splash])
 		ok += _expect(fails, bad_ripple == 0, "%s: рябь перекрывает постройки %d раз" % [map_id, bad_ripple])
@@ -4571,13 +4723,27 @@ static func village() -> void:
 	ok += _expect(fails, not v.browsing, "приказ герою идти не вернул камеру к нему")
 	var home_button := day.find_child("BackToMenu", true, false) as Button
 	var marks_button := day.find_child("MarksLegend", true, false) as Button
-	var primary_actions := day.find_child("PrimaryActions", true, false) as GridContainer
-	var phase_actions := day.find_child("PhaseActions", true, false) as GridContainer
+	var day_actions := day.find_child("DayActionsRow", true, false) as GridContainer
+	var actions_button := day.find_child("DayActions", true, false) as Button
+	var ready_button := day.find_child("Ready", true, false) as Button
+	var field_hud := day.find_child("FieldHUD", true, false) as PanelContainer
 	ok += _expect(fails, home_button != null and marks_button != null,
 		"в дневном экране нет кнопки меню или быстрого пояснения знаков")
-	ok += _expect(fails, primary_actions != null and primary_actions.columns == 3
-		and phase_actions != null and phase_actions.columns <= 3 and phase_actions.get_child_count() >= 2,
-		"дневные действия не собраны в две компактные строки")
+	ok += _expect(fails, day_actions != null and day_actions.columns == 2 and day_actions.get_child_count() == 2
+		and actions_button != null and ready_button != null,
+		"дневные действия не собраны в компактную нижнюю панель")
+	ok += _expect(fails, field_hud != null and field_hud.get_global_rect().end.y <= Nav.frame.get_viewport_rect().end.y + 1.0,
+		"нижняя панель дня выходит за край экрана")
+	if actions_button != null:
+		var player_before_actions := me.position
+		actions_button.pressed.emit()
+		await _frames(tree, 3)
+		var action_sheet := day.find_child("ActionSheet", true, false) as ActionSheet
+		ok += _expect(fails, action_sheet != null and me.position.distance_to(player_before_actions) < 1.0,
+			"нажатие на кнопку действий дня одновременно взаимодействует с картой")
+		if action_sheet != null:
+			action_sheet.close(-1)
+			await _frames(tree, 2)
 	if marks_button != null:
 		marks_button.pressed.emit()
 		await _frames(tree, 3)
@@ -4641,6 +4807,10 @@ static func village() -> void:
 		visible_markers += 1
 		bad_marker = bad_marker or touch.size.x < 84.0 or touch.size.y < 84.0
 		bad_marker = bad_marker or not v._field.encloses(sign) or v.jobs_layer.job_at(sign.get_center()) != ji
+		for si in range(v.open_count):
+			var plaque := v.shelter_label_rect_global(si)
+			if v.show_shelter_marker(si) and v.field_rect_global().intersects(plaque):
+				bad_marker = bad_marker or sign.intersects(plaque)
 	ok += _expect(fails, visible_markers > 0 and not bad_marker, "видимые таблички должны быть в поле и иметь зону нажатия от 84 px")
 
 	# 3. Ходьба тапом и камера за игроком
@@ -4929,6 +5099,15 @@ static func _village_layout(tree: SceneTree, fails: PackedStringArray) -> int:
 			var r := vv.house_rect(h)
 			rects.append(r)
 			feet.append(Rect2(r.position.x + r.size.x * 0.08, r.position.y, r.size.x * 0.84, h.pos.y - r.position.y))
+		var min_shelter_width := INF
+		var max_shelter_width := 0.0
+		for i in range(def.shelters.size()):
+			var shelter_width: float = rects[i].size.x
+			min_shelter_width = minf(min_shelter_width, shelter_width)
+			max_shelter_width = maxf(max_shelter_width, shelter_width)
+		var shelter_width_ratio := max_shelter_width / maxf(min_shelter_width, 1.0)
+		ok += _expect(fails, def.shelters.is_empty() or shelter_width_ratio <= 1.65,
+			"%s: размеры убежищ расходятся в %.2f раза (%.0f–%.0f px)" % [id, shelter_width_ratio, min_shelter_width, max_shelter_width])
 		for i in range(houses.size()):
 			var h := houses[i]
 			var f := feet[i]
@@ -4967,11 +5146,9 @@ static func _village_layout(tree: SceneTree, fails: PackedStringArray) -> int:
 				ok += _expect(fails, share_p <= 0.12, "%s: реквизит %s стоит в доме %d (%.0f%%)" % [id, pr.get("id", ""), i, share_p * 100.0])
 		for job: JobDef in def.jobs:
 			ok += _expect(fails, not vv.water_at(job.pos), "%s: дело %s стоит в воде" % [id, job.id])
-			# значок дела висит над работником: табличку дома он закрывать не должен
-			var icon := Rect2(job.pos.x - 26.0, job.pos.y + JobLayer.ICON_Y - 26.0, 52.0, 60.0)
-			for si in range(def.shelters.size()):
-				var plaque := vv.shelter_label_rect_local(si)
-				ok += _expect(fails, not icon.intersects(plaque), "%s: значок дела %s закрывает табличку дома %d (%s / %s)" % [id, job.id, si, icon, plaque])
+			ok += _expect(fails, job.pos.is_finite() and job.pos.x >= 90.0 and job.pos.x <= 650.0
+				and job.pos.y >= 120.0 and job.pos.y <= 520.0,
+				"%s: точка дела %s за пределами игровой карты %s" % [id, job.id, job.pos])
 		# днём все 12 жителей с длинными именами встают на площадь, и никто не оказывается за домом
 		for name_w: float in [44.0, 56.0]:
 			var widths: Array[float] = []
@@ -6664,6 +6841,16 @@ static func diary() -> void:
 	await _frames(tree, 3)
 	Nav.frame.refresh()
 	var c := (load("res://config/balance_7.tres") as GameConfig).duplicate() as GameConfig
+	ok += _expect(fails, JournalSheet.purpose_text().contains("реплики") and JournalSheet.purpose_text().contains("дневнике"),
+		"журнал не объясняет, что хранит беседу партии и отсылает к дневнику за сводкой")
+	ok += _expect(fails, DiarySheet.purpose_text().contains("История кампании") and DiarySheet.purpose_text().contains("тетради"),
+		"дневник не объясняет назначение или отдельное место для сравнения улик")
+	var old_lang := L.code
+	for code: String in L.LANGS:
+		L.code = code
+		ok += _expect(fails, not JournalSheet.purpose_text().is_empty(), "для журнала нет пояснения на языке %s" % code)
+		ok += _expect(fails, not DiarySheet.purpose_text().is_empty(), "для дневника нет пояснения на языке %s" % code)
+	L.code = old_lang
 
 	# 1. Строки дневника по правилам: где ночевал, что говорил, кто погиб, улики, заявления
 	var m0 := Match.new()
@@ -6772,8 +6959,22 @@ static func diary() -> void:
 				ds = ch2
 		ok += _expect(fails, ds != null and ds.cards.size() == m.villagers.size() - 1, "в дневнике не все жители")
 		if ds != null:
-			ok += _expect(fails, Game.held_by(ds._hold_key) and not btn.text.ends_with("•"),
-				"дневник: чтение не остановило время или отметка не исчезла")
+			ok += _expect(fails, Game.held_by(ds._hold_key), "дневник: открытие не остановило время")
+			await _frames(tree, 2)
+			var diary_bar := ds._scroll.get_v_scroll_bar()
+			var needs_scroll := diary_bar.max_value > diary_bar.page + 1.0
+			if needs_scroll:
+				ok += _expect(fails, btn.text.ends_with("•"),
+					"дневник: отметка исчезла до чтения нижних записей")
+			ds._scroll.scroll_vertical = maxi(0, roundi(diary_bar.max_value - diary_bar.page))
+			await _frames(tree, 3)
+			ok += _expect(fails, not btn.text.ends_with("•"), "дневник: отметка не исчезла после прокрутки до конца")
+			var seen_signature := DiarySheet.signature(m, Game.director)
+			Save.load_all()
+			Game.diary_seen_signature = Save.diary_seen_signature
+			day._refresh_diary_badge()
+			ok += _expect(fails, Save.diary_seen_signature == seen_signature and not btn.text.ends_with("•"),
+				"дневник: отметка прочтения не сохранилась после повторной загрузки")
 			var vp := Nav.frame.get_viewport_rect().size
 			var inside := true
 			for card: Control in ds.cards.values():
@@ -6789,7 +6990,23 @@ static func diary() -> void:
 			var old_step := resident.story_step
 			resident.story_step = 1
 			day._refresh_diary_badge()
-			ok += _expect(fails, btn.text.ends_with("•"), "дневник: новая история не отмечена")
+			var new_signature := DiarySheet.signature(m, Game.director)
+			ok += _expect(fails, new_signature != Save.diary_seen_signature and btn.text.ends_with("•"),
+				"дневник: новая история не отмечена")
+			Save.load_all()
+			Game.diary_seen_signature = Save.diary_seen_signature
+			day._refresh_diary_badge()
+			ok += _expect(fails, btn.text.ends_with("•"),
+				"дневник: непрочитанная запись потерялась после повторной загрузки")
+			var reread := day.open_diary()
+			await _frames(tree, 4)
+			var reread_bar := reread._scroll.get_v_scroll_bar()
+			reread._scroll.scroll_vertical = maxi(0, roundi(reread_bar.max_value - reread_bar.page))
+			await _frames(tree, 3)
+			ok += _expect(fails, Save.diary_seen_signature == new_signature and not btn.text.ends_with("•"),
+				"дневник: новая запись не отмечается прочитанной после просмотра")
+			reread.close()
+			await _frames(tree, 2)
 			resident.story_step = old_step
 	# обещание из карточки жителя (TASK-004): пункт в шторке, фраза игрока, ответ жителя
 	var pt: Villager = m.alive_bots()[0]
@@ -6811,6 +7028,48 @@ static func diary() -> void:
 	Nav.show_menu()
 	await _settle(tree)
 	_finish(fails, ok, "дневник", "где ночевал, что говорил, улики, заявления и твои рисунки — в одном месте")
+
+
+static func resource_art() -> void:
+	var fails: PackedStringArray = []
+	var ok := 0
+	var atlas := PhotoArt.resource_atlas()
+	var stations := PhotoArt.resource_station_atlas()
+	ok += _expect(fails, atlas != null, "не загрузился атлас предметов ресурсов")
+	ok += _expect(fails, stations != null, "не загрузился атлас мест сбора ресурсов")
+	if atlas != null:
+		ok += _expect(fails, Vector2i(atlas.get_size()) == Vector2i(1536, 1024), "размер атласа предметов изменился: %s" % atlas.get_size())
+		var image := atlas.get_image()
+		for kind: String in ["water", "wood", "lamp", "fish", "talisman"]:
+			var rect := PhotoArt.resource_rect_for(kind)
+			ok += _expect(fails, rect.size == PhotoArt.RESOURCE_CELL_SIZE and rect.end.x <= atlas.get_width() and rect.end.y <= atlas.get_height(),
+				"ячейка предмета %s выходит за границы атласа" % kind)
+			var center := Vector2i(rect.get_center())
+			ok += _expect(fails, image.get_pixelv(center).a > 0.5, "в центре ячейки %s нет изображения" % kind)
+		ok += _expect(fails, image.get_pixel(0, 0).a < 0.01 and image.get_pixel(1535, 1023).a < 0.01,
+			"у атласа непрозрачный фон")
+	ok += _expect(fails, PhotoArt.RESOURCE_STATION_CELLS.has("box"), "для находок не назначена станция ящика с реальными припасами")
+	ok += _expect(fails, not PhotoArt.RESOURCE_CELLS.has("box"), "значок ящика продолжает показывать несуществующий ключ")
+	if stations != null:
+		ok += _expect(fails, Vector2i(stations.get_size()) == Vector2i(1536, 1024), "размер атласа мест сбора изменился: %s" % stations.get_size())
+		var station_image := stations.get_image()
+		for kind: String in ["water", "wood", "lamp", "fish", "talisman", "box"]:
+			var rect := PhotoArt.resource_station_rect_for(kind)
+			ok += _expect(fails, rect.size == PhotoArt.RESOURCE_CELL_SIZE and rect.end.x <= stations.get_width() and rect.end.y <= stations.get_height(),
+				"ячейка места сбора %s выходит за границы атласа" % kind)
+			ok += _expect(fails, station_image.get_pixelv(Vector2i(rect.get_center())).a > 0.5, "в центре места сбора %s нет изображения" % kind)
+		ok += _expect(fails, station_image.get_pixel(0, 0).a < 0.01 and station_image.get_pixel(1535, 1023).a < 0.01,
+			"у атласа мест сбора непрозрачный фон")
+	print("=== предметы и места сбора ресурсов: %d проверок ===" % (ok + fails.size()))
+	if fails.is_empty():
+		print("ИТОГ: OK — предметы и шесть мест сбора в прозрачных атласах")
+		Nav.show_menu()
+		await _settle(Nav.get_tree())
+		Nav.get_tree().quit(0)
+	else:
+		for f: String in fails:
+			print("  ✗ " + f)
+		Nav.get_tree().quit(1)
 
 
 
@@ -7363,6 +7622,17 @@ static func folk() -> void:
 	var tree := Nav.get_tree()
 	var fails: PackedStringArray = []
 	var ok := 0
+	var gait_bounds_ok := true
+	for speed: float in [0.0, 46.0, 86.0, 150.0, 170.0, 320.0]:
+		var span := FolkMotion.cycle_distance(speed)
+		gait_bounds_ok = gait_bounds_ok and span >= FolkMotion.WALK_CYCLE and span <= FolkMotion.MAX_CYCLE_DISTANCE
+		for phase: float in [0.0, 0.25, 0.5, 0.75, 0.99]:
+			var step := FolkMotion.foot(phase, span)
+			gait_bounds_ok = gait_bounds_ok and absf(step.x) <= span * 0.251 and step.y >= 0.0 and step.y <= 6.01
+	var short_route := FolkMotion.route_duration(170.0, 0.4)
+	ok += _expect(fails, gait_bounds_ok, "шаг выходит за физический размах стоп при ускорении")
+	ok += _expect(fails, short_route >= 170.0 / FolkMotion.MAX_TRAVEL_SPEED,
+		"короткая команда разгоняет жителя выше установленного предела")
 	tree.root.size = Vector2i(1080, 2340)
 	await _frames(tree, 3)
 	Nav.frame.refresh()
@@ -7507,7 +7777,7 @@ static func folk() -> void:
 	f4.fidgets_on = false         # действия от скуки проверяются отдельно (п. 9)
 	f4.fidget = ""
 	Juice.instant = false
-	var idle_until := Time.get_ticks_msec() + 600
+	var idle_until := Time.get_ticks_msec() + 1200
 	var breath_lo := 99.0
 	var breath_hi := -99.0
 	var head_stable := true
@@ -7524,7 +7794,9 @@ static func folk() -> void:
 	# Дыхание остаётся, отдельная деформация головы отключена.
 	ok += _expect(fails, breath_hi - breath_lo > 0.15 and head_stable, "покой: дыхание %.2f, голова закреплена %s" % [breath_hi - breath_lo, head_stable])
 	var walk0 := f4._walk
-	f4.walk_to(f4.position + Vector2(160, 0))
+	var walk_target := f4.position + Vector2(160, 0)
+	var walk_path := cr.walk_route(f4.position, walk_target)
+	var walk_started := f4.walk_to(walk_target)
 	var shape_error := 0.0
 	var root_hop := 0.0
 	var feet_motion := 0.0
@@ -7561,7 +7833,7 @@ static func folk() -> void:
 			if base.y < -72.0:
 				head_motion = maxf(head_motion, moved)
 	var run_draws: int = draws[0]
-	print("шаг: деформация корпуса %.3f, подскок %.3f, движение стоп %.2f, головы %.2f, сетка %.2f, подъём %.2f, качание %.3f" % [shape_error, root_hop, feet_motion, head_motion, mesh_motion, rig_hop, rig_roll])
+	print("шаг: старт %s, путь %d, состояние %s, смещение %.2f, размах ног %.2f, деформация корпуса %.3f, подскок %.3f, движение стоп %.2f, головы %.2f, сетка %.2f, подъём %.2f, качание %.3f" % [walk_started, walk_path.size(), VillagerFigure.State.keys()[f4.state], f4.position.distance_to(walk_target), ang_max, shape_error, root_hop, feet_motion, head_motion, mesh_motion, rig_hop, rig_roll])
 	ok += _expect(fails, shape_error < 0.01 and root_hop < 0.01, "шаг сжимает тело или подбрасывает его (форма %.3f, подскок %.3f)" % [shape_error, root_hop])
 	if VillagerFigure._is_realistic_sprite(VillagerFigure.folk_tex(f4.sprite_id)):
 		# фотография на шейдерной сетке: многоугольник стоит, ноги качаются в противофазе по очереди, стопа поднимается в махе,
@@ -7574,7 +7846,7 @@ static func folk() -> void:
 	else:
 		ok += _expect(fails, feet_motion > 0.5 and head_motion < 0.1, "шагают не ноги (стопы %.2f, голова %.2f)" % [feet_motion, head_motion])
 	ok += _expect(fails, (run_draws >= 8 or f4._rig_live) and f4._walk != walk0, "на бегу ноги не двигаются (перерисовок %d)" % run_draws)
-	ok += _expect(fails, idle_draws <= 3, "в покое житель перерисовывается слишком часто (%d за 0,6 с)" % idle_draws)
+	ok += _expect(fails, idle_draws <= 3, "в покое житель перерисовывается слишком часто (%d за 1,2 с)" % idle_draws)
 	await tree.create_timer(1.0).timeout
 	# прогулка: несколько шагов вбок, пауза и обратно на то же место
 	if f4.state == VillagerFigure.State.RUN:
@@ -7667,9 +7939,13 @@ static func folk() -> void:
 	Game.hold(&"test")
 	cr.day_life = true
 	var pos0: Dictionary[int, Vector2] = {}
+	var strolls0: Dictionary[int, int] = {}
 	for v: Villager in m.alive():
 		var fv: VillagerFigure = cr.figures[v.id]
 		# Этот сценарий проверяет свободных жителей после предыдущих сцен работы и изгнания.
+		if fv._tw != null:
+			fv._tw.kill()
+			fv._tw = null
 		fv._settle_idle()
 		fv.set_working(false)
 		fv.set_cold(false)
@@ -7683,6 +7959,7 @@ static func folk() -> void:
 		fv.emotion = ""
 		fv._talk_t = 0.0
 		pos0[v.id] = fv.position
+		strolls0[v.id] = fv.stroll_count
 	cr.whispers = 0
 	cr._fidget_clock = 0.0
 	var kinds: Dictionary = {}
@@ -7703,20 +7980,36 @@ static func folk() -> void:
 				kinds["pose:" + fv.fidget] = true
 	var idle_ones: PackedStringArray = []
 	var moved: PackedStringArray = []
+	# Проверка охватывает весь состав. Во время обычной партии камера следует за игроком
+	# и законно выводит дальние края карты из кадра, поэтому временно ставим полный обзор.
+	var map_view := Nav.village
+	var follow_before: Node2D = map_view.follow
+	var position_before := map_view.position
+	var scale_before := map_view.scale
+	var cam_x_before := map_view.cam_x
+	var cover_scale_before := map_view._ground_cover_scale
+	map_view.follow = null
+	map_view.frame_to(map_view._field, map_view._vp_w, 0.0, 1.0)
+	await _frames(tree, 3)
 	var vr := Rect2(Vector2.ZERO, Vector2(tree.root.size))
 	for v: Villager in m.alive():
 		var fv: VillagerFigure = cr.figures[v.id]
 		if fv.fidget_count < 1 and fv.mood != "grief" and fv.mood != "despair":      # в горе житель не скучает: действий у него нет по замыслу
 			idle_ones.append("%s (настроение=%s, состояние=%s, работа=%s, холод=%s, прогулка=%s)" % [v.name, fv.mood, fv.state, fv.working, fv.cold, fv.strolling])
 		var gp := fv.get_global_transform_with_canvas().origin
-		if fv.position.distance_to(pos0[v.id]) > 0.5 or not vr.has_point(gp):
-			moved.append(v.name)
+		var drift := fv.position.distance_to(pos0[v.id])
+		var purposeful_walk := fv.stroll_count > strolls0[v.id] and drift <= 35.0
+		if (drift > 0.5 and not purposeful_walk) or not vr.has_point(gp):
+			moved.append("%s (дрейф %.1f, прогулка %s, экран %s из %s)" % [v.name, drift, purposeful_walk, gp, vr.size])
 	ok += _expect(fails, idle_ones.is_empty(), "за минуту дня ничего не сделали: %s" % ", ".join(idle_ones))
-	ok += _expect(fails, moved.is_empty(), "от действий сдвинулись или ушли из кадра: %s" % ", ".join(moved))
+	ok += _expect(fails, moved.is_empty(), "необъяснимо сдвинулись или ушли из кадра: %s" % ", ".join(moved))
 	var posed := kinds.keys().filter(func(k: String) -> bool: return k.begins_with("pose:"))
 	ok += _expect(fails, kinds.size() - posed.size() >= 4, "действий мало: %s" % ", ".join(kinds.keys()))
 	ok += _expect(fails, posed.size() == kinds.size() - posed.size(), "не все действия меняют позу тела: %s" % ", ".join(kinds.keys()))
-	ok += _expect(fails, simultaneous_peak <= 1, "действия жителей идут одновременно (%d в пике)" % simultaneous_peak)
+	ok += _expect(fails, simultaneous_peak <= Crowd.MAX_ACTIVE_FIDGETS,
+		"в дневных жестах одновременно участвуют больше двух жителей (%d в пике)" % simultaneous_peak)
+	ok += _expect(fails, simultaneous_peak >= 2,
+		"дневная площадь остаётся почти неподвижной, одновременных жестов в пике %d" % simultaneous_peak)
 	var repeated_fidget := false
 	for v: Villager in m.alive():
 		var history: PackedStringArray = (cr.figures[v.id] as VillagerFigure)._fidget_history
@@ -7728,6 +8021,13 @@ static func folk() -> void:
 	for v: Villager in m.alive():
 		fidgets_total += (cr.figures[v.id] as VillagerFigure).fidget_count
 	print("за минуту: действия %s, шёпотов %d, жителей %d, действий всего %d" % [", ".join(posed), cr.whispers, m.alive().size(), fidgets_total])
+	map_view.follow = follow_before
+	map_view.position = position_before
+	map_view.scale = scale_before
+	map_view.cam_x = cam_x_before
+	map_view._ground_cover_scale = cover_scale_before
+	map_view._apply_parallax()
+	map_view.queue_redraw()
 	Game.release(&"test")
 
 	# 8. Ночь: у двери все ёжатся, днём — нет
@@ -8233,14 +8533,18 @@ static func daily() -> void:
 		more_button.pressed.emit()
 	await _settle(tree)
 	var daily_sheet := _sheet(Nav.host.current)
-	var db := _find_button(daily_sheet, Challenge.title(Challenge.rule_for(today)))
+	var db := _find_button(daily_sheet, L.t("daily.title"))
 	ok += _expect(fails, db != null, "в разделе «Ещё» нет испытания дня с сегодняшним правилом")
 	var win_streak0 := Save.win_streak
 	var diff0 := Save.difficulty
 	if db != null:
 		db.pressed.emit()
 	await _settle(tree)
-	ok += _expect(fails, Game.daily == today and Game.m != null and Game.m.rule == Challenge.rule_for(today), "кнопка не начала испытание дня")
+	var daily_started := Game.daily == today and Game.m != null and Game.m.rule == Challenge.rule_for(today)
+	ok += _expect(fails, daily_started, "кнопка не начала испытание дня (daily=%s, match=%s, screen=%s)" % [Game.daily, Game.m != null, Nav.host.current.get_class() if Nav.host.current != null else "null"])
+	if not daily_started:
+		_finish(fails, ok, "испытание дня", "кнопка испытания и сохранение результата")
+		return
 	ok += _expect(fails, Nav.host.current.find_child("Daily", true, false) != null, "в прологе не сказано про правило дня")
 	# 5. Итог сохраняется, лестница сложности не трогается
 	var human := not Game.m.player().is_upyr
@@ -8762,15 +9066,37 @@ static func _door_gesture_check(tree: SceneTree, fails: PackedStringArray) -> in
 	var left0 := ds._inspection_left
 	var records0 := pm.door_inspections.size()
 	var pc := portrait.get_global_rect().get_center()
-	_push_mouse(tree, pc, true, 0)
-	_push_mouse(tree, pc + Vector2(0, 40), false, 0)
+	var touch_down := InputEventScreenTouch.new()
+	touch_down.position = pc
+	touch_down.index = 3
+	touch_down.pressed = true
+	ds._on_peep_input(touch_down, who)
+	var touch_drag := InputEventScreenTouch.new()
+	touch_drag.position = pc + Vector2(0, 40)
+	touch_drag.index = 3
+	touch_drag.pressed = false
+	ds._on_peep_input(touch_drag, who)
 	await _frames(tree, 2)
 	ok += _expect(fails, pm.door_inspections.size() == records0 and not ds._inspected.has(who), "протяжка по портрету осмотрела стучащего")
-	_push_mouse(tree, pc, true, 0)
-	_push_mouse(tree, pc, false, 0)
+	touch_down.pressed = true
+	ds._on_peep_input(touch_down, who)
+	var touch_up := InputEventScreenTouch.new()
+	touch_up.position = pc
+	touch_up.index = 3
+	touch_up.pressed = false
+	ds._on_peep_input(touch_up, who)
 	await _settle(tree)
 	ok += _expect(fails, pm.door_inspections.size() == records0 + 1 and ds._inspected.has(who) and ds._inspection_left == left0 - 1,
 		"тап по портрету не дал ровно один осмотр (записей %d → %d, попыток %d → %d)" % [records0, pm.door_inspections.size(), left0, ds._inspection_left])
+	var gui_events := [0]
+	portrait.gui_input.connect(func(_event: InputEvent) -> void: gui_events[0] += 1)
+	_push_mouse(tree, pc, null, 0)
+	await _frames(tree, 2)
+	_push_mouse(tree, pc, true, 0)
+	_push_mouse(tree, pc, false, 0)
+	await _settle(tree)
+	ok += _expect(fails, gui_events[0] >= 2 and pm.door_inspections.size() == records0 + 1,
+		"GUI портрета не принял повторный тап мышью (событий %d, записей %d)" % [gui_events[0], pm.door_inspections.size()])
 	var vg := portrait.get_node_or_null("Vignette") as Control
 	ok += _expect(fails, vg != null and vg.modulate.a > 0.9 and ds._observations[who].visible, "после осмотра нет виньетки или примет")
 	_push_mouse(tree, pc, true, 0)
@@ -8883,6 +9209,7 @@ static func _push_mouse(tree: SceneTree, at: Vector2, pressed: Variant, mask: in
 		button.button_mask = (MOUSE_BUTTON_MASK_LEFT if bool(pressed) else 0) as MouseButtonMask
 		ev = button
 	tree.root.push_input(ev, true)
+
 
 static func _solo_variation_check() -> bool:
 	for previous_map: String in Campaign.SOLO_MAP_IDS:
@@ -10181,6 +10508,12 @@ static func parallax() -> void:
 	# 1. скорости слоёв по порядку: небо дальше леса, лес дальше домов, туман и ветки ближе
 	ok += _expect(fails, VillageView.SPEED_SKY < VillageView.SPEED_FOREST and VillageView.SPEED_FOREST == 0.9 and VillageView.SPEED_FOG == 1.05
 		and VillageView.SPEED_BRANCHES == 1.15, "скорости слоёв не по плану: лес 0,9, туман 1,05, ветки 1,15")
+	var bands_sorted := v.crowd.y_sort_enabled and v._fog_bands.size() == 4
+	for i in range(v._fog_bands.size()):
+		bands_sorted = bands_sorted and v._fog_bands[i].get_parent() == v.crowd
+		if i > 0:
+			bands_sorted = bands_sorted and v._fog_bands[i].position.y > v._fog_bands[i - 1].position.y
+	ok += _expect(fails, bands_sorted, "четыре полосы тумана не сортируются по глубине вместе с жителями и домами")
 	# 2. по всем картам, ширинам экрана, приближениям и положениям камеры
 	var bad := PackedStringArray()
 	var checked := 0
@@ -10188,6 +10521,10 @@ static func parallax() -> void:
 	for map_id: String in Campaign.SOLO_MAP_IDS:
 		var vd := load(Campaign.MAPS[map_id]) as VillageDef
 		v.set_village(vd, vd.shelters.size(), PackedStringArray())
+		var expected_flow: Vector2 = GroundFx.RIVER_AXES.get(String(vd.ground), Vector2(0.12, 1.0))
+		var actual_flow: Vector2 = v.ground_fx._mat.get_shader_parameter("flow_direction")
+		ok += _expect(fails, actual_flow.distance_to(expected_flow.normalized()) < 0.01,
+			"%s: материал реки использует направление другой карты" % map_id)
 		for vp_w: float in [360.0, 540.0, 720.0, 1080.0]:
 			for zoom: float in [1.0, 1.3, 2.0, 2.5]:
 				for focus: float in [0.0, 120.0, 360.0, 600.0, 720.0]:
@@ -10212,6 +10549,30 @@ static func parallax() -> void:
 					checked += 1
 	ok += checked
 	ok += _expect(fails, bad.is_empty(), "параллакс: %d нарушений, например %s" % [bad.size(), "; ".join(bad.slice(0, 5))])
+	var weather_before_fog: Dictionary = v.weather_state.duplicate(true)
+	v.set_weather({"active": true, "season": Weather.Season.AUTUMN, "precip": Weather.Precip.NONE,
+		"fog": 0.9, "wind": 0.2, "power": 0.0, "cover": 0.0, "amb": 0.0})
+	var ground_rect := v.def.ground_rect
+	var distant_fog := v.fog_depth_strength(ground_rect.position.y + ground_rect.size.y * 0.18)
+	var middle_fog := v.fog_depth_strength(ground_rect.position.y + ground_rect.size.y * 0.50)
+	var near_fog := v.fog_depth_strength(ground_rect.position.y + ground_rect.size.y * 0.84)
+	ok += _expect(fails, distant_fog > middle_fog and middle_fog > near_fog and near_fog > 0.0,
+		"дистанционная дымка не ослабевает к переднему плану")
+	ok += _expect(fails, is_equal_approx(float(v._surface._shader.get_shader_parameter("fog_amount")), 0.9)
+		and is_equal_approx(float(v.ground_fx._mat.get_shader_parameter("fog_amount")), 0.9),
+		"туман не проходит через фон карты и анимированный слой земли/реки")
+	var river_material: ShaderMaterial = v.ground_fx._mat
+	var river_axis: Vector2 = river_material.get_shader_parameter("flow_direction")
+	ok += _expect(fails, absf(river_axis.length() - 1.0) < 0.01,
+		"течение реки не получило направление, подходящее текущей карте")
+	ok += _expect(fails, is_equal_approx(float(river_material.get_shader_parameter("wind")), 0.2),
+		"ветер не передан в материал течения реки")
+	var fogged_props := 0
+	for child: Node in v.crowd.get_children():
+		if child is VillageProp and (child as VillageProp).fog_strength > 0.01:
+			fogged_props += 1
+	ok += _expect(fails, fogged_props > 0, "здания и реквизит не получают дымку по глубине")
+	v.set_weather(weather_before_fog)
 	# 3. скорости на экране: сдвиг камеры на dx сдвигает землю на dx*s, лес на 0,9 от этого, туман на 1,05
 	var vd2 := load(Campaign.MAPS["default"]) as VillageDef
 	v.set_village(vd2, vd2.shelters.size(), PackedStringArray())
@@ -10244,6 +10605,14 @@ static func parallax() -> void:
 	await _settle(tree)
 	Nav.handle_intent(Intent.CONTINUE, {}, Nav.host.current)
 	Game._feed_gen += 1
+	await _settle(tree)
+	var weather_before_player_fog: Dictionary = Nav.village.weather_state.duplicate(true)
+	Nav.village.set_weather({"active": true, "season": Weather.Season.AUTUMN, "precip": Weather.Precip.NONE,
+		"fog": 0.9, "wind": 0.2, "power": 0.0, "cover": 0.0, "amb": 0.0})
+	var player_figure: VillagerFigure = Nav.village.crowd.figures.get(0)
+	ok += _expect(fails, player_figure != null and player_figure.fx_fog > 0.0,
+		"персонажи не получают туманную тонировку по движущейся глубине")
+	Nav.village.set_weather(weather_before_player_fog)
 	await _settle(tree)
 	ok += _expect(fails, Nav.host.current is DayScreen and Nav.village.parallax, "на дневном экране параллакса нет")
 	Nav.show_menu()

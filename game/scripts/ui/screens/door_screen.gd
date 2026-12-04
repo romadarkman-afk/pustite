@@ -289,7 +289,7 @@ func _build_host() -> void:
 		var mem := fog and director != null and not director.shared_memory(g).is_empty()
 		var ask := W.wrap(W.button(L.t("door.mem_ask") if mem else L.t("door.ask"), &"Ghost", 46))
 		ask.name = "Ask_%d" % g.id
-		ask.custom_minimum_size = Vector2(0, 46)
+		ask.custom_minimum_size = Vector2(0, ThemeFactory.TOUCH)
 		var aid := g.id
 		ask.pressed.connect(func() -> void: choose_question(aid))
 		_ask_rows[g.id] = ask
@@ -301,13 +301,13 @@ func _build_host() -> void:
 		row.add_child(texts)
 		var inspect := W.button("%s · %d" % [SocialContent.door_ui("inspect"), _inspection_left], &"Ghost")
 		inspect.name = "Inspect_%d" % g.id
-		inspect.custom_minimum_size = Vector2(0, 46)
+		inspect.custom_minimum_size = Vector2(0, ThemeFactory.TOUCH)
 		var gid := g.id
 		inspect.pressed.connect(func() -> void: _inspect(gid))
 		_inspect_rows[gid] = inspect
 		var b := W.button(L.t("door.admit"), &"Row")
 		b.name = "Admit_%d" % g.id
-		b.custom_minimum_size = Vector2(0, 46)
+		b.custom_minimum_size = Vector2(0, ThemeFactory.TOUCH)
 		b.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING   # крупный текст: кнопка шире, имя переносится
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.pressed.connect(func() -> void: _toggle(gid, cap))
@@ -662,15 +662,35 @@ func _refresh_visitor_light(gid: int, animated: bool = true) -> void:
 ## Глазок (TASK-072): тап по портрету стучащего — это осмотр. Тратит ту же попытку и показывает ту же
 ## примету, что кнопка «осмотреть»; обе дороги идут через _inspect и пишут одну запись.
 func _on_peep_input(event: InputEvent, gid: int) -> void:
-	if not (event is InputEventMouseButton) or (event as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT:
+	var pressed := false
+	var at := Vector2.ZERO
+	var is_touch := false
+	var touch_index := -1
+	if event is InputEventMouseButton:
+		var mouse := event as InputEventMouseButton
+		if mouse.button_index != MOUSE_BUTTON_LEFT:
+			return
+		pressed = mouse.pressed
+		at = mouse.position
+	elif event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		pressed = touch.pressed
+		at = touch.position
+		is_touch = true
+		touch_index = touch.index
+	else:
 		return
-	var b := event as InputEventMouseButton
-	if b.pressed:
-		_peep_origin[gid] = b.position
+	if pressed:
+		_peep_origin[gid] = {"position": at, "touch": is_touch, "index": touch_index}
 		return
 	if not _peep_origin.has(gid):
 		return
-	var moved := b.position.distance_to(_peep_origin[gid]) > 14.0
+	var origin: Dictionary = _peep_origin[gid]
+	if bool(origin.get("touch", false)) != is_touch:
+		return
+	if is_touch and int(origin.get("index", -1)) != touch_index:
+		return
+	var moved := at.distance_to(origin.get("position", at)) > 14.0
 	_peep_origin.erase(gid)
 	if moved or _inspected.has(gid):
 		return

@@ -58,11 +58,15 @@ void fragment() {
 ## Хлопья пересекают верхний контур букв и досок в координатах текущей раскладки.
 class MenuFrost extends Control:
 	static var _contours_by_path: Dictionary = {}
+	const FLAKE_ATLAS: Texture2D = preload("res://assets/weather/snow_crystal_sheet_v2.png")
 	var particle_count := 34
+	var wind := 0.19
 	var surfaces: Array[TextureRect] = []
 	var contours: Dictionary = {}
 	var flakes: Array[Vector4] = []
 	var settled: Array[Vector4] = []
+	var settled_frames: PackedInt32Array = PackedInt32Array()
+	var settled_angles: PackedFloat32Array = PackedFloat32Array()
 	var targets: Array[TextureRect] = []
 	var time := 0.0
 
@@ -107,16 +111,19 @@ class MenuFrost extends Control:
 			frames.append(_rect(surface) if surface.is_visible_in_tree() else Rect2())
 		if flakes.is_empty():
 			for i in range(particle_count):
-				flakes.append(Vector4(randf() * size.x, randf() * size.y, randf_range(38.0, 98.0), randf_range(1.1, 3.5)))
+				flakes.append(Vector4(randf() * size.x, randf() * size.y, randf_range(28.0, 74.0), randf_range(0.72, 1.65)))
 		for i in range(settled.size() - 1, -1, -1):
 			settled[i].w -= delta
 			if settled[i].w <= 0.0:
 				settled.remove_at(i)
+				settled_frames.remove_at(i)
+				settled_angles.remove_at(i)
 				targets.remove_at(i)
 		for i in range(flakes.size()):
 			var f := flakes[i]
 			var prior := f.y
-			f.x = fposmod(f.x + (12.0 + sin(time * 1.7 + float(i)) * 26.0) * delta, size.x)
+			var gust := wind * 46.0 + sin(time * 0.43 + float(i) * 0.31) * 18.0 + sin(time * 0.91 + float(i)) * 5.0
+			f.x = fposmod(f.x + gust * delta, size.x)
 			f.y += f.z * delta
 			if i % 3 == 0:
 				for n in surfaces.size():
@@ -129,7 +136,9 @@ class MenuFrost extends Control:
 					var top := edge[clampi(int(u * edge.size()), 0, edge.size() - 1)]
 					var landing := frame.position.y + frame.size.y * top
 					if top < 0.8 and prior < landing and f.y >= landing:
-						settled.append(Vector4(u, top, f.w, randf_range(3.5, 8.0)))
+						settled.append(Vector4(u, top, f.w * 1.7, randf_range(3.5, 8.0)))
+						settled_frames.append(randi_range(0, 15))
+						settled_angles.append(randf_range(-0.45, 0.45))
 						targets.append(surface)
 						f.y = size.y + 10.0
 						break
@@ -140,22 +149,21 @@ class MenuFrost extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		for f in flakes:
-			var at := Vector2(f.x, f.y)
-			var frost := Color(0.86, 0.93, 1.0, 0.62 + 0.08 * sin(f.x))
-			if f.w > 2.7:
-				for arm in range(3):
-					var axis := Vector2.RIGHT.rotated(arm * TAU / 6.0 + time * 0.25 + f.z) * f.w
-					draw_line(at - axis, at + axis, frost, 1.25, true)
-			else:
-				draw_circle(at, f.w, frost, true, -1.0, true)
 		for i in range(settled.size()):
 			if not targets[i].is_visible_in_tree():
 				continue
 			var grain := settled[i]
 			var frame := _rect(targets[i])
 			var at := frame.position + Vector2(grain.x, grain.y) * frame.size
-			draw_circle(at, grain.z, Color(0.86, 0.93, 1.0, 0.82 * minf(1.0, grain.w)), true, -1.0, true)
+			var cell := FLAKE_ATLAS.get_width() / 4
+			var cell_id := settled_frames[i]
+			var source := Rect2i((cell_id % 4) * cell, (cell_id / 4) * cell, cell, cell)
+			var diameter := grain.z * 2.0
+			draw_set_transform(at, settled_angles[i], Vector2.ONE)
+			draw_texture_rect_region(FLAKE_ATLAS,
+				Rect2(Vector2(-diameter * 0.5, -diameter * 0.5), Vector2.ONE * diameter), source,
+				Color(0.90, 0.96, 1.0, 0.82 * minf(1.0, grain.w)))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func screen_id() -> String:
@@ -198,14 +206,14 @@ func build() -> void:
 	_frost.name = "MenuForegroundSnow"
 	_frost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_frost.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if not Save.simplified_graphics:
-		_menu_snow = WeatherOverlay.new()
-		_menu_snow.name = "MenuSnow"
-		_menu_snow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_menu_snow.modulate.a = 0.62
-		add_child(_menu_snow)
-		move_child(_menu_snow, 0)
-		_menu_snow.apply({"active": true, "precip": Weather.Precip.SNOW, "power": 0.36, "wind": 0.19}, 0.78)
+	_menu_snow = WeatherOverlay.new()
+	_menu_snow.name = "MenuSnow"
+	_menu_snow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_snow.modulate.a = 0.62 if not Save.simplified_graphics else 0.42
+	add_child(_menu_snow)
+	move_child(_menu_snow, 0)
+	_menu_snow.apply({"active": true, "precip": Weather.Precip.SNOW,
+		"power": 0.36 if not Save.simplified_graphics else 0.18, "wind": 0.19}, 0.78)
 	body.add_theme_constant_override("separation", 6)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -550,16 +558,8 @@ func _footer_tile(label: String, node_name: String) -> Button:
 
 
 func _menu_shortcut(kind: String, node_name: String, label: String, action: StringName) -> Button:
-	var b := W.button("", &"Compact", 48)
+	var b := W.icon_button(kind, label)
 	b.name = node_name
-	b.custom_minimum_size = Vector2(64, 52)
-	b.tooltip_text = label
-	b.accessibility_name = label
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	b.add_child(center)
-	center.add_child(Glyph.make(kind, 31.0, ThemeFactory.BONE))
 	b.pressed.connect(func() -> void: emit_intent(action))
 	return b
 

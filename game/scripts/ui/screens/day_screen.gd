@@ -6,18 +6,21 @@ extends Screen
 
 var journal_button: Button
 var diary_button: Button
+var _journal_row: Control
+var _compact_field_hud := false
 var supplies: SuppliesBadge
 var supply_info_button: Button
 var _supply_row: HBoxContainer
 var _question_prompt_open := false
 var _pending_question: ChatLine
+var _pending_questions: Array[ChatLine] = []
 var _question_button: Button
 var _contact_hint: Label
 var _guide_contact: Control
 var _guide_target: VillagerFigure
 var _guide_contact_copy: Label
 
-const ACTION_HEIGHT := 50
+const ACTION_HEIGHT := ThemeFactory.TOUCH
 
 
 func screen_id() -> String:
@@ -25,7 +28,7 @@ func screen_id() -> String:
 
 
 func field_ratio() -> float:
-	return 0.82
+	return 1.0
 
 
 ## Под полем остаётся только строка журнала.
@@ -33,18 +36,25 @@ func min_content_ratio() -> float:
 	return 0.04
 
 
-## Высота поля считается по фактическому размеру строки журнала и всех кнопок под ней.
-## На коротком экране карта сжимается первой, освобождая место для управления.
+## Карта продолжается за компактной панелью управления у нижнего края.
 func field_height(h: float) -> float:
 	var sep := float(chrome.get_theme_constant("separation")) if chrome != null else 18.0
 	var bar := 0.0
 	if chrome != null and chrome.get_child_count() > 0 and title() != "":
 		bar = (chrome.get_child(0) as Control).get_combined_minimum_size().y
-	var body_min := body.get_combined_minimum_size().y if body != null else float(ThemeFactory.COMPACT_TOUCH)
-	var reserved := bar + body_min + footer.get_combined_minimum_size().y + 3.0 * sep + 8.0
-	if is_instance_valid(_supply_row):
-		reserved += _supply_row.get_combined_minimum_size().y + sep
-	return maxf(1.0, h - reserved)
+	var supplies_h := _supply_row.get_combined_minimum_size().y if is_instance_valid(_supply_row) else 0.0
+	var gaps := sep * (2.0 if supplies_h > 0.0 else 1.0)
+	return maxf(1.0, h - bar - supplies_h - gaps - 8.0)
+
+
+func field_overlays_controls() -> bool:
+	return true
+
+
+func field_camera_inset() -> float:
+	if not is_instance_valid(field_hud_panel):
+		return 0.0
+	return maxf(field_hud_panel.size.y, field_hud_panel.get_combined_minimum_size().y) + 24.0
 
 
 func title() -> String:
@@ -57,7 +67,9 @@ func mood() -> Vector2:
 
 func build() -> void:
 	Diag.step("день-экран: сборка")
+	_compact_field_hud = Nav.host.size.y < 900.0
 	footer.add_theme_constant_override("separation", 4)
+	body.add_theme_constant_override("separation", 8)
 	if _title_label != null:
 		_title_label.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
 	if _clock != null:
@@ -68,35 +80,30 @@ func build() -> void:
 		back.add_theme_font_size_override("font_size", ThemeFactory.fs(12))
 	enable_field_taps()
 	if field_spacer != null:
-		_supply_row = W.hbox(7)
+		_supply_row = W.hbox(4)
 		_supply_row.name = "SupplyRow"
 		chrome.add_child(_supply_row)
 		chrome.move_child(_supply_row, field_spacer.get_index())
 		_supply_row.minimum_size_changed.connect(_fit_field_spacer)
 		supplies = SuppliesBadge.new()
 		_supply_row.add_child(supplies)
-		supply_info_button = W.button("?", &"Compact", 48)
+		supply_info_button = W.icon_button("info", L.t("supply.info.title"))
 		supply_info_button.name = "SupplyInfo"
-		supply_info_button.tooltip_text = L.t("supply.info.title")
-		supply_info_button.accessibility_name = L.t("supply.info.title")
-		supply_info_button.custom_minimum_size = Vector2(48, 48)
 		supply_info_button.pressed.connect(func() -> void: InfoSheet.open(self, _supply_info()))
 		_supply_row.add_child(supply_info_button)
-		var labels_button := W.button("", &"Compact", 48)
+		var labels_button := W.icon_button("map", L.t("day.map_labels"))
 		labels_button.name = "MapLabels"
-		labels_button.custom_minimum_size = Vector2(48, 48)
 		labels_button.tooltip_text = L.t("day.map_labels")
 		labels_button.accessibility_name = labels_button.tooltip_text
 		labels_button.toggle_mode = true
 		labels_button.set_pressed_no_signal(Nav.village.show_all_markers)
-		var labels_icon := Glyph.make("map", 24)
-		labels_icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-		labels_icon.position = Vector2(-12, -12)
-		labels_button.add_child(labels_icon)
+		var labels_icon := labels_button.find_child("ButtonIcon", true, false) as Control
 		labels_button.toggled.connect(func(selected: bool) -> void:
 			Nav.village.set_map_markers(selected)
-			labels_icon.modulate = ThemeFactory.LAMP if selected else Color.WHITE)
-		labels_icon.modulate = ThemeFactory.LAMP if labels_button.button_pressed else Color.WHITE
+			if labels_icon != null:
+				labels_icon.modulate = ThemeFactory.LAMP if selected else Color.WHITE)
+		if labels_icon != null:
+			labels_icon.modulate = ThemeFactory.LAMP if labels_button.button_pressed else Color.WHITE
 		_supply_row.add_child(labels_button)
 		update_supplies()
 	var jr := W.hbox(10)
@@ -117,7 +124,7 @@ func build() -> void:
 	diary_timer.timeout.connect(_refresh_diary_badge)
 	add_child(diary_timer)
 	_refresh_diary_badge()
-	var legend := W.button("?", &"Compact", ACTION_HEIGHT)
+	var legend := W.icon_button("info", L.t("legend.btn"))
 	legend.name = "MarksLegend"
 	legend.tooltip_text = L.t("legend.btn")
 	legend.accessibility_name = L.t("legend.btn")
@@ -125,7 +132,10 @@ func build() -> void:
 	legend.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	legend.pressed.connect(marks_legend)
 	jr.add_child(legend)
+	_journal_row = jr
 	body.add_child(jr)
+	if _compact_field_hud and m.player().alive:
+		_journal_row.hide()
 	_update_journal()
 	if not Nav.chapter_guides() and Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact:
 		_contact_hint = W.label(SocialContent.narrative_ui("first_goal"), &"Hint")
@@ -137,34 +147,54 @@ func build() -> void:
 		skip.pressed.connect(func() -> void: commit(Intent.END_DAY))
 		footer.add_child(skip)
 		return
-	_question_button = W.wrap(W.button("", &"Row", ACTION_HEIGHT))
+	_question_button = W.wrap(W.button("", &"RowOn", ACTION_HEIGHT))
 	_question_button.name = "AnswerResident"
 	_question_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_question_button.hide()
 	_question_button.pressed.connect(_open_resident_question)
-	body.add_child(_question_button)
-	_question_button.visibility_changed.connect(_fit_field_spacer)
+	if field_hud_stack != null and not _compact_field_hud:
+		add_field_hud_priority(_question_button)
+	else:
+		body.add_child(_question_button)
 
 	Diag.step("день-экран: чат готов, кнопки")
-	var qb: Array[Button] = []
-	for spec: Array in [[L.t("day.say"), _write_flow], [L.t("day.invite"), _invite_flow], [L.t("day.accuse"), _accuse_flow]]:
-		var q := W.button(spec[0], &"Compact", ACTION_HEIGHT)
-		q.add_theme_font_size_override("font_size", ThemeFactory.fs(13))
-		var cb: Callable = spec[1]
-		q.pressed.connect(func() -> void: cb.call())
-		qb.append(q)
-	footer.add_child(_action_grid(qb, 3, "PrimaryActions"))
-
 	var rb: Array[Button] = []
 	var more := W.button(L.t("day.actions"), &"Compact", ACTION_HEIGHT)
-	more.name = "DayMoreActions"
-	more.pressed.connect(_other_actions)
+	more.name = "DayActions"
+	more.pressed.connect(_open_day_actions)
 	rb.append(more)
 	var ready_btn := W.button(L.t("day.ready"), &"RowOn", ACTION_HEIGHT)
 	ready_btn.name = "Ready"
 	ready_btn.pressed.connect(_ready_flow)
 	rb.append(ready_btn)
-	footer.add_child(_action_grid(rb, mini(rb.size(), 3), "PhaseActions"))
+	footer.add_child(_action_grid(rb, 2, "DayActionsRow"))
+
+
+func _open_day_actions() -> void:
+	var actions := PackedStringArray([L.t("day.say"), L.t("day.invite"), L.t("day.accuse"), L.t("day.defend")])
+	var action_ids := PackedStringArray(["say", "invite", "accuse", "defend"])
+	if m.can_meeting(m.player()):
+		actions.append(L.t("day.bell"))
+		action_ids.append("meeting")
+	if _compact_field_hud:
+		actions.append(L.t("day.journal"))
+		action_ids.append("journal")
+		actions.append(L.t("day.diary"))
+		action_ids.append("diary")
+		actions.append(L.t("legend.btn"))
+		action_ids.append("legend")
+	var selected: int = await ActionSheet.ask(self, L.t("day.actions"), actions)
+	if not is_inside_tree() or selected < 0 or selected >= action_ids.size():
+		return
+	match action_ids[selected]:
+		"say": _write_flow()
+		"invite": _invite_flow()
+		"accuse": _accuse_flow()
+		"defend": _defend()
+		"meeting": _meeting_flow()
+		"journal": open_journal()
+		"diary": open_diary()
+		"legend": marks_legend()
 
 
 func _other_actions() -> void:
@@ -307,6 +337,10 @@ func _clear_contact_guide() -> void:
 func _exit_tree() -> void:
 	if _question_prompt_open:
 		Game.release(&"dialog")
+	for question: ChatLine in _pending_questions:
+		_set_question_speaker_focus(question, false)
+	_pending_questions.clear()
+	_pending_question = null
 	if is_instance_valid(_guide_target):
 		_guide_target.set_highlight(false)
 
@@ -323,7 +357,7 @@ func update_supplies() -> void:
 
 
 func _supply_info() -> Array:
-	var out: Array = [["", L.t("supply.info.title")]]
+	var out: Array = [["", L.t("supply.info.title")], ["info", L.t("supply.info.campaign")]]
 	if m != null:
 		out.append_array(m.resource_info_lines())
 	return out
@@ -339,7 +373,15 @@ func hint_text() -> String:
 
 func hint_target() -> Rect2:
 	var f := field_rect_local()
-	return Rect2(Vector2(f.get_center().x, f.end.y - 30.0), Vector2.ZERO)
+	var target_y := f.end.y - 30.0
+	if is_instance_valid(field_hud_panel) and field_hud_panel.is_visible_in_tree():
+		target_y = minf(target_y, field_hud_panel.position.y - 24.0)
+	return Rect2(Vector2(f.get_center().x, target_y), Vector2.ZERO)
+
+
+func hint_bounds() -> Rect2:
+	var f := field_rect_local()
+	return f.grow(-8.0) if f.size.x > 16.0 and f.size.y > 16.0 else Rect2(Vector2.ZERO, size)
 
 
 func hint_below() -> bool:
@@ -354,25 +396,69 @@ func on_clock_expired() -> void:
 func append_line(line: ChatLine) -> void:
 	_update_journal()
 	if line.asks_player and line.speaker != null and is_instance_valid(_question_button):
-		_pending_question = line
-		_question_button.text = SocialContent.question_title(line.speaker.name)
-		if body.size.x > 0.0:
-			_question_button.size.x = body.size.x
-		_question_button.show()
+		if not _pending_questions.has(line):
+			_pending_questions.append(line)
+			if _pending_question == null:
+				_show_next_resident_question()
+			else:
+				_refresh_question_notice()
 
 
 func _open_resident_question() -> void:
 	if _pending_question == null or _question_prompt_open:
 		return
 	var current := _pending_question
-	_pending_question = null
-	_question_button.hide()
-	_answer_npc_question(current)
+	var answered: bool = await _answer_npc_question(current)
+	if answered and _pending_question == current:
+		_set_question_speaker_focus(current, false)
+		_pending_questions.erase(current)
+		_pending_question = null
+		_show_next_resident_question()
 
 
-func _answer_npc_question(line: ChatLine) -> void:
-	if not is_inside_tree() or m == null or line.speaker == null or m.phase != Match.Phase.DAY:
+func _show_next_resident_question() -> void:
+	if _pending_questions.is_empty():
+		_pending_question = null
+		_question_button.hide()
 		return
+	_pending_question = _pending_questions[0]
+	_set_question_speaker_focus(_pending_question, true)
+	_refresh_question_notice()
+	if body.size.x > 0.0:
+		_question_button.size.x = body.size.x
+	_question_button.show()
+
+
+func _refresh_question_notice() -> void:
+	if _pending_question == null or not is_instance_valid(_question_button):
+		return
+	_question_button.text = SocialContent.question_title(_pending_question.speaker.name) if _compact_field_hud else _question_button_text(_pending_question)
+	if _pending_questions.size() > 1 and not _compact_field_hud:
+		_question_button.text += "\n" + L.t("day.questions_waiting", {"n": _pending_questions.size() - 1})
+	if _compact_field_hud:
+		_question_button.custom_minimum_size.y = ACTION_HEIGHT
+	_question_button.accessibility_name = _question_button.text
+	_question_button.tooltip_text = _question_button.text
+
+
+func _question_button_text(line: ChatLine) -> String:
+	var excerpt := line.text.strip_edges().replace("\n", " ")
+	if excerpt.length() > 92:
+		excerpt = excerpt.substr(0, 89).strip_edges() + "…"
+	return SocialContent.question_title(line.speaker.name) + "\n«" + excerpt + "»"
+
+
+func _set_question_speaker_focus(line: ChatLine, focused: bool) -> void:
+	if line == null or line.speaker == null or not is_instance_valid(line.speaker) or not is_instance_valid(Nav.village):
+		return
+	var figure: VillagerFigure = Nav.village.crowd.figures.get(line.speaker.id)
+	if is_instance_valid(figure):
+		figure.set_highlight(focused)
+
+
+func _answer_npc_question(line: ChatLine) -> bool:
+	if not is_inside_tree() or m == null or line.speaker == null or m.phase != Match.Phase.DAY:
+		return false
 	_question_prompt_open = true
 	Game.hold(&"dialog")
 	# после утраты — свои ответы: оправдаться, извиниться, промолчать (TASK-010)
@@ -382,16 +468,17 @@ func _answer_npc_question(line: ChatLine) -> void:
 	Game.release(&"dialog")
 	_question_prompt_open = false
 	if answer.is_empty() or not is_inside_tree() or m == null or m.phase != Match.Phase.DAY:
-		return
+		return false
 	var answer_kind := quick.find(answer)
 	emit_intent(Intent.QUESTION_REPLY, {"id": line.speaker.id, "kind": line.question_kind,
 		"answer": answer, "answer_kind": answer_kind})
+	return true
 
 
 func _refresh_diary_badge() -> void:
 	if not is_instance_valid(diary_button) or m == null:
 		return
-	var unread := DiarySheet.signature(m, director) != Game.diary_seen_signature
+	var unread := DiarySheet.signature(m, director) != Save.diary_seen_signature
 	diary_button.text = L.t("day.diary") + (" •" if unread else "")
 
 

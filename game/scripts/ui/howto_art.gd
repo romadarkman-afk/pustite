@@ -3,7 +3,6 @@ extends Control
 ## Картинка для «Как играть»: те же фигурки, дома, обереги и значки, что в игре.
 ## kind: day, night, door, talisman, marks, jobs, events, roles, campaign.
 
-const COVER_PATH := "res://assets/ui/campaign_cover.png"
 const CHARMS: PackedStringArray = ["talisman", "talisman_cracked", "talisman_broken"]
 
 var kind: String = "day"
@@ -12,7 +11,6 @@ var _glyphs: Array[Glyph] = []
 var _font: Font
 var _book: LookBook
 var _t := 0.0
-var _cover: Texture2D
 var _ground: Texture2D
 var _building: Texture2D
 
@@ -90,9 +88,9 @@ func _build() -> void:
 			for g: String in ["fog", "moon", "quiet", "rain"]:
 				_add_glyph(g)
 		"roles":
-			_add_glyph("bell")
-		"campaign":
-			_cover = load(COVER_PATH) as Texture2D if ResourceLoader.exists(COVER_PATH) else null
+			_add_glyph("mark_eye")
+			_add_glyph("heal")
+			_add_glyph("people")
 
 
 func _add_glyph(g: String) -> void:
@@ -138,13 +136,12 @@ func _layout() -> void:
 		"roles":
 			for i in range(figures.size()):
 				figures[i].position = Vector2(w * (0.20 + 0.30 * i), h * 0.76)
-			if not _glyphs.is_empty():
-				_glyphs[0].size = Vector2(64, 64)
-				_glyphs[0].position = Vector2(w * 0.5 - 32.0, 6.0)
+			for i in range(_glyphs.size()):
+				_glyphs[i].size = Vector2(44, 44)
+				_glyphs[i].position = Vector2(w * (0.20 + 0.30 * i) - 22.0, h * 0.12)
 		"campaign":
-			figures[0].position = Vector2(w * 0.62, h * 0.76)
-			figures[1].position = Vector2(w * 0.77, h * 0.76)
-			figures[2].position = Vector2(w * 0.92, h * 0.76)
+			for i in range(figures.size()):
+				figures[i].position = Vector2(w * (0.20 + 0.30 * i), h * 0.76)
 	queue_redraw()
 
 
@@ -190,6 +187,7 @@ func _draw() -> void:
 			var door_size := _building.get_size()
 			door_size *= minf(w * 0.27 / door_size.x, h * 0.53 / door_size.y)
 			draw_texture_rect(_building, Rect2(Vector2((w - door_size.x) * 0.5, h * 0.75 - door_size.y), door_size), false)
+			_speech(Vector2(w * 0.5, h * 0.42), L.t("howto.art_door"))
 
 		"talisman":
 			# те же обереги, что у двери в игре: целый, треснувший, расколотый
@@ -201,11 +199,37 @@ func _draw() -> void:
 		"jobs":
 			_draw_job_examples()
 		"campaign":
-			if _cover != null:
-				var cover_size := _cover.get_size()
-				cover_size *= minf(w * 0.49 / cover_size.x, h * 0.84 / cover_size.y)
-				draw_texture_rect(_cover, Rect2(Vector2(w * 0.06, (h - cover_size.y) * 0.5), cover_size), false)
+			_draw_campaign_track()
 	draw_style_box(corner, Rect2(Vector2.ZERO, size))
+
+
+## Кампания показана по её реальной структуре: сезоны, четыре акта и три главы в каждом.
+func _draw_campaign_track() -> void:
+	var w := size.x
+	var title := "%d глав · %d акта" % [Campaign.ORDER.size(), Campaign.ACTS.size()]
+	draw_string(_font, Vector2(0, 18), title, HORIZONTAL_ALIGNMENT_CENTER, w, 14, ThemeFactory.BONE)
+	var gap := 5.0
+	var card_width := (w - 24.0 - gap * 3.0) / 4.0
+	for i in range(Campaign.ACTS.size()):
+		var act: Dictionary = Campaign.ACTS[i]
+		var chapters: Array = act.get("chapters", [])
+		var chapter := Campaign.chapter(String(chapters[0])) if not chapters.is_empty() else {}
+		var world: Dictionary = chapter.get("world", {})
+		var season := String(world.get("season", "summer"))
+		var r := Rect2(12.0 + i * (card_width + gap), 24.0, card_width, 42.0)
+		PhotoArt.panel(self, r, &"leather", Color(1.08, 0.93, 0.78))
+		var label := L.t("camp.season." + season)
+		var label_size := 11
+		while label_size > 8 and _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x > r.size.x - 6.0:
+			label_size -= 1
+		draw_string(_font, Vector2(r.position.x, r.position.y + 13.0), label,
+			HORIZONTAL_ALIGNMENT_CENTER, r.size.x, label_size, ThemeFactory.BONE)
+		var center_y := r.end.y - 8.0
+		var span := r.size.x * 0.52
+		for chapter_i in range(chapters.size()):
+			var x := r.get_center().x + (float(chapter_i) - float(chapters.size() - 1) * 0.5) * span
+			draw_circle(Vector2(x, center_y + 1.0), 3.5, Color(0.04, 0.035, 0.03, 0.72))
+			draw_circle(Vector2(x, center_y), 2.6, ThemeFactory.LAMP_D)
 
 
 ## Статус вынесен в свободный промежуток над жителями, чтобы не закрывать их силуэты.

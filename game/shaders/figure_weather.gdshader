@@ -11,6 +11,8 @@ uniform float strength = 0.0;
 uniform float frost : hint_range(0.0, 1.0) = 0.0;
 uniform float wet : hint_range(0.0, 1.0) = 0.0;
 uniform float night : hint_range(0.0, 1.0) = 0.0;
+uniform float fog_strength : hint_range(0.0, 0.7) = 0.0;
+uniform vec4 fog_tint : source_color = vec4(0.72, 0.77, 0.80, 1.0);
 
 // 4) Живая сетка. Фотография целая, поэтому сетка гнёт только то, что гнётся у человека:
 // ноги качаются вокруг тазобедренных суставов, верх корпуса клонится вокруг пояса, голова поворачивается вокруг шеи.
@@ -124,5 +126,6 @@ void fragment() {
 		float rim = wet * c.a * smoothstep(0.35, 1.0, topness) * (0.4 + 0.6 * grain);
 		c.rgb += vec3(0.62, 0.74, 0.88) * rim * 0.45;
 	}
+	c.rgb = mix(c.rgb, fog_tint.rgb, clamp(fog_strength, 0.0, 0.7));
 	COLOR = c;
 }

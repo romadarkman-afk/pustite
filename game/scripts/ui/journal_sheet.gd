@@ -33,6 +33,22 @@ static func line_row(line: ChatLine) -> Control:
 	return row
 
 
+static func purpose_text() -> String:
+	var copy := {
+		"ru": "Все реплики партии, включая твои слова. Сводка истории и сведений о жителях находится в дневнике.",
+		"en": "Every line from this match, including yours. The diary holds the story and what is known about residents.",
+		"de": "Alle Gespräche dieser Partie, auch deine. Die Tagebuchseite sammelt Geschichte und Wissen über Bewohner.",
+		"fr": "Toutes les répliques de la partie, y compris les tiennes. Le journal conserve l’histoire et les faits connus sur les habitants.",
+		"es": "Todas las frases de esta partida, incluidas las tuyas. El diario reúne la historia y lo que se sabe de los habitantes.",
+		"pt": "Todas as falas desta partida, incluindo as suas. O diário reúne a história e o que se sabe sobre os moradores.",
+		"tr": "Bu oyundaki tüm konuşmalar, seninkiler de dâhil. Günlükte hikâye ve köylüler hakkında bilinenler bulunur.",
+		"hi": "इस मुकाबले की सभी बातें, आपकी कही बातें भी। कहानी और ग्रामीणों की जानकारी डायरी में है।",
+		"vi": "Toàn bộ lời thoại trong ván này, kể cả lời của bạn. Nhật ký lưu câu chuyện và thông tin về dân làng.",
+		"zh": "本局的全部对话，包括你说的话。故事和村民信息收录在日记中。"
+	}
+	return String(copy.get(L.code, copy.en))
+
+
 func _build(lines: Array[ChatLine]) -> void:
 	Diag.step("журнал: открыт")
 	_hold_key = StringName("journal_%d" % get_instance_id())
@@ -57,6 +73,7 @@ func _build(lines: Array[ChatLine]) -> void:
 	var box := W.vbox(10)
 	sheet.add_child(box)
 	box.add_child(W.label(L.t("journal.head"), &"Hint"))
+	box.add_child(W.label(purpose_text(), &"Small"))
 	var sc := TouchScroll.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.custom_minimum_size = Vector2(0, maxf(160.0, (get_parent() as Control).size.y * 0.6))

@@ -7,7 +7,7 @@ extends Node
 const TEST_FLAGS: PackedStringArray = ["--sim", "--flow", "--layout", "--lifecycle", "--field", "--crowd",
 	"--bubbles", "--marks", "--input", "--hints", "--difficulty", "--howto", "--night", "--eyes", "--lights", "--checkpoint", "--sound",
 	"--village", "--talisman", "--bell", "--events", "--mimic", "--sabotage", "--box", "--roles",
-	"--meeting", "--tunnel", "--diary", "--recap", "--folk", "--loc", "--access", "--daily",
+	"--meeting", "--tunnel", "--diary", "--resource-art", "--recap", "--folk", "--loc", "--access", "--daily",
 	"--cosmetics", "--adapt", "--display", "--gestures", "--storage", "--save"]
 
 var test_scope := ""

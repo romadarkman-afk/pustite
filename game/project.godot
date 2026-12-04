@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Пустите"
 config/description="Социальная дедукция с убежищами"
-config/version="0.71.42"
+config/version="0.71.43"
 run/main_scene="res://scenes/boot.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.6", "GL Compatibility")
@@ -54,6 +54,7 @@ common/drop_mouse_on_gui_input_disabled=true
 
 [input_devices]
 
+pointing/emulate_mouse_from_touch=true
 pointing/emulate_touch_from_mouse=true
 
 [internationalization]

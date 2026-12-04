@@ -5,16 +5,18 @@ extends Control
 ## старожила (если старожил — ты). Открывается кнопкой «Дневник» днём и на голосовании.
 
 var list: VBoxContainer
+var _scroll: TouchScroll
 var cards: Dictionary[int, Control] = {}     ## для самотестов: карточка жителя по id
 var _closed := false
 var _hold_key: StringName
+var _pending_signature := ""
+var _read_complete := false
 
 
 static func open(parent: Control, m: Match, d: Director) -> DiarySheet:
 	var s := DiarySheet.new()
 	parent.add_child(s)
 	s._build(m, d)
-	Game.diary_seen_signature = signature(m, d)
 	return s
 
 
@@ -67,6 +69,22 @@ static func story_heading() -> String:
 		"fr": "Histoire de la campagne", "es": "Historia de la campaña", "pt": "História da campanha",
 		"tr": "Seferin hikâyesi", "hi": "अभियान की कहानी", "vi": "Câu chuyện chiến dịch", "zh": "战役故事"}
 	return String(titles.get(L.code, titles.en))
+
+
+static func purpose_text() -> String:
+	var copy := {
+		"ru": "История кампании и сводка того, что известно о жителях. Улики можно сравнить в отдельной тетради.",
+		"en": "Campaign story and a summary of what is known about residents. Compare clues in the separate cluebook.",
+		"de": "Geschichte der Kampagne und bekannte Informationen über die Bewohner. Hinweise kannst du im separaten Buch vergleichen.",
+		"fr": "Histoire de la campagne et résumé des faits connus sur les habitants. Les indices se comparent dans le carnet séparé.",
+		"es": "Historia de la campaña y resumen de lo que se sabe de los habitantes. Compara pistas en el cuaderno aparte.",
+		"pt": "História da campanha e resumo do que se sabe sobre os moradores. Compare pistas no caderno separado.",
+		"tr": "Seferin hikâyesi ve köylüler hakkında bilinenlerin özeti. İpuçlarını ayrı kanıt defterinde karşılaştır.",
+		"hi": "अभियान की कहानी और ग्रामीणों के बारे में ज्ञात बातों का सार। सुरागों की तुलना अलग सुराग-पुस्तिका में करें।",
+		"vi": "Câu chuyện chiến dịch và tóm tắt thông tin về dân làng. So sánh manh mối trong sổ riêng.",
+		"zh": "战役故事与村民已知信息摘要。线索可在独立的线索册中对照。"
+	}
+	return String(copy.get(L.code, copy.en))
 
 
 ## Новые решения переводим в понятные записи для русской версии.
@@ -168,6 +186,7 @@ static func facts(m: Match, d: Director, v: Villager) -> PackedStringArray:
 
 func _build(m: Match, d: Director) -> void:
 	Diag.step("дневник: открыт")
+	_pending_signature = signature(m, d)
 	_hold_key = StringName("diary_%d" % get_instance_id())
 	Game.hold(_hold_key)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -193,6 +212,7 @@ func _build(m: Match, d: Director) -> void:
 	var box := W.vbox(10)
 	sheet.add_child(box)
 	box.add_child(W.label(L.t("diary.head"), &"Hint"))
+	box.add_child(W.label(purpose_text(), &"Small"))
 	if not Save.hint_seen("diary_clues"):
 		box.add_child(W.label(L.t("clue.hint"), &"Small"))
 		Save.mark_hint("diary_clues")
@@ -205,15 +225,15 @@ func _build(m: Match, d: Director) -> void:
 		ClueBook.open(parent, m, parent as Screen))
 	box.add_child(clues_b)
 	box.add_child(W.label(SocialContent.case_title(m.case_id), &"Body"))
-	var sc := TouchScroll.new()
-	sc.name = "DiaryScroll"
-	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	sc.custom_minimum_size = Vector2(0, maxf(160.0, host.size.y * 0.32))
+	_scroll = TouchScroll.new()
+	_scroll.name = "DiaryScroll"
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.custom_minimum_size = Vector2(0, maxf(160.0, host.size.y * 0.32))
 	list = W.vbox(10)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(list)
-	box.add_child(sc)
+	_scroll.add_child(list)
+	box.add_child(_scroll)
 	var story := story_lines(m)
 	if not story.is_empty():
 		var history_card := W.panel(&"Page")
@@ -249,11 +269,39 @@ func _build(m: Match, d: Director) -> void:
 	close_b.name = "DiaryClose"
 	close_b.pressed.connect(close)
 	box.add_child(close_b)
+	call_deferred("_watch_diary_scroll")
+
+
+func _watch_diary_scroll() -> void:
+	if not is_instance_valid(_scroll):
+		return
+	var bar := _scroll.get_v_scroll_bar()
+	if not bar.value_changed.is_connected(_check_read_complete):
+		bar.value_changed.connect(_check_read_complete)
+	_check_read_complete()
+
+
+func _check_read_complete(_value: float = -1.0) -> void:
+	if _read_complete or not is_instance_valid(_scroll):
+		return
+	var bar := _scroll.get_v_scroll_bar()
+	var bottom := maxf(0.0, bar.max_value - bar.page)
+	if bar.max_value <= bar.page + 1.0 or float(_scroll.scroll_vertical) >= bottom - 2.0:
+		_read_complete = true
+		set_process(false)
+		Game.diary_seen_signature = _pending_signature
+		if Save.diary_seen_signature != _pending_signature:
+			Save.diary_seen_signature = _pending_signature
+			Save.flush()
+		var parent := get_parent()
+		if parent is DayScreen:
+			(parent as DayScreen)._refresh_diary_badge()
 
 
 func close() -> void:
 	if _closed:
 		return
+	_check_read_complete()
 	_closed = true
 	Game.release(_hold_key)
 	Diag.step("дневник: закрыт")
