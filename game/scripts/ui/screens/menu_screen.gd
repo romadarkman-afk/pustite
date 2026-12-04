@@ -468,10 +468,12 @@ func _mode_tile(heading: String, detail: String, node_name: String, variation: S
 	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
 		button.add_theme_stylebox_override(state, clear_style)
 	var focus_ring := StyleBoxFlat.new()
-	focus_ring.bg_color = Color.TRANSPARENT
-	focus_ring.border_color = Color(ThemeFactory.LAMP, 0.76)
+	# Фокус обозначаем мягким светлым фоном: контрастная золотая рамка
+	# на снежных заклёпках плакетки выглядела как четыре жёлтых артефакта.
+	focus_ring.bg_color = Color(ThemeFactory.BONE, 0.10)
+	focus_ring.border_color = Color.TRANSPARENT
 	focus_ring.set_corner_radius_all(7)
-	focus_ring.set_border_width_all(2)
+	focus_ring.set_border_width_all(0)
 	button.add_theme_stylebox_override(&"focus", focus_ring)
 	var plaque := TextureRect.new()
 	plaque.name = "Plaque"
@@ -486,9 +488,9 @@ func _mode_tile(heading: String, detail: String, node_name: String, variation: S
 	if _frost != null and not disabled and node_name != "MoreOption":
 		_frost.watch(plaque)
 	if not disabled:
-		button.mouse_entered.connect(func() -> void: _wood_motion(plaque, 1.012, Color(1.10, 1.05, 0.94)))
+		button.mouse_entered.connect(func() -> void: _wood_motion(plaque, 1.006, Color(1.035, 1.02, 1.0)))
 		button.mouse_exited.connect(func() -> void: _wood_motion(plaque, 1.0, Color.WHITE))
-		button.focus_entered.connect(func() -> void: _wood_motion(plaque, 1.012, Color(1.10, 1.05, 0.94)))
+		button.focus_entered.connect(func() -> void: _wood_motion(plaque, 1.006, Color(1.035, 1.02, 1.0)))
 		button.focus_exited.connect(func() -> void: _wood_motion(plaque, 1.0, Color.WHITE))
 		button.button_down.connect(func() -> void: _wood_motion(plaque, 0.968, Color(0.78, 0.71, 0.60)))
 		button.button_up.connect(func() -> void: _wood_motion(plaque, 1.0, Color.WHITE))

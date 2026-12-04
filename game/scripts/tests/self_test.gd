@@ -1297,6 +1297,14 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 	ok += _expect(fails, ps != null and String(Game.chapter.get("id", "")) == "a1c2" and not ps._beat_text.text.is_empty()
 		and ps._cast.find_child("Goals", true, false) != null,
 		"вторая глава началась без своей сцены и целей")
+	ok += _expect(fails, ps != null and ps._cast.find_child("CampaignContext", true, false) != null
+		and ps._cast.find_child("ChapterRole", true, false) == null
+		and ps._cast.find_child("LobbyFacts", true, false) != null
+		and not (ps._cast.find_child("LobbyFacts", true, false) as Control).visible
+		and _all_text(ps).contains(L.t("camp.a1c2.title"))
+		and not _all_text(ps).contains(L.t("prologue.human"))
+		and not _all_text(ps).contains(L.t("prologue.upyr")),
+		"пролог продолжения кампании назначает случайную роль или скрывает описание главы")
 	ok += _expect(fails, Game.m.force_event == Match.Event.FOG and Game.m.villagers.size() == int(Campaign.chapter("a1c2").players), "во второй главе нет тумана или не тот состав")
 
 	# экран глав: открытая и закрытая глава, акты «скоро», память о погибших, концовка акта
@@ -4446,6 +4454,12 @@ static func sound() -> void:
 		"на главном экране нет четырёх плиток режимов")
 	var online := main_menu.find_child("Online", true, false) as Button if main_menu != null else null
 	ok += _expect(fails, online != null and online.disabled, "плитка «Онлайн» не помечена как будущий режим")
+	var solo := main_menu.find_child("Start", true, false) as Button if main_menu != null else null
+	var solo_focus := solo.get_theme_stylebox(&"focus") as StyleBoxFlat if solo != null else null
+	ok += _expect(fails, solo_focus != null and solo_focus.bg_color.a > 0.0
+		and solo_focus.border_width_left == 0 and solo_focus.border_width_top == 0
+		and solo_focus.border_width_right == 0 and solo_focus.border_width_bottom == 0,
+		"фокус одиночной игры подсвечен мягко и не превращает углы деревянной кнопки в жёлтые рамки")
 	ok += _expect(fails, main_menu != null and main_menu.field_ratio() == 0.0
 		and Nav.ui.find_child("MenuBackdrop0", true, false) != null
 		and Nav.ui.find_child("MenuBackdrop1", true, false) != null

@@ -51,31 +51,47 @@ func build() -> void:
 	body.add_child(_cast)
 	_show_beat()
 	var you := m.player()
+	var chapter_id := String(Game.chapter.get("id", ""))
+	var campaign_continuation := not chapter_id.is_empty() and chapter_id != "a1c1"
 	_add_illustration(_cast, 0.22)
-	var role := W.label(L.t("prologue.upyr" if you.is_upyr else "prologue.human"), &"Title")
-	role.add_theme_font_size_override("font_size", ThemeFactory.fs(22))
-	if you.is_upyr:
-		role.add_theme_color_override("font_color", ThemeFactory.BLOOD)
-	role.modulate.a = 0.0
-	_cast.add_child(role)
+	var role: Label
+	var story: Label
+	var role_l: Control
+	var campaign_context: Control
+	if campaign_continuation:
+		campaign_context = W.panel(&"Card")
+		campaign_context.name = "CampaignContext"
+		var campaign_copy := W.vbox(5)
+		campaign_copy.add_child(W.label(L.t("camp.%s.title" % chapter_id), &"Speaker"))
+		campaign_copy.add_child(W.label(L.t("camp.%s.desc" % chapter_id), &"Small"))
+		campaign_context.add_child(campaign_copy)
+		campaign_context.modulate.a = 0.0
+		_cast.add_child(campaign_context)
+	else:
+		role = W.label(L.t("prologue.upyr" if you.is_upyr else "prologue.human"), &"Title")
+		role.add_theme_font_size_override("font_size", ThemeFactory.fs(22))
+		if you.is_upyr:
+			role.add_theme_color_override("font_color", ThemeFactory.BLOOD)
+		role.modulate.a = 0.0
+		_cast.add_child(role)
 
-	var story := W.label(
-		L.t("prologue.upyr_text" if you.is_upyr else "prologue.human_text"),
-		&"Tale")
-	story.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
-	story.modulate.a = 0.0
-	_cast.add_child(story)
+		story = W.label(
+			L.t("prologue.upyr_text" if you.is_upyr else "prologue.human_text"),
+			&Tale)
+		story.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
+		story.modulate.a = 0.0
+		_cast.add_child(story)
 
-	var role_l := W.panel(&"Card")
-	role_l.name = "ChapterRole"
-	role_l.modulate.a = 0.0
-	var role_description := _role_text(you)
-	var role_copy := W.vbox(5)
-	role_copy.add_child(W.label(L.t("prologue.role_title"), &"Speaker"))
-	role_copy.add_child(W.label(role_description, &"Small"))
-	role_l.add_child(role_copy)
-	role_l.visible = not role_description.is_empty()
-	_cast.add_child(role_l)
+		role_l = W.panel(&"Card")
+		role_l.name = "ChapterRole"
+		role_l.modulate.a = 0.0
+		var role_description := _role_text(you)
+		var role_copy := W.vbox(5)
+		role_copy.add_child(W.label(L.t("prologue.role_title"), &"Speaker"))
+		role_copy.add_child(W.label(role_description, &"Small"))
+		role_l.add_child(role_copy)
+		role_l.visible = not role_description.is_empty()
+		_cast.add_child(role_l)
 
 	var case_card := W.panel(&"Card")
 	case_card.name = "CaseFile"
@@ -93,8 +109,10 @@ func build() -> void:
 		_cast.add_child(dl)
 	var facts := W.label(L.t("prologue.facts", {"p": m.config.players, "u": m.config.monsters,
 		"s": m.config.shelters, "c": m.config.capacity, "n": m.config.nights}), &"Small")
+	facts.name = "LobbyFacts"
 	facts.add_theme_font_size_override("font_size", ThemeFactory.fs(13))
 	facts.modulate.a = 0.0
+	facts.visible = not campaign_continuation
 	_cast.add_child(facts)
 	var provision_card: Control
 	if not m.provision_legacy.is_empty():
@@ -116,7 +134,11 @@ func build() -> void:
 	actions.add_child(_skip)
 	actions.add_child(_go)
 	footer.add_child(actions)
-	_reveal_nodes = [role, story, role_l, case_card, facts]
+	_reveal_nodes = [case_card, facts]
+	if campaign_continuation:
+		_reveal_nodes.append(campaign_context)
+	else:
+		_reveal_nodes.append_array([role, story, role_l])
 	if not Game.chapter.is_empty() and not bool(Game.chapter.get("cold_open", false)):
 		var goals := goals_card(m, Game.chapter, {})
 		goals.modulate.a = 0.0
