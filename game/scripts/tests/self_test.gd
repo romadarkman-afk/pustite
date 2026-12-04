@@ -1293,7 +1293,7 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 	if nxt != null:
 		nxt.pressed.emit()
 		await _settle(tree)
-	var ps: PrologueScreen = Nav.host.current as PrologueScreen
+	var ps := Nav.host.current as PrologueScreen
 	ok += _expect(fails, ps != null and String(Game.chapter.get("id", "")) == "a1c2" and not ps._beat_text.text.is_empty()
 		and ps._cast.find_child("Goals", true, false) != null,
 		"вторая глава началась без своей сцены и целей")

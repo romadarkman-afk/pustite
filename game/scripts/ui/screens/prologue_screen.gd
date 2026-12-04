@@ -66,7 +66,7 @@ func build() -> void:
 
 	var story := W.label(
 		L.t("prologue.upyr_text" if you.is_upyr else "prologue.human_text"),
-		&Tale)
+		&"Tale")
 	story.name = "RandomRoleStory"
 	story.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
 	story.modulate.a = 0.0
@@ -105,7 +105,7 @@ func build() -> void:
 	_cast.add_child(case_card)
 
 	if m.rule != "":
-		var dl := W.icon_line(MorningScreen.event_glyph(Challenge.night_event(m.rule)) if Challenge.night_event(m.rule) != Match.Event.NONE else "bell",
+		var dl := W.icon_line(_event_glyph(Challenge.night_event(m.rule)) if Challenge.night_event(m.rule) != Match.Event.NONE else "bell",
 			L.t("daily.title") + ": " + Challenge.title(m.rule) + ". " + Challenge.text(m.rule), &"Hint")
 		dl.name = "Daily"
 		_cast.add_child(dl)
@@ -136,7 +136,7 @@ func build() -> void:
 	actions.add_child(_skip)
 	actions.add_child(_go)
 	footer.add_child(actions)
-	_reveal_nodes = [case_card, facts, role, story, role_l, campaign_context]
+	_reveal_nodes = [role, story, role_l, case_card, facts, campaign_context]
 	if not Game.chapter.is_empty() and not bool(Game.chapter.get("cold_open", false)):
 		var goals := goals_card(m, Game.chapter, {})
 		goals.modulate.a = 0.0
@@ -282,6 +282,17 @@ static func chapter_beats(id: String, mm: Match = null) -> Array:
 
 func _beats() -> Array:
 	return SocialContent.opening_beats(m) if Game.chapter.is_empty() else chapter_beats(String(Game.chapter.id), m)
+
+
+## Значок события нужен прологу и сводке утра. Здесь он не зависит от MorningScreen,
+## чтобы Godot мог загружать оба экрана в чистом проекте без циклической ссылки.
+static func _event_glyph(e: Match.Event) -> String:
+	match e:
+		Match.Event.FOG: return "fog"
+		Match.Event.MOON: return "moon"
+		Match.Event.QUIET: return "quiet"
+		Match.Event.RAIN: return "rain"
+	return "info"
 
 
 ## Цели главы: основная и две за звёзды. result — итог (Campaign.finish), до партии пусто.
