@@ -1298,12 +1298,13 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 		and ps._cast.find_child("Goals", true, false) != null,
 		"вторая глава началась без своей сцены и целей")
 	ok += _expect(fails, ps != null and ps._cast.find_child("CampaignContext", true, false) != null
-		and ps._cast.find_child("ChapterRole", true, false) == null
+		and not (ps._cast.find_child("ChapterRole", true, false) as Control).visible
+		and not (ps._cast.find_child("RandomRoleTitle", true, false) as Control).visible
+		and not (ps._cast.find_child("RandomRoleStory", true, false) as Control).visible
 		and ps._cast.find_child("LobbyFacts", true, false) != null
 		and not (ps._cast.find_child("LobbyFacts", true, false) as Control).visible
 		and _all_text(ps).contains(L.t("camp.a1c2.title"))
-		and not _all_text(ps).contains(L.t("prologue.human"))
-		and not _all_text(ps).contains(L.t("prologue.upyr")),
+		and (ps._cast.find_child("CampaignContext", true, false) as Control).visible,
 		"пролог продолжения кампании назначает случайную роль или скрывает описание главы")
 	ok += _expect(fails, Game.m.force_event == Match.Event.FOG and Game.m.villagers.size() == int(Campaign.chapter("a1c2").players), "во второй главе нет тумана или не тот состав")
 
