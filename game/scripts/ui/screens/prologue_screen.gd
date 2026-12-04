@@ -30,6 +30,7 @@ func mood() -> Vector2:
 
 func build() -> void:
 	_beat = 0
+	_reveal_nodes.clear()
 	body.add_theme_constant_override("separation", 8)
 	_beat_card = W.panel(&"Sheet")
 	_beat_card.custom_minimum_size.x = 0.0
@@ -54,12 +55,8 @@ func build() -> void:
 	var chapter_id := String(Game.chapter.get("id", ""))
 	var campaign_continuation := not chapter_id.is_empty() and chapter_id != "a1c1"
 	_add_illustration(_cast, 0.22)
-	var role: Label = null
-	var story: Label = null
-	var role_l: Control = null
-	var campaign_context: Control = null
 	if campaign_continuation:
-		campaign_context = W.panel(&"Card")
+		var campaign_context := W.panel(&"Card")
 		campaign_context.name = "CampaignContext"
 		var campaign_copy := W.vbox(5)
 		campaign_copy.add_child(W.label(L.t("camp.%s.title" % chapter_id), &"Speaker"))
@@ -67,22 +64,23 @@ func build() -> void:
 		campaign_context.add_child(campaign_copy)
 		campaign_context.modulate.a = 0.0
 		_cast.add_child(campaign_context)
+		_reveal_nodes.append(campaign_context)
 	else:
-		role = W.label(L.t("prologue.upyr" if you.is_upyr else "prologue.human"), &"Title")
+		var role := W.label(L.t("prologue.upyr" if you.is_upyr else "prologue.human"), &"Title")
 		role.add_theme_font_size_override("font_size", ThemeFactory.fs(22))
 		if you.is_upyr:
 			role.add_theme_color_override("font_color", ThemeFactory.BLOOD)
 		role.modulate.a = 0.0
 		_cast.add_child(role)
 
-		story = W.label(
+		var story := W.label(
 			L.t("prologue.upyr_text" if you.is_upyr else "prologue.human_text"),
 			&Tale)
 		story.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
 		story.modulate.a = 0.0
 		_cast.add_child(story)
 
-		role_l = W.panel(&"Card")
+		var role_l := W.panel(&"Card")
 		role_l.name = "ChapterRole"
 		role_l.modulate.a = 0.0
 		var role_description := _role_text(you)
@@ -92,6 +90,7 @@ func build() -> void:
 		role_l.add_child(role_copy)
 		role_l.visible = not role_description.is_empty()
 		_cast.add_child(role_l)
+		_reveal_nodes.append_array([role, story, role_l])
 
 	var case_card := W.panel(&"Card")
 	case_card.name = "CaseFile"
@@ -134,11 +133,8 @@ func build() -> void:
 	actions.add_child(_skip)
 	actions.add_child(_go)
 	footer.add_child(actions)
-	_reveal_nodes = [case_card, facts]
-	if campaign_continuation:
-		_reveal_nodes.append(campaign_context)
-	else:
-		_reveal_nodes.append_array([role, story, role_l])
+	_reveal_nodes.push_front(facts)
+	_reveal_nodes.push_front(case_card)
 	if not Game.chapter.is_empty() and not bool(Game.chapter.get("cold_open", false)):
 		var goals := goals_card(m, Game.chapter, {})
 		goals.modulate.a = 0.0
