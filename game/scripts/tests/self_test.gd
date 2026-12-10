@@ -6393,7 +6393,7 @@ static func box() -> void:
 	var said := m.chat.size()
 	for t: Director.JobTask in Game.tasks:
 		if t.job == bj:
-		t.arrived_at = Game.day_t - Director.WORK_SEC - 0.1
+			t.arrived_at = Game.day_t - Director.WORK_SEC - 0.1
 	await _frames(tree, 4)
 	ok += _expect(fails, m.chat.size() == said, "бот рассказал про ящик, который уже открыли")
 	Nav.show_menu()
