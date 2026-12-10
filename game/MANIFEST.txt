@@ -17,8 +17,13 @@ config/looks.tres
 config/slides_text.json
 config/slides.json
 config/village_default.tres
+config/village_ferry.tres
+config/village_flooded.tres
+config/village_infirmary_yard.tres
 config/village_mill.tres
 config/village_monastery.tres
+config/village_outer_skete.tres
+config/village_rotten_causeway.tres
 config/village_station.tres
 export_presets.cfg
 project.godot
@@ -91,6 +96,12 @@ scripts/tests/self_test.gd
 scripts/tests/sim_chapters.gd
 scripts/tests/slide_tests.gd
 scripts/tests/story_tests.gd
+scripts/tools/build_ferry_water_mask.gd
+scripts/tools/build_flood_water_mask.gd
+scripts/tools/build_infirmary_yard_night.gd
+scripts/tools/build_outer_skete_night.gd
+scripts/tools/build_rotten_causeway_water_mask.gd
+scripts/tools/extract_monastery_atlas.gd
 scripts/ui/action_sheet.gd
 scripts/ui/atmosphere.gd
 scripts/ui/bolt_swipe.gd
@@ -159,6 +170,7 @@ scripts/village/light_halo.gd
 scripts/village/look_book.gd
 scripts/village/look_def.gd
 scripts/village/npc.gd
+scripts/village/river_life.gd
 scripts/village/village_def.gd
 scripts/village/village_navigation.gd
 scripts/village/village_prop.gd
