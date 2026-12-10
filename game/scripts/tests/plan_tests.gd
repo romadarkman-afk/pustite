@@ -4,6 +4,17 @@ extends RefCounted
 ## --sim — журнал событий в 500 партиях (TASK-001), --diary — знание жителей и обещания (TASK-003, 004),
 ## --recap — память кампании и откровения (TASK-002, 005).
 
+## Локальный helper не создаёт циклическую зависимость от SelfTest.
+static func _expect(fails: PackedStringArray, ok: bool, what: String) -> int:
+	if not ok:
+		fails.append(what)
+		return 0
+	return 1
+
+static func _frames(tree: SceneTree, n: int) -> void:
+	for i in range(n):
+		await tree.process_frame
+
 
 # =============================================================
 # TASK-001. Журнал событий: все виды встречаются, журнал совпадает со старыми списками
@@ -151,7 +162,7 @@ static func knowledge_and_promises(fails: PackedStringArray) -> int:
 			admit_ids.append(witness.id)
 		m.admit(s, admit_ids)
 		var refusal := m.world.last(WorldLog.Kind.REFUSE, host.id, victim.id, m.day)
-		ok += SelfTest._expect(fails, refusal != null and m.world.knows(host.id, refusal) and m.world.knows(victim.id, refusal)
+		ok += _expect(fails, refusal != null and m.world.knows(host.id, refusal) and m.world.knows(victim.id, refusal)
 			and not m.world.knows(kin.id, refusal), "знание (%s): отказ у двери знают не те" % scenario)
 		var r := NightReport.new()
 		if scenario != "survived":
@@ -163,22 +174,22 @@ static func knowledge_and_promises(fails: PackedStringArray) -> int:
 		match scenario:
 			"witness":
 				var src := m.world.source(kin.id, refusal)
-				ok += SelfTest._expect(fails, src.get("how", "") == WorldLog.TOLD and int(src.get("via", -1)) == witness.id,
+				ok += _expect(fails, src.get("how", "") == WorldLog.TOLD and int(src.get("via", -1)) == witness.id,
 					"знание: свидетель не рассказал близким погибшего (%s)" % str(src))
-				ok += SelfTest._expect(fails, kin.blame_id == host.id and kin.blame_via == witness.id, "знание: близкий не винит хозяина двери")
+				ok += _expect(fails, kin.blame_id == host.id and kin.blame_via == witness.id, "знание: близкий не винит хозяина двери")
 				m.phase = Match.Phase.DAY
 				var lines := d.grief_lines()
 				var said := ""
 				for l: ChatLine in lines:
 					said += l.text + "\n"
-				ok += SelfTest._expect(fails, said.contains(L.t("know.told", {"who": witness, "lost": victim})),
+				ok += _expect(fails, said.contains(L.t("know.told", {"who": witness, "lost": victim})),
 					"знание: в обвинении не назван источник: %s" % said)
 			"alone":
-				ok += SelfTest._expect(fails, not m.world.knows(kin.id, refusal) and kin.blame_id < 0,
+				ok += _expect(fails, not m.world.knows(kin.id, refusal) and kin.blame_id < 0,
 					"знание: отказ без свидетелей стал известен близким")
 			"survived":
 				var src2 := m.world.source(kin.id, refusal)
-				ok += SelfTest._expect(fails, src2.get("how", "") == WorldLog.TOLD and int(src2.get("via", -1)) == victim.id,
+				ok += _expect(fails, src2.get("how", "") == WorldLog.TOLD and int(src2.get("via", -1)) == victim.id,
 					"знание: выживший не рассказал своим об отказе")
 
 	# обещания: игрок обещает открыть и не открывает — утром упрёк при всех и дневник
@@ -191,9 +202,9 @@ static func knowledge_and_promises(fails: PackedStringArray) -> int:
 	var pal: Villager = pm.alive_bots()[1]
 	var said_lines := pd.player_promise(friend, "open")
 	pd.player_promise(pal, "come")
-	ok += SelfTest._expect(fails, said_lines.size() == 1 and pm.promises.size() == 2 and pm.world.count(WorldLog.Kind.PROMISE) == 2,
+	ok += _expect(fails, said_lines.size() == 1 and pm.promises.size() == 2 and pm.world.count(WorldLog.Kind.PROMISE) == 2,
 		"обещание: житель не ответил или обещание не записано")
-	ok += SelfTest._expect(fails, "\n".join(DiarySheet.facts(pm, pd, friend)).contains(L.t("diary.promise_state_open")),
+	ok += _expect(fails, "\n".join(DiarySheet.facts(pm, pd, friend)).contains(L.t("diary.promise_state_open")),
 		"обещание не видно в дневнике днём")
 	pm.phase = Match.Phase.DOOR
 	var seat := Match.Seat.new()
@@ -209,7 +220,7 @@ static func knowledge_and_promises(fails: PackedStringArray) -> int:
 	pm._night_ids.assign([0, friend.id, pal.id])
 	friend.night_house = -1
 	pm._settle_promises()
-	ok += SelfTest._expect(fails, String(pm.promises[0].state) == "broken" and String(pm.promises[1].state) == "kept",
+	ok += _expect(fails, String(pm.promises[0].state) == "broken" and String(pm.promises[1].state) == "kept",
 		"обещание: итог ночи посчитан неверно (%s, %s)" % [pm.promises[0].state, pm.promises[1].state])
 	var grudge_before: float = pd.brains[friend.id].grudge.get(0, 0.0)
 	pd._settle_promise_lines()
@@ -218,11 +229,11 @@ static func knowledge_and_promises(fails: PackedStringArray) -> int:
 	for l: ChatLine in pd.promise_lines:
 		morning += l.text + "\n"
 		about_player = about_player or (l.speaker == friend and l.about == pm.player())
-	ok += SelfTest._expect(fails, about_player and pd.brains[friend.id].grudge.get(0, 0.0) > grudge_before,
+	ok += _expect(fails, about_player and pd.brains[friend.id].grudge.get(0, 0.0) > grudge_before,
 		"обещание: утром нет упрёка или доверие не упало: %s" % morning)
 	var broken_ev := pm.world.last(WorldLog.Kind.PROMISE_BROKEN, 0, friend.id)
-	ok += SelfTest._expect(fails, broken_ev != null and broken_ev.public, "обещание: нарушенное слово не стало известно всем")
-	ok += SelfTest._expect(fails, "\n".join(DiarySheet.facts(pm, pd, friend)).contains(L.t("diary.promise_state_broken"))
+	ok += _expect(fails, broken_ev != null and broken_ev.public, "обещание: нарушенное слово не стало известно всем")
+	ok += _expect(fails, "\n".join(DiarySheet.facts(pm, pd, friend)).contains(L.t("diary.promise_state_broken"))
 		and "\n".join(DiarySheet.facts(pm, pd, pal)).contains(L.t("diary.promise_state_kept")), "обещание: итог не виден в дневнике")
 
 	# житель обещает открыть игроку и держит слово: хозяин-человек пускает игрока первым
@@ -244,13 +255,13 @@ static func knowledge_and_promises(fails: PackedStringArray) -> int:
 	ss.host = human_host
 	ss.queue.assign([rival, hm.player()])
 	var picked := hd.host_decide(ss, "beg")
-	ok += SelfTest._expect(fails, picked.has(0), "обещание: хозяин-человек не пустил игрока, которому обещал открыть")
+	ok += _expect(fails, picked.has(0), "обещание: хозяин-человек не пустил игрока, которому обещал открыть")
 	var bot_said := 0
 	for day_i in range(1, 12):
 		hm.day = day_i
 		if hd.bot_promise() != null:
 			bot_said += 1
-	ok += SelfTest._expect(fails, bot_said > 0, "обещание: жители сами никогда не обещают")
+	ok += _expect(fails, bot_said > 0, "обещание: жители сами никогда не обещают")
 	return ok
 
 
@@ -273,7 +284,7 @@ static func campaign_memory(fails: PackedStringArray) -> int:
 	var old_memory := Save.campaign_memory.size() == 2
 	for rec: Dictionary in Save.campaign_memory:
 		old_memory = old_memory and String(rec.kind) == "neutral" and int(rec.who) == -1
-	ok += SelfTest._expect(fails, Save.loaded_schema == Save.SCHEMA and Save.campaign_stars.get("a1c2", 0) == 1
+	ok += _expect(fails, Save.loaded_schema == Save.SCHEMA and Save.campaign_stars.get("a1c2", 0) == 1
 		and str(Save.campaign_dead) == "[3]" and old_memory and Save.player_name == "Тест",
 		"память: сохранение v0.46 мигрировало с потерями")
 
@@ -288,7 +299,7 @@ static func campaign_memory(fails: PackedStringArray) -> int:
 	var talk_dir := Director.new()
 	talk_dir.attach(m)
 	talk_dir.chapter_id = "a1c2"
-	ok += SelfTest._expect(fails, talk_dir._question_topic() != "arrival",
+	ok += _expect(fails, talk_dir._question_topic() != "arrival",
 		"следующая глава: вопрос снова о прибытии")
 	talk_dir.chapter_id = "a1c3"
 	talk_dir.personal_talk(kept.id, 1)
@@ -311,26 +322,26 @@ static func campaign_memory(fails: PackedStringArray) -> int:
 	var kinds := PackedStringArray()
 	for r: Dictionary in recs:
 		kinds.append(String(r.kind))
-	ok += SelfTest._expect(fails, kinds.has("refused_died") and kinds.has("kept") and kinds.has("admitted") and recs[0].kind == "refused_died",
+	ok += _expect(fails, kinds.has("refused_died") and kinds.has("kept") and kinds.has("admitted") and recs[0].kind == "refused_died",
 		"память: глава записала не то: %s" % ", ".join(kinds))
 	Save.record_chapter("a1c3", 2, [], PackedStringArray(), recs)
 	var before := Save.campaign_memory.duplicate(true)
 	Save.load_all()
-	ok += SelfTest._expect(fails, Save.loaded_schema == Save.SCHEMA and str(Save.campaign_memory) == str(before)
+	ok += _expect(fails, Save.loaded_schema == Save.SCHEMA and str(Save.campaign_memory) == str(before)
 		and before.size() == recs.size() + 2,
 		"память: после перезапуска записи другие (%d и %d)" % [Save.campaign_memory.size(), before.size()])
-	ok += SelfTest._expect(fails, kinds.has("story_1") and Campaign.story_before("a2c1", kept.story_id) == 1
+	ok += _expect(fails, kinds.has("story_1") and Campaign.story_before("a2c1", kept.story_id) == 1
 		and Campaign.story_before("a1c3", kept.story_id) == 0,
 		"история жителя: прогресс не сохранился или повтор главы видит будущие события")
 	var lines := Campaign.memory_lines(lost.story_id)
-	ok += SelfTest._expect(fails, not lines.is_empty() and lines[0].contains(lost.name) and lines[0].contains("3"),
+	ok += _expect(fails, not lines.is_empty() and lines[0].contains(lost.name) and lines[0].contains("3"),
 		"память: нет строки о жителе: %s" % str(lines))
 	# повтор главы заменяет её память, а не дублирует
 	Save.record_chapter("a1c3", 3, [], PackedStringArray(), recs.slice(0, 1))
 	var n_a1c3 := 0
 	for r2: Dictionary in Save.campaign_memory:
 		n_a1c3 += 1 if r2.ch == "a1c3" else 0
-	ok += SelfTest._expect(fails, n_a1c3 == 1, "память: повтор главы задвоил записи")
+	ok += _expect(fails, n_a1c3 == 1, "память: повтор главы задвоил записи")
 	# кто в какой главе погиб: переживает перезапуск, поэтому повтор главы собирает посёлок как на её старте
 	var lost_two: Array[int] = [6]
 	Save.record_chapter("a1c1", 1, [])
@@ -338,12 +349,12 @@ static func campaign_memory(fails: PackedStringArray) -> int:
 	Save.load_all()
 	var before_c2 := Campaign.lost_before("a1c2")
 	var before_c3 := Campaign.lost_before("a1c3")
-	ok += SelfTest._expect(fails, str(Save.campaign_lost_in.get("a1c2", "")) == "6|widow" and before_c2.has("n") and (before_c2.n as Array).is_empty()
+	ok += _expect(fails, str(Save.campaign_lost_in.get("a1c2", "")) == "6|widow" and before_c2.has("n") and (before_c2.n as Array).is_empty()
 		and str(before_c3.get("n", [])) == "[6]" and (before_c3.get("g", PackedStringArray()) as PackedStringArray).has("widow"),
 		"погибшие по главам: %s / %s" % [Save.campaign_lost_in, before_c3])
 	# сброс кампании стирает память
 	Save.campaign_reset()
-	ok += SelfTest._expect(fails, Save.campaign_memory.is_empty(), "память: сброс кампании её не стёр")
+	ok += _expect(fails, Save.campaign_memory.is_empty(), "память: сброс кампании её не стёр")
 	# вернуть сохранение, как было до проверки
 	if backup.is_empty():
 		DirAccess.remove_absolute(path)
@@ -377,9 +388,9 @@ static func revelations(fails: PackedStringArray) -> int:
 				good = good and text.contains(L.t("rev.%s.item" % id).left(20))
 			else:
 				good = good and not dead.has(int(src.who))
-			ok += SelfTest._expect(fails, good, "откровение %s при погибших %s: «%s»" % [id, str(dead), text])
+			ok += _expect(fails, good, "откровение %s при погибших %s: «%s»" % [id, str(dead), text])
 	Save.campaign_dead.assign(dead_before)
-	ok += SelfTest._expect(fails, PrologueScreen.chapter_beats("a1c2").size() == 3 and PrologueScreen.chapter_beats("a1c1").size() == 2,
+	ok += _expect(fails, PrologueScreen.chapter_beats("a1c2").size() == 3 and PrologueScreen.chapter_beats("a1c1").size() == 2,
 		"откровения не попали в сцену главы")
 	return ok
 
@@ -421,8 +432,8 @@ static func feelings_and_bonds(fails: PackedStringArray) -> int:
 		if t[0] != null and t[1] != null:
 			family_ok = family_ok and (t[0] as Villager).tie_id == (t[1] as Villager).id and (t[0] as Villager).tie_kind == "engaged"
 			family_ok = family_ok and SocialContent.bond_text(t[0], fm).contains((t[1] as Villager).name.left(3))
-	ok += SelfTest._expect(fails, family_ok, "связи: Лида и Костя не бабушка и внук или нет давних связей")
-	ok += SelfTest._expect(fails, SocialContent.PEOPLE_RU[3][1].begins_with("Сестра") and SocialContent.PEOPLE_RU[2][1].contains("сестра Кости"),
+	ok += _expect(fails, family_ok, "связи: Лида и Костя не бабушка и внук или нет давних связей")
+	ok += _expect(fails, SocialContent.PEOPLE_RU[3][1].begins_with("Сестра") and SocialContent.PEOPLE_RU[2][1].contains("сестра Кости"),
 		"связи: биографии Лиды и Кости противоречат друг другу")
 
 	# TASK-006: вдовец горюет сильно наутро и почти отпускает через четыре дня
@@ -447,8 +458,8 @@ static func feelings_and_bonds(fails: PackedStringArray) -> int:
 	for i in range(4):
 		m.feelings.morning(NightReport.new())
 	var g4 := m.feelings.get_f(widow.id, Feelings.F.GRIEF)
-	ok += SelfTest._expect(fails, g0 > 0.7 and g4 < 0.3, "чувства: горе наутро %.2f, через четыре дня %.2f" % [g0, g4])
-	ok += SelfTest._expect(fails, m.feelings.main(widow.id) != "grief", "чувства: через четыре дня горе всё ещё главное")
+	ok += _expect(fails, g0 > 0.7 and g4 < 0.3, "чувства: горе наутро %.2f, через четыре дня %.2f" % [g0, g4])
+	ok += _expect(fails, m.feelings.main(widow.id) != "grief", "чувства: через четыре дня горе всё ещё главное")
 	# характер: паникёр пугается сильнее тихони
 	var panic: Villager = null
 	var quiet: Villager = null
@@ -460,7 +471,7 @@ static func feelings_and_bonds(fails: PackedStringArray) -> int:
 		var q0 := m.feelings.get_f(quiet.id, Feelings.F.FEAR)
 		m.feelings.add(panic.id, Feelings.F.FEAR, 0.3)
 		m.feelings.add(quiet.id, Feelings.F.FEAR, 0.3)
-		ok += SelfTest._expect(fails, m.feelings.get_f(panic.id, Feelings.F.FEAR) - p0 > m.feelings.get_f(quiet.id, Feelings.F.FEAR) - q0,
+		ok += _expect(fails, m.feelings.get_f(panic.id, Feelings.F.FEAR) - p0 > m.feelings.get_f(quiet.id, Feelings.F.FEAR) - q0,
 			"чувства: характер не влияет на силу страха")
 	ok += reactions(fails)
 	return ok
@@ -530,7 +541,7 @@ static func reactions(fails: PackedStringArray) -> int:
 		m._spread_news()
 		m._apply_grief(r)
 		d.read_report(r)
-		ok += SelfTest._expect(fails, lida.reaction == String(cs.want),
+		ok += _expect(fails, lida.reaction == String(cs.want),
 			"реакции (%s): Лида выбрала «%s», ждали «%s»" % [cs.name, lida.reaction, cs.want])
 		var lines := d.grief_lines()
 		var said := ""
@@ -540,14 +551,14 @@ static func reactions(fails: PackedStringArray) -> int:
 				said += l.text
 				asks = asks or l.asks_player
 		if String(cs.want) == "accuse":
-			ok += SelfTest._expect(fails, said == GriefReactions.line(lida, kostya, "accuse") and asks, "реакции: обвинение не сказано или нет вопроса игроку")
+			ok += _expect(fails, said == GriefReactions.line(lida, kostya, "accuse") and asks, "реакции: обвинение не сказано или нет вопроса игроку")
 			var reply := d.answer_grief(lida, 1)
-			ok += SelfTest._expect(fails, reply.size() == 1 and lida.reaction == "withdraw", "реакции: извинение не смягчило Лиду")
+			ok += _expect(fails, reply.size() == 1 and lida.reaction == "withdraw", "реакции: извинение не смягчило Лиду")
 		if String(cs.want) == "revenge":
 			# месть переходит в следующую главу и мешает игроку там
 			var recs := m.world.campaign_records(m)
 			Save.record_chapter("a1c1", 2, [], PackedStringArray(), recs)
-			ok += SelfTest._expect(fails, Campaign.active_grudges().has(2), "реакции: месть Лиды не перешла в следующую главу")
+			ok += _expect(fails, Campaign.active_grudges().has(2), "реакции: месть Лиды не перешла в следующую главу")
 			var m2 := Match.new()
 			var d2 := Director.new()
 			m2.cast = stable_cast.duplicate()
@@ -555,11 +566,11 @@ static func reactions(fails: PackedStringArray) -> int:
 			d2.attach(m2)
 			d2.apply_campaign(Save.campaign_bonds, Campaign.active_grudges(), Campaign.defenders())
 			var lida2: Villager = _pair(m2, 2, 3)[0]
-			ok += SelfTest._expect(fails, lida2 != null and d2.brains[lida2.id].grudge.get(0, 0.0) > 1.0 and int(m2.feelings.rage_at.get(lida2.id, -1)) == 0,
+			ok += _expect(fails, lida2 != null and d2.brains[lida2.id].grudge.get(0, 0.0) > 1.0 and int(m2.feelings.rage_at.get(lida2.id, -1)) == 0,
 				"реакции: в следующей главе Лида не помнит обиду")
 			# игрок впустил её в новой главе — обида прощена
 			Save.record_chapter("a1c2", 2, [], PackedStringArray(), [{"kind": "admitted", "who": 2, "day": 1, "knew": []}])
-			ok += SelfTest._expect(fails, not Campaign.active_grudges().has(2), "реакции: поступок игрока не исправил обиду")
+			ok += _expect(fails, not Campaign.active_grudges().has(2), "реакции: поступок игрока не исправил обиду")
 	# отношения между главами (TASK-007): доверие к игроку и между жителями переходит в память кампании
 	var mb := Match.new()
 	var db := Director.new()
@@ -570,7 +581,7 @@ static func reactions(fails: PackedStringArray) -> int:
 	db.brains[a.id].private_delta[0] = -0.9
 	db.brains[a.id].private_delta[b.id] = 0.6
 	var bonds := db.campaign_bonds()
-	ok += SelfTest._expect(fails, int(bonds.get("%d>p" % a.story_id, 0)) == 3 and int(bonds.get("%d>%d" % [a.story_id, b.story_id], 0)) == -2,
+	ok += _expect(fails, int(bonds.get("%d>p" % a.story_id, 0)) == 3 and int(bonds.get("%d>%d" % [a.story_id, b.story_id], 0)) == -2,
 		"связи: отношения не записались в память кампании: %s" % str(bonds))
 	if backup.is_empty():
 		DirAccess.remove_absolute(path)
@@ -611,26 +622,26 @@ static func behaviour(fails: PackedStringArray) -> int:
 	# ярость: обидчика не пускает
 	m.feelings.set_f(host.id, Feelings.F.RAGE, 0.9)
 	m.feelings.rage_at[host.id] = foe.id
-	ok += SelfTest._expect(fails, d.host_decide(seat).has(other.id) and not d.host_decide(seat).has(foe.id), "поведение: злой хозяин впустил обидчика")
+	ok += _expect(fails, d.host_decide(seat).has(other.id) and not d.host_decide(seat).has(foe.id), "поведение: злой хозяин впустил обидчика")
 	# вина: пускает того, кому отказал
 	m.feelings.set_f(host.id, Feelings.F.RAGE, 0.0)
 	m.feelings.rage_at.clear()
 	m.feelings.set_f(host.id, Feelings.F.GUILT, 0.9)
 	m.feelings.guilt_for[host.id] = foe.id
-	ok += SelfTest._expect(fails, d.host_decide(seat).has(foe.id), "поведение: виноватый хозяин не впустил того, кому отказал")
+	ok += _expect(fails, d.host_decide(seat).has(foe.id), "поведение: виноватый хозяин не впустил того, кому отказал")
 	# страх: открывает только своим
 	m.feelings.set_f(host.id, Feelings.F.GUILT, 0.0)
 	m.feelings.guilt_for.clear()
 	d.brains[host.id].pact_id = other.id
 	m.feelings.set_f(host.id, Feelings.F.FEAR, 0.95)
 	d.brains[host.id].private_delta[foe.id] = -0.5          # чужому даже немного верит
-	ok += SelfTest._expect(fails, d.host_decide(seat).has(other.id) and not d.host_decide(seat).has(foe.id), "поведение: напуганный хозяин открыл чужому")
+	ok += _expect(fails, d.host_decide(seat).has(other.id) and not d.host_decide(seat).has(foe.id), "поведение: напуганный хозяин открыл чужому")
 	d.brains[host.id].pact_id = -1
 	# ярость: голосует против обидчика
 	m.feelings.set_f(other.id, Feelings.F.RAGE, 0.9)
 	m.feelings.rage_at[other.id] = foe.id
 	m.phase = Match.Phase.VOTE
-	ok += SelfTest._expect(fails, int(d.votes().get(other.id, -1)) == foe.id, "поведение: злой житель голосует не против обидчика")
+	ok += _expect(fails, int(d.votes().get(other.id, -1)) == foe.id, "поведение: злой житель голосует не против обидчика")
 	# надежда и доверие: поддерживает обвинение игрока
 	var ally: Villager = humans[3]
 	m.feelings.set_f(ally.id, Feelings.F.TRUST, 0.8)
@@ -639,7 +650,7 @@ static func behaviour(fails: PackedStringArray) -> int:
 	var l := ChatLine.say(m.player(), "!")
 	l.about = accused
 	m.post(l)
-	ok += SelfTest._expect(fails, int(d.votes().get(ally.id, -1)) == accused.id, "поведение: верящий игроку не поддержал его обвинение")
+	ok += _expect(fails, int(d.votes().get(ally.id, -1)) == accused.id, "поведение: верящий игроку не поддержал его обвинение")
 	# истощение: не больше одного дела
 	m.phase = Match.Phase.DAY
 	var tired := humans[5]
@@ -648,7 +659,7 @@ static func behaviour(fails: PackedStringArray) -> int:
 	for k in range(20):
 		for t: Director.JobTask in d.plan_jobs(90.0):
 			tasks += 1 if t.vid == tired.id else 0
-	ok += SelfTest._expect(fails, tasks <= 20, "поведение: уставший работает больше одного дела за день (%d за 20 дней)" % tasks)
+	ok += _expect(fails, tasks <= 20, "поведение: уставший работает больше одного дела за день (%d за 20 дней)" % tasks)
 	# Дневные работы растянуты по игровому времени, количество и межзадачный отдых сохраняются.
 	var last_start_samples: Array[float] = []
 	var activity_schedule_ok := true
@@ -675,9 +686,9 @@ static func behaviour(fails: PackedStringArray) -> int:
 			last_start_samples.append(schedule[-1].start)
 	last_start_samples.sort()
 	var median_last_start := last_start_samples[last_start_samples.size() / 2] if not last_start_samples.is_empty() else 0.0
-	ok += SelfTest._expect(fails, activity_schedule_ok,
+	ok += _expect(fails, activity_schedule_ok,
 		"расписание дел выходит за день, нарушает отдых или не показывает работу в начале")
-	ok += SelfTest._expect(fails, median_last_start >= 55.0,
+	ok += _expect(fails, median_last_start >= 55.0,
 		"дела ботов заканчиваются слишком рано: медиана последнего начала %.1f с" % median_last_start)
 	# отчаяние: уходит ночью к реке; выслушал днём — остаётся
 	var lost_one := humans[6]
@@ -689,10 +700,10 @@ static func behaviour(fails: PackedStringArray) -> int:
 		if m.wander_plan.has(lost_one.id):
 			gone = true
 			break
-	ok += SelfTest._expect(fails, gone and not d.pending_lines.is_empty(), "поведение: отчаявшийся не собрался к реке или не сказал об этом")
+	ok += _expect(fails, gone and not d.pending_lines.is_empty(), "поведение: отчаявшийся не собрался к реке или не сказал об этом")
 	lost_one.personal_day = -1
 	d.personal_talk(lost_one.id, 0)
-	ok += SelfTest._expect(fails, not m.wander_plan.has(lost_one.id), "поведение: разговор не остановил отчаявшегося")
+	ok += _expect(fails, not m.wander_plan.has(lost_one.id), "поведение: разговор не остановил отчаявшегося")
 	m.wander_plan[lost_one.id] = true
 	m.phase = Match.Phase.NIGHT
 	var ch := d.night_choices()
@@ -705,10 +716,10 @@ static func behaviour(fails: PackedStringArray) -> int:
 	var river := false
 	for e: NightReport.Entry in rn.entries:
 		river = river or (e.who == lost_one and e.cause == "river")
-	ok += SelfTest._expect(fails, not seated and river, "поведение: ушедший к реке ночевал в доме или утро о нём молчит")
+	ok += _expect(fails, not seated and river, "поведение: ушедший к реке ночевал в доме или утро о нём молчит")
 	# TASK-009: состояние словами в карточке
 	m.feelings.set_f(foe.id, Feelings.F.FEAR, 0.95)
-	ok += SelfTest._expect(fails, m.feelings.status_text(foe) == L.t("feel.fear", {"me": foe}), "видимость: в карточке нет состояния жителя")
+	ok += _expect(fails, m.feelings.status_text(foe) == L.t("feel.fear", {"me": foe}), "видимость: в карточке нет состояния жителя")
 	return ok
 
 
@@ -718,7 +729,7 @@ static func behaviour(fails: PackedStringArray) -> int:
 static func scene_engine(tree: SceneTree, fails: PackedStringArray) -> int:
 	var ok := 0
 	Nav.start_match()
-	await SelfTest._frames(tree, 3)
+	await _frames(tree, 3)
 	var host: Control = Nav.host.current
 	var m := Game.m
 	# Подписи жителей скрыты до закрытия последнего перекрывающегося комикса.
@@ -731,11 +742,11 @@ static func scene_engine(tree: SceneTree, fails: PackedStringArray) -> int:
 		host.add_child(comic2)
 		comic1._hide_village_tags()
 		comic2._hide_village_tags()
-		ok += SelfTest._expect(fails, not figure.tag.visible, "комикс: имя жителя видно во время заставки")
+		ok += _expect(fails, not figure.tag.visible, "комикс: имя жителя видно во время заставки")
 		comic1._restore_village_tags()
-		ok += SelfTest._expect(fails, not figure.tag.visible, "комикс: имя вернулось при второй заставке")
+		ok += _expect(fails, not figure.tag.visible, "комикс: имя вернулось при второй заставке")
 		comic2._restore_village_tags()
-		ok += SelfTest._expect(fails, figure.tag.visible == tag_was_visible, "комикс: видимость имени не восстановилась")
+		ok += _expect(fails, figure.tag.visible == tag_was_visible, "комикс: видимость имени не восстановилась")
 		comic1._done = true
 		comic2._done = true
 		comic1.queue_free()
@@ -750,17 +761,17 @@ static func scene_engine(tree: SceneTree, fails: PackedStringArray) -> int:
 	sp.m = m
 	host.add_child(sp)
 	sp._build()
-	ok += SelfTest._expect(fails, Game.held() and sp.frame_i == 0 and not sp._art.visible, "сцены: без картинки кадр не пошёл поверх посёлка или часы не встали")
+	ok += _expect(fails, Game.held() and sp.frame_i == 0 and not sp._art.visible, "сцены: без картинки кадр не пошёл поверх посёлка или часы не встали")
 	var guard := 0
 	while sp._choices.visible == false and guard < 400:
 		guard += 1
 		await tree.process_frame
-	ok += SelfTest._expect(fails, sp._choices.visible and sp._choices.get_child_count() == 2, "сцены: кадры не дошли до выбора")
+	ok += _expect(fails, sp._choices.visible and sp._choices.get_child_count() == 2, "сцены: кадры не дошли до выбора")
 	(sp._choices.get_child(1) as Button).pressed.emit()
-	await SelfTest._frames(tree, 2)
+	await _frames(tree, 2)
 	var ev := m.world.last(WorldLog.Kind.CHOICE)
-	ok += SelfTest._expect(fails, ev != null and ev.info.get("choice", "") == "b" and ev.info.get("scene", "") == "test", "сцены: выбор не записан в журнал")
-	ok += SelfTest._expect(fails, not Game.held(), "сцены: после сцены часы партии стоят")
+	ok += _expect(fails, ev != null and ev.info.get("choice", "") == "b" and ev.info.get("scene", "") == "test", "сцены: выбор не записан в журнал")
+	ok += _expect(fails, not Game.held(), "сцены: после сцены часы партии стоят")
 	# «Назад» доводит до выбора, сворачивание ставит на паузу
 	var sp2 := ScenePlayer.new()
 	sp2.scene = sc
@@ -769,14 +780,14 @@ static func scene_engine(tree: SceneTree, fails: PackedStringArray) -> int:
 	sp2._build()
 	sp2._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	var before := sp2.line_i
-	await SelfTest._frames(tree, 10)
-	ok += SelfTest._expect(fails, sp2.line_i == before and sp2.frame_i == 0, "сцены: свёрнутая игра листает сцену")
+	await _frames(tree, 10)
+	ok += _expect(fails, sp2.line_i == before and sp2.frame_i == 0, "сцены: свёрнутая игра листает сцену")
 	sp2._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-	ok += SelfTest._expect(fails, (host as Screen).handle_back() and sp2._in_choice, "сцены: «Назад» не довёл сцену до выбора")
+	ok += _expect(fails, (host as Screen).handle_back() and sp2._in_choice, "сцены: «Назад» не довёл сцену до выбора")
 	sp2.choose("a")
-	await SelfTest._frames(tree, 2)
+	await _frames(tree, 2)
 	Nav.show_menu()
-	await SelfTest._frames(tree, 2)
+	await _frames(tree, 2)
 	return ok
 
 
@@ -800,7 +811,7 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 					river = ch
 		if river != null:
 			break
-	ok += SelfTest._expect(fails, river != null, "глава «Стук»: нет сцены у реки перед первым стуком")
+	ok += _expect(fails, river != null, "глава «Стук»: нет сцены у реки перед первым стуком")
 	if river == null:
 		return ok
 	var guard := 0
@@ -812,13 +823,13 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 		await tree.process_frame
 		if ds.find_children("*", "ScenePlayer", true, false).filter(func(n: Node) -> bool: return not n.is_queued_for_deletion()).is_empty():
 			break
-	ok += SelfTest._expect(fails, Game.m.world.last(WorldLog.Kind.CHOICE) != null and not Game.director.scene_lines.is_empty(),
+	ok += _expect(fails, Game.m.world.last(WorldLog.Kind.CHOICE) != null and not Game.director.scene_lines.is_empty(),
 		"глава «Стук»: ответ на зов не записан или перевозчица о нём не вспомнит")
 	# у двери: вопрос «Кто там?» один за ночь
 	var g: Villager = ds.seat.knockers()[0]
 	ds.ask_who(g.id)
 	var note: Label = ds._observations.get(g.id)
-	ok += SelfTest._expect(fails, note != null and note.visible and not note.text.is_empty() and ds._asked, "глава «Стук»: на «Кто там?» никто не ответил")
+	ok += _expect(fails, note != null and note.visible and not note.text.is_empty() and ds._asked, "глава «Стук»: на «Кто там?» никто не ответил")
 	var ids: Array[int] = [g.id]
 	ds._finish_host(ids)
 	var mo: MorningScreen = null
@@ -827,9 +838,9 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 		if Nav.host.current is MorningScreen:
 			mo = Nav.host.current
 			break
-	ok += SelfTest._expect(fails, mo != null and mo.scene_shown.begins_with("a1c1_morning_"), "глава «Стук»: первое утро без сцены")
+	ok += _expect(fails, mo != null and mo.scene_shown.begins_with("a1c1_morning_"), "глава «Стук»: первое утро без сцены")
 	var outcome := Scenes.first_night_outcome(Game.m)
-	ok += SelfTest._expect(fails, mo != null and mo.scene_shown == "a1c1_morning_" + String(outcome.kind) and int(outcome.who) == g.id,
+	ok += _expect(fails, mo != null and mo.scene_shown == "a1c1_morning_" + String(outcome.kind) and int(outcome.who) == g.id,
 		"глава «Стук»: сцена утра не та, что вышла ночью")
 	var morning_choice := false
 	var crossroads_choice := false
@@ -850,9 +861,9 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 		for e: WorldLog.Event in Game.m.world.events:
 			if e.kind == WorldLog.Kind.CHOICE and String(e.info.get("scene", "")).begins_with("a1c1_morning_") and String(e.info.get("choice", "")) == "warm":
 				morning_event = true
-		ok += SelfTest._expect(fails, morning_choice and crossroads_choice and mo.revealed and morning_event,
+		ok += _expect(fails, morning_choice and crossroads_choice and mo.revealed and morning_event,
 			"глава «Стук»: выборы утром не завершились")
-	ok += SelfTest._expect(fails, (Scenes.first_knock(true).frames as Array).size() == (Scenes.first_knock(false).frames as Array).size() + 1,
+	ok += _expect(fails, (Scenes.first_knock(true).frames as Array).size() == (Scenes.first_knock(false).frames as Array).size() + 1,
 		"глава «Стук»: ответ у реки не меняет сцену стука")
 	# три исхода — три разных утра
 	var kinds := {}
@@ -872,7 +883,7 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 			adm.append(bots[sd % bots.size()].id)
 		mm.admit(s, adm)
 		kinds[String(Scenes.first_morning(mm).id)] = true
-	ok += SelfTest._expect(fails, kinds.size() == 3, "глава «Стук»: утр после первой ночи не три: %s" % str(kinds.keys()))
+	ok += _expect(fails, kinds.size() == 3, "глава «Стук»: утр после первой ночи не три: %s" % str(kinds.keys()))
 	# день: первое обещание в главе обязательно, перевозчица вспоминает ответ на зов
 	Game.proceed()
 	for i in range(60):
@@ -881,7 +892,7 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 			break
 	var lines := Game.director.opening_lines()
 	var promised := not Game.m.promises_today(-1, 0).is_empty()
-	ok += SelfTest._expect(fails, promised, "глава «Стук»: в первый день никто не пообещал открыть")
+	ok += _expect(fails, promised, "глава «Стук»: в первый день никто не пообещал открыть")
 	# TASK-014: сцена утраты для каждого из 12 жителей — свои кадры на русском
 	var gm := Match.new()
 	var cfg12 := (load("res://config/balance_7.tres") as GameConfig).duplicate() as GameConfig
@@ -899,15 +910,15 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 			var lt := GriefReactions.line(v, gm.alive_bots()[0], kind)
 			if lt.is_empty() or re_tag.search(lt) != null:
 				bad.append("%s:%s" % [v.name, kind])
-	ok += SelfTest._expect(fails, bad.is_empty(), "сцены утраты: битые кадры или реплики у %s" % ", ".join(bad))
+	ok += _expect(fails, bad.is_empty(), "сцены утраты: битые кадры или реплики у %s" % ", ".join(bad))
 	# TASK-015: «Их память» на итоге главы
 	var mem := EndScreen.memory_lines(Game.m)
-	ok += SelfTest._expect(fails, not mem.is_empty() and mem.size() <= 4, "итог главы: нет строк «Их память»")
+	ok += _expect(fails, not mem.is_empty() and mem.size() <= 4, "итог главы: нет строк «Их память»")
 	Game.m.winner = Match.Team.PEOPLE
 	Game.chapter_result = Campaign.finish(Game.m, Game.chapter, Game.director)
-	ok += SelfTest._expect(fails, Campaign.river_choice() == "answer", "глава «Стук»: ответ у реки не сохранился")
+	ok += _expect(fails, Campaign.river_choice() == "answer", "глава «Стук»: ответ у реки не сохранился")
 	Save.load_all()
-	ok += SelfTest._expect(fails, Campaign.river_choice() == "answer", "глава «Стук»: ответ у реки пропал после чтения сохранения")
+	ok += _expect(fails, Campaign.river_choice() == "answer", "глава «Стук»: ответ у реки пропал после чтения сохранения")
 	# У каждой главы свой эпизод и разные ответы на оба решения.
 	var bad_beats := PackedStringArray()
 	for chapter: String in Campaign.ORDER:
@@ -915,7 +926,7 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 		var no := Scenes.crossroads_response(chapter, "refuse")
 		if not Scenes.CHAPTER_BEATS.has(chapter) or yes.is_empty() or no.is_empty() or yes == no:
 			bad_beats.append(chapter)
-	ok += SelfTest._expect(fails, bad_beats.is_empty(), "личные сцены: нет разных реплик в главах %s" % ", ".join(bad_beats))
+	ok += _expect(fails, bad_beats.is_empty(), "личные сцены: нет разных реплик в главах %s" % ", ".join(bad_beats))
 	var saved_mem := Save.campaign_memory.duplicate(true)
 	var cm := Match.new()
 	cm.cast.assign([0, 1, 2, 3, 4, 5, 6])
@@ -934,29 +945,29 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 		cd.first_morning_answer(anchor, "warm")
 		var after_warm: float = cd.brains[anchor.id].private_delta.get(0, 0.0)
 		cd.first_morning_answer(anchor, "wary")
-		ok += SelfTest._expect(fails, after_warm < before_trust
+		ok += _expect(fails, after_warm < before_trust
 			and is_equal_approx(cd.brains[anchor.id].private_delta.get(0, 0.0), before_trust),
 			"глава «Стук»: утренний разговор не меняет доверие")
 		var recalled := cd.chapter_lines()
-		ok += SelfTest._expect(fails, recalled.any(func(l: ChatLine) -> bool: return l.speaker == anchor and l.text == L.t("sc.river.carry_answer")),
+		ok += _expect(fails, recalled.any(func(l: ChatLine) -> bool: return l.speaker == anchor and l.text == L.t("sc.river.carry_answer")),
 			"глава «Туман»: перевозчица не вспомнила ответ у реки")
 		Save.campaign_memory.assign([{"ch": "a1c1", "kind": "river_silent", "who": -1, "day": 1, "knew": []}])
 		recalled = cd.chapter_lines()
-		ok += SelfTest._expect(fails, recalled.any(func(l: ChatLine) -> bool: return l.speaker == anchor and l.text == L.t("sc.river.carry_silent")),
+		ok += _expect(fails, recalled.any(func(l: ChatLine) -> bool: return l.speaker == anchor and l.text == L.t("sc.river.carry_silent")),
 			"глава «Туман»: перевозчица не вспомнила молчание у реки")
 		anchor.alive = false
 		recalled = cd.chapter_lines()
-		ok += SelfTest._expect(fails, not recalled.any(func(l: ChatLine) -> bool: return l.speaker == anchor),
+		ok += _expect(fails, not recalled.any(func(l: ChatLine) -> bool: return l.speaker == anchor),
 			"глава «Туман»: погибшая перевозчица говорит")
 	Save.campaign_memory.clear()
-	ok += SelfTest._expect(fails, Campaign.river_choice().is_empty(), "старое сохранение выдумало ответ у реки")
+	ok += _expect(fails, Campaign.river_choice().is_empty(), "старое сохранение выдумало ответ у реки")
 	Save.campaign_memory.assign(saved_mem)
 	Game.m.phase = Match.Phase.OVER
 	Nav.show(EndScreen.new())
-	await SelfTest._frames(tree, 4)
-	ok += SelfTest._expect(fails, Nav.host.current.find_child("TheirMemory", true, false) != null, "итог главы: нет карточки «Их память»")
+	await _frames(tree, 4)
+	ok += _expect(fails, Nav.host.current.find_child("TheirMemory", true, false) != null, "итог главы: нет карточки «Их память»")
 	Nav.show_menu()
-	await SelfTest._frames(tree, 3)
+	await _frames(tree, 3)
 	if backup.is_empty():
 		DirAccess.remove_absolute(path)
 	else:
@@ -1012,7 +1023,7 @@ static func group_four(fails: PackedStringArray) -> int:
 				upyrs += 1
 			else:
 				humans += 1
-	ok += SelfTest._expect(fails, fog_bad == 0 and humans > 0 and upyrs > 0,
+	ok += _expect(fails, fog_bad == 0 and humans > 0 and upyrs > 0,
 		"туман: вопрос без разговора или неверная память (ошибок %d, людей %d, упырей %d)" % [fog_bad, humans, upyrs])
 	var fog_lines := 0
 	for sd in range(40):
@@ -1021,7 +1032,7 @@ static func group_four(fails: PackedStringArray) -> int:
 			fog_lines += 1
 			if bad_tag.search(l.text) != null:
 				fog_bad += 1
-	ok += SelfTest._expect(fails, fog_lines > 0 and fog_bad == 0, "туман: солдат и вдова не учат вопросу о памяти")
+	ok += _expect(fails, fog_lines > 0 and fog_bad == 0, "туман: солдат и вдова не учат вопросу о памяти")
 
 	# TASK-017, 018: заложенное противоречие есть в обеих главах, спрашивается один раз,
 	# человек объясняет, упырь чаще отпирается; находка у реки — в каждой главе
@@ -1059,15 +1070,15 @@ static func group_four(fails: PackedStringArray) -> int:
 					plant_bad.append("теги в ответе: " + l.text)
 			if Campaign.boat_records(m).size() != 2:
 				plant_bad.append("%s/%d: находки лодки не попадут в память" % [ch, sd])
-	ok += SelfTest._expect(fails, plant_bad.is_empty(), "улики: " + "; ".join(plant_bad.slice(0, 4)))
-	ok += SelfTest._expect(fails, asked_upyr == 0 or deny_upyr * 2 > asked_upyr, "улики: упырь не отпирается (%d из %d)" % [deny_upyr, asked_upyr])
+	ok += _expect(fails, plant_bad.is_empty(), "улики: " + "; ".join(plant_bad.slice(0, 4)))
+	ok += _expect(fails, asked_upyr == 0 or deny_upyr * 2 > asked_upyr, "улики: упырь не отпирается (%d из %d)" % [deny_upyr, asked_upyr])
 	# противоречие по фактам: сказал одно, у двери видели в другом доме
 	var mf: Match = _chapter_match("a1c2", 3400)[0]
 	var bot: Villager = mf.alive_bots()[0]
 	var c1 := mf.clues.add("claim", bot.id, "c", {"house": 1})
 	var c2 := mf.clues.add("seen", bot.id, "s", {"house": 2})
 	var c3 := mf.clues.add("seen", bot.id, "s", {"house": 1})
-	ok += SelfTest._expect(fails, mf.clues.contradiction(c1, c2) and not mf.clues.contradiction(c1, c3), "улики: сказанное и увиденное сравниваются неверно")
+	ok += _expect(fails, mf.clues.contradiction(c1, c2) and not mf.clues.contradiction(c1, c3), "улики: сказанное и увиденное сравниваются неверно")
 	# тетрадь: две спорящие записи — кнопка «Спросить» доступна днём; заложенные записи не вытесняются
 	mf.clues.plant("a1c2")
 	for i in range(Clues.MAX * 2):
@@ -1077,14 +1088,14 @@ static func group_four(fails: PackedStringArray) -> int:
 	for pc: Array in mf.clues.contradictions():
 		if String(pc[0].pair) != "" or String(pc[1].pair) != "":
 			planted_ok = planted_ok and shown_ids.has(String(pc[0].id)) and shown_ids.has(String(pc[1].id))
-	ok += SelfTest._expect(fails, planted_ok, "тетрадь улик: заложенное противоречие вытеснено новыми записями")
+	ok += _expect(fails, planted_ok, "тетрадь улик: заложенное противоречие вытеснено новыми записями")
 	var host := Control.new()
 	host.size = Vector2(720, 1280)
 	var book := ClueBook.open(host, mf, null)
 	var pair: Array = mf.clues.contradictions()[0]
 	book.toggle(String(pair[0].id))
 	book.toggle(String(pair[1].id))
-	ok += SelfTest._expect(fails, not book.ask_btn.disabled and book.status.text == L.t("clue.conflict"), "тетрадь улик: противоречие не видно")
+	ok += _expect(fails, not book.ask_btn.disabled and book.status.text == L.t("clue.conflict"), "тетрадь улик: противоречие не видно")
 	host.free()
 
 	# TASK-018: разгадка лодки при любых погибших; конец акта помнит лодку и доску
@@ -1094,7 +1105,7 @@ static func group_four(fails: PackedStringArray) -> int:
 		var good := not String(b[1]).is_empty() and bad_tag.search(String(b[1])) == null
 		if dead.has(0) and dead.has(5):
 			good = good and String(b[1]).contains(L.t("rev.boat_answer.item").left(20))
-		ok += SelfTest._expect(fails, good, "разгадка лодки при погибших %s: «%s»" % [str(dead), b[1]])
+		ok += _expect(fails, good, "разгадка лодки при погибших %s: «%s»" % [str(dead), b[1]])
 	Save.campaign_dead.assign([])
 	Save.campaign_memory.clear()
 	var open_text := Campaign.act_ending(1)
@@ -1102,9 +1113,9 @@ static func group_four(fails: PackedStringArray) -> int:
 		Save.campaign_memory.append({"ch": "a1c2", "kind": "clue_boat", "who": -1, "day": 1, "knew": []})
 	Save.campaign_memory.append({"ch": "a1c3", "kind": "board_deny", "who": -1, "day": 2, "knew": []})
 	var solved_text := Campaign.act_ending(1)
-	ok += SelfTest._expect(fails, open_text.contains(L.t("camp.act1.boat_open")) and solved_text.contains(L.t("camp.act1.boat"))
+	ok += _expect(fails, open_text.contains(L.t("camp.act1.boat_open")) and solved_text.contains(L.t("camp.act1.boat"))
 		and solved_text.contains(L.t("camp.act1.board_deny")) and Campaign.board_choice() == "deny", "конец акта: не помнит лодку или доску")
-	ok += SelfTest._expect(fails, Save.memory_of(-1).size() >= 0 and Save._memory_record({"ch": "a1c3", "kind": "board_silent", "who": -1}).size() > 0,
+	ok += _expect(fails, Save.memory_of(-1).size() >= 0 and Save._memory_record({"ch": "a1c3", "kind": "board_silent", "who": -1}).size() > 0,
 		"память: запись без жителя не сохраняется")
 
 	# TASK-019: доска — Лида, без неё Рита, без обеих находка; ответ запоминается
@@ -1154,11 +1165,11 @@ static func group_four(fails: PackedStringArray) -> int:
 	var r0 := NightReport.new()
 	var s1 := MorningScreen.morning_scene(mb, r0)
 	var s2 := MorningScreen.morning_scene(mb, r0)
-	ok += SelfTest._expect(fails, String(s1.get("id", "")) == "a1c3_board" and String(s2.get("id", "")) != "a1c3_board",
+	ok += _expect(fails, String(s1.get("id", "")) == "a1c3_board" and String(s2.get("id", "")) != "a1c3_board",
 		"имя на доске: сцены нет на первом утре или она повторяется")
 	Game.chapter = chapter_before
 	Game.board_done = false
-	ok += SelfTest._expect(fails, board_bad.is_empty() and tellers.has(-1), "имя на доске: " + ", ".join(board_bad.slice(0, 5)) + " рассказчики " + str(tellers.keys()))
+	ok += _expect(fails, board_bad.is_empty() and tellers.has(-1), "имя на доске: " + ", ".join(board_bad.slice(0, 5)) + " рассказчики " + str(tellers.keys()))
 
 	# TASK-020: на лодке — раз за главу и только в «Прощании»; упырь возвращается, человек уплывает
 	var send_bad := PackedStringArray()
@@ -1187,7 +1198,7 @@ static func group_four(fails: PackedStringArray) -> int:
 	var m2: Match = _chapter_match("a1c2", 3700)[0]
 	if m2.send_away(m2.alive_bots()[0]):
 		send_bad.append("лодка доступна не в «Прощании»")
-	ok += SelfTest._expect(fails, send_bad.is_empty() and gone > 0 and back_upyr > 0, "прощание: %s (уплыло %d, упырей вернулось %d)" % [", ".join(send_bad.slice(0, 4)), gone, back_upyr])
+	ok += _expect(fails, send_bad.is_empty() and gone > 0 and back_upyr > 0, "прощание: %s (уплыло %d, упырей вернулось %d)" % [", ".join(send_bad.slice(0, 4)), gone, back_upyr])
 
 	Save.campaign_dead.assign(dead_before)
 	Save.campaign_memory.assign(mem_before)
@@ -1235,27 +1246,27 @@ static func group_five(fails: PackedStringArray) -> int:
 	var d: Director = md[1]
 	var first := d.npc_answer("ford")
 	var again := d.npc_answer("night")
-	ok += SelfTest._expect(fails, m.npc_id == "miller" and _no_tags(first) and again.is_empty(), "мельник: вопрос не раз в день («%s» / «%s»)" % [first, again])
+	ok += _expect(fails, m.npc_id == "miller" and _no_tags(first) and again.is_empty(), "мельник: вопрос не раз в день («%s» / «%s»)" % [first, again])
 	var opening := d.act_two_lines()
-	ok += SelfTest._expect(fails, not opening.is_empty() and opening[0].text.contains(L.t("npc.miller.rule").left(20)), "мельник не называет правило главы")
+	ok += _expect(fails, not opening.is_empty() and opening[0].text.contains(L.t("npc.miller.rule").left(20)), "мельник не называет правило главы")
 	for t: String in Npc.topics("miller"):
-		ok += SelfTest._expect(fails, _no_tags(L.t("npc.miller.q_" + t)) and _no_tags(L.t("npc.miller.a_" + t)), "мельник: нет вопроса или ответа «%s»" % t)
+		ok += _expect(fails, _no_tags(L.t("npc.miller.q_" + t)) and _no_tags(L.t("npc.miller.a_" + t)), "мельник: нет вопроса или ответа «%s»" % t)
 
 	# TASK-022: по находке о мельнике в каждой главе акта II; исповедь и два решения
 	var finds := 0
 	for ch: String in ["a2c1", "a2c2", "a2c3"]:
 		finds += Campaign.miller_records(_act_two(ch, 5200)[0]).size()
-	ok += SelfTest._expect(fails, finds == 3, "тайна мельника: находок %d из 3" % finds)
+	ok += _expect(fails, finds == 3, "тайна мельника: находок %d из 3" % finds)
 	var sc0 := Scenes.miller_secret(_act_two("a2c3", 5210)[0])
 	for i in range(2):
 		Save.campaign_memory.append({"ch": "a2c%d" % (i + 1), "kind": "clue_miller", "who": -1, "day": 1, "knew": []})
 	var m3: Match = _act_two("a2c3", 5211)[0]
 	var sc1 := Scenes.miller_secret(m3)
-	ok += SelfTest._expect(fails, String(sc0.frames[0].lines[0].text) == L.t("sc.miller.1") and String(sc1.frames[0].lines[0].text) == L.t("sc.miller.1_known")
+	ok += _expect(fails, String(sc0.frames[0].lines[0].text) == L.t("sc.miller.1") and String(sc1.frames[0].lines[0].text) == L.t("sc.miller.1_known")
 		and (sc1.choice.options as Array).size() == 2, "тайна мельника: сцена не зависит от находок")
 	m3.world.add(WorldLog.Kind.CHOICE, m3.day, 0, -1, -1, [0], false, {"scene": "a2c3_miller", "choice": "tell"})
 	var recs := m3.world.campaign_records(m3)
-	ok += SelfTest._expect(fails, not recs.filter(func(r: Dictionary) -> bool: return String(r.kind) == "miller_tell").is_empty(), "тайна мельника: решение не попадёт в память")
+	ok += _expect(fails, not recs.filter(func(r: Dictionary) -> bool: return String(r.kind) == "miller_tell").is_empty(), "тайна мельника: решение не попадёт в память")
 	var outcome := {}
 	for choice: String in ["tell", "keep"]:
 		Save.campaign_memory.assign(Save.campaign_memory.filter(func(r: Dictionary) -> bool: return not String(r.kind).begins_with("miller_")))
@@ -1270,7 +1281,7 @@ static func group_five(fails: PackedStringArray) -> int:
 		for ln: ChatLine in lines:
 			joined += ln.text + "\n"
 		outcome[choice] = [cracked, joined]
-	ok += SelfTest._expect(fails, int(outcome.keep[0]) == 0 and int(outcome.tell[0]) == 1 and String(outcome.keep[1]) != String(outcome.tell[1]),
+	ok += _expect(fails, int(outcome.keep[0]) == 0 and int(outcome.tell[0]) == 1 and String(outcome.keep[1]) != String(outcome.tell[1]),
 		"тайна мельника: решения не меняют следующую главу %s" % str(outcome))
 	Save.campaign_memory.clear()
 
@@ -1311,7 +1322,7 @@ static func group_five(fails: PackedStringArray) -> int:
 		gd.grave_found(int(sc.hunter))
 		if gm.clues.entries.size() != before + 1 or (not gm.villagers.filter(func(v: Villager) -> bool: return not v.guest_id.is_empty() and v.alive).is_empty() and gd.scene_lines.is_empty()):
 			grave_bad.append("%d: после могилы ни улики, ни упрёка гостям" % sd)
-	ok += SelfTest._expect(fails, grave_bad.is_empty() and forced > 0 and stranger_bad == 0,
+	ok += _expect(fails, grave_bad.is_empty() and forced > 0 and stranger_bad == 0,
 		"чужаки: %s (охотница в составе %d раз, без недоверия %d)" % [", ".join(grave_bad.slice(0, 4)), forced, stranger_bad])
 
 	# TASK-024: половодье — залит один низкий дом, туда никто не идёт, остальные теснее.
@@ -1383,8 +1394,8 @@ static func group_five(fails: PackedStringArray) -> int:
 			if fm.winner == Match.Team.PEOPLE:
 				wins[mode] += 1
 	print("половодье: люди победили в %d из %d, без воды %d" % [wins.flood, games, wins.dry])
-	ok += SelfTest._expect(fails, flood_bad.is_empty(), "половодье: " + ", ".join(flood_bad.slice(0, 4)))
-	ok += SelfTest._expect(fails, absi(int(wins.flood) - int(wins.dry)) <= games * 0.12 and int(wins.flood) > 0,
+	ok += _expect(fails, flood_bad.is_empty(), "половодье: " + ", ".join(flood_bad.slice(0, 4)))
+	ok += _expect(fails, absi(int(wins.flood) - int(wins.dry)) <= games * 0.12 and int(wins.flood) > 0,
 		"половодье ломает баланс: люди %d из %d, без воды %d" % [wins.flood, games, wins.dry])
 
 	# TASK-025: акт II помнит акт I; без вспомнивших в главе — письмо; доска меняет мельника
@@ -1406,18 +1417,18 @@ static func group_five(fails: PackedStringArray) -> int:
 		texts.append(cl[0].text if not cl.is_empty() else "")
 	Save.campaign_memory.assign([{"ch": "a1c3", "kind": "kept", "who": absent, "day": 1, "knew": []}])
 	var letter := cd.carry_lines()
-	ok += SelfTest._expect(fails, _no_tags(String(texts[0])) and _no_tags(String(texts[1])) and texts[0] != texts[1]
+	ok += _expect(fails, _no_tags(String(texts[0])) and _no_tags(String(texts[1])) and texts[0] != texts[1]
 		and letter.size() == 1 and letter[0].kind == ChatLine.Kind.SYSTEM and _no_tags(letter[0].text),
 		"память акта I: реплики %s, письмо %s" % [str(texts), letter[0].text if not letter.is_empty() else "нет"])
 	for kind: String in WorldLog.RANK:
-		ok += SelfTest._expect(fails, _no_tags(L.t("carry." + kind, {"me": cm.alive_bots()[0]})), "нет реплики памяти «%s»" % kind)
+		ok += _expect(fails, _no_tags(L.t("carry." + kind, {"me": cm.alive_bots()[0]})), "нет реплики памяти «%s»" % kind)
 	Save.campaign_memory.assign([{"ch": "a1c3", "kind": "board_confess", "who": -1, "day": 2, "knew": []}])
 	var with_board := cd.act_two_lines()
-	ok += SelfTest._expect(fails, with_board.size() >= 2 and with_board[1].text.contains(L.t("npc.miller.board_confess").left(15)), "ответ у доски не меняет мельника")
+	ok += _expect(fails, with_board.size() >= 2 and with_board[1].text.contains(L.t("npc.miller.board_confess").left(15)), "ответ у доски не меняет мельника")
 	Save.campaign_memory.assign([{"ch": "a2c3", "kind": "miller_keep", "who": -1, "day": 2, "knew": []}])
 	Save.campaign_dead.assign([0, 4, 6])
 	var end2 := Campaign.act_ending(2)
-	ok += SelfTest._expect(fails, end2.contains(L.t("camp.act2.miller_keep")) and end2.contains(L.t("camp.act2.sum_some", {"n": 3})), "концовка акта II не считает два акта: «%s»" % end2)
+	ok += _expect(fails, end2.contains(L.t("camp.act2.miller_keep")) and end2.contains(L.t("camp.act2.sum_some", {"n": 3})), "концовка акта II не считает два акта: «%s»" % end2)
 
 	Save.campaign_dead.assign(dead_before)
 	Save.campaign_memory.assign(mem_before)
@@ -1446,19 +1457,19 @@ static func npc_on_map(tree: SceneTree, fails: PackedStringArray) -> int:
 			await tree.process_frame
 	var cr := Nav.village.crowd
 	var npc := cr.npc
-	ok += SelfTest._expect(fails, npc != null and npc.visible, "мельника нет на карте главы «Брод»")
+	ok += _expect(fails, npc != null and npc.visible, "мельника нет на карте главы «Брод»")
 	if npc != null:
-		ok += SelfTest._expect(fails, cr.figures.size() == Game.m.villagers.size() and npc.get_parent() == cr and not cr.figures.values().any(func(f: VillagerFigure) -> bool: return f.get_instance_id() == npc.get_instance_id()), "мельник попал в жители")
+		ok += _expect(fails, cr.figures.size() == Game.m.villagers.size() and npc.get_parent() == cr and not cr.figures.values().any(func(f: VillagerFigure) -> bool: return f.get_instance_id() == npc.get_instance_id()), "мельник попал в жители")
 		var c := npc.hit_rect_global().get_center()
 		var overlapped: PackedStringArray = []
 		for resident: Villager in Game.m.villagers:
 			var figure: VillagerFigure = cr.figures[resident.id]
 			if figure.hit_rect_global().has_point(c):
 				overlapped.append("%s@%s" % [resident.name, str(figure.position)])
-		ok += SelfTest._expect(fails, cr.npc_at(c) == "miller",
+		ok += _expect(fails, cr.npc_at(c) == "miller",
 			"тап в центр мельника не выбрал его (точка %s; пересекаются: %s)" % [str(c), ", ".join(overlapped)])
 		var vp := Rect2(Vector2.ZERO, tree.root.get_visible_rect().size)
-		ok += SelfTest._expect(fails, vp.has_point(c), "мельник за краем экрана: %s" % str(c))
+		ok += _expect(fails, vp.has_point(c), "мельник за краем экрана: %s" % str(c))
 	Game.abandon()
 	Nav.show_menu()
 	for i in range(10):
@@ -1491,13 +1502,13 @@ static func group_six(fails: PackedStringArray) -> int:
 	var a2 := d.npc_answer("before", "ignat")
 	var a3 := d.npc_answer("heal", "anfisa")
 	var opening := d.act_two_lines()
-	ok += SelfTest._expect(fails, m.all_npcs() == PackedStringArray(["ignat", "anfisa"]) and _no_tags(a1) and a2.is_empty() and _no_tags(a3)
+	ok += _expect(fails, m.all_npcs() == PackedStringArray(["ignat", "anfisa"]) and _no_tags(a1) and a2.is_empty() and _no_tags(a3)
 		and opening.size() >= 2, "Игнат и Анфиса: вопрос не по одному в день или нет первых реплик")
 	m.day = 2
 	var d2 := d.act_three_daily()
 	m.day = 3
 	var d3 := d.act_three_daily()
-	ok += SelfTest._expect(fails, d2.size() == 1 and d3.size() == 1 and d2[0].text != d3[0].text and d2[0].npc_id != d3[0].npc_id, "хозяева монастыря не меняют реплик по дням")
+	ok += _expect(fails, d2.size() == 1 and d3.size() == 1 and d2[0].text != d3[0].text and d2[0].npc_id != d3[0].npc_id, "хозяева монастыря не меняют реплик по дням")
 	m.day = 1
 
 	# TASK-026: книга у ворот — игрок одно имя в день; вписанный входит без вопросов; боты тоже вписывают
@@ -1506,11 +1517,11 @@ static func group_six(fails: PackedStringArray) -> int:
 	var v1: Villager = bots[1]
 	var first := m.vouch(m.player(), v0)
 	var second := m.vouch(m.player(), v1)
-	ok += SelfTest._expect(fails, first and not second and m.voucher_of(v0.id, 0) == 0, "книга: игрок вписывает больше одного имени в день")
+	ok += _expect(fails, first and not second and m.voucher_of(v0.id, 0) == 0, "книга: игрок вписывает больше одного имени в день")
 	var vouch_clues := m.clues.entries.filter(func(e: Dictionary) -> bool: return String(e.kind) == "vouch").size()
 	d.bots_vouch()
 	var bot_vouches := m.vouches.filter(func(e: Dictionary) -> bool: return int(e.by) != 0).size()
-	ok += SelfTest._expect(fails, vouch_clues == 1 and bot_vouches >= 1 and bot_vouches <= Director.VOUCH_BOTS
+	ok += _expect(fails, vouch_clues == 1 and bot_vouches >= 1 and bot_vouches <= Director.VOUCH_BOTS
 		and m.clues.entries.filter(func(e: Dictionary) -> bool: return String(e.kind) == "vouch").size() == 1 + bot_vouches,
 		"книга: поручительства ботов не попадают в улики (%d)" % bot_vouches)
 	m.phase = Match.Phase.DOOR
@@ -1521,7 +1532,7 @@ static func group_six(fails: PackedStringArray) -> int:
 	s.queue.append(v1)
 	m.seats.assign([s])
 	m.admit(s, [] as Array[int])
-	ok += SelfTest._expect(fails, s.admitted.has(v0) and not s.admitted.has(v1), "книга: вписанный не вошёл без вопросов")
+	ok += _expect(fails, s.admitted.has(v0) and not s.admitted.has(v1), "книга: вписанный не вошёл без вопросов")
 	# вписанный упырь у двери игрока: доверие падает на два
 	var up: Villager = null
 	for v: Villager in m.alive_bots():
@@ -1537,7 +1548,7 @@ static func group_six(fails: PackedStringArray) -> int:
 		m.admit(s2, [] as Array[int])
 		var t0 := m.trust
 		m._night_trust(NightReport.new())
-		ok += SelfTest._expect(fails, s2.admitted.has(up) and m.trust == t0 - 2, "книга: за вписанного упыря доверие не падает вдвое (%d → %d)" % [t0, m.trust])
+		ok += _expect(fails, s2.admitted.has(up) and m.trust == t0 - 2, "книга: за вписанного упыря доверие не падает вдвое (%d → %d)" % [t0, m.trust])
 
 	# TASK-030: доверие в обе стороны; на нуле голос игрока не считается; переходит в следующую главу
 	var mt: Match = _act_two("a3c2", 6200)[0]
@@ -1545,9 +1556,9 @@ static func group_six(fails: PackedStringArray) -> int:
 	mt.trust_add(-1, "test")
 	var muted := mt.vote_weight(0) == 0 and mt.trust_mute_day == mt.day
 	mt.trust_add(2, "test")
-	ok += SelfTest._expect(fails, muted and mt.trust == 2 and mt.vote_weight(1) >= 1, "доверие: ноль не глушит голос или не растёт обратно")
+	ok += _expect(fails, muted and mt.trust == 2 and mt.vote_weight(1) >= 1, "доверие: ноль не глушит голос или не растёт обратно")
 	Save.campaign_memory.assign([{"ch": "a3c1", "kind": "trust", "who": -1, "day": 1, "knew": []}])
-	ok += SelfTest._expect(fails, Campaign.trust_start("a3c2") == 1 and Campaign.trust_start("a3c1") == Match.TRUST_START, "доверие не переходит между главами акта")
+	ok += _expect(fails, Campaign.trust_start("a3c2") == 1 and Campaign.trust_start("a3c1") == Match.TRUST_START, "доверие не переходит между главами акта")
 	Save.campaign_memory.clear()
 	var mv: Array = _act_two("a3c2", 6210)
 	var vm: Match = mv[0]
@@ -1556,7 +1567,7 @@ static func group_six(fails: PackedStringArray) -> int:
 	vm.phase = Match.Phase.VOTE
 	var tally: Dictionary[int, int] = {human.id: 5}
 	vm.apply_vote(tally, {0: human.id})
-	ok += SelfTest._expect(fails, vm.trust == t1 - 1, "доверие: ошибочное изгнание не снижает")
+	ok += _expect(fails, vm.trust == t1 - 1, "доверие: ошибочное изгнание не снижает")
 
 	# TASK-028: колокол бьёт номер дома, где ночью упырь; совпадает всегда
 	var bell_bad := PackedStringArray()
@@ -1591,8 +1602,8 @@ static func group_six(fails: PackedStringArray) -> int:
 		rings += bm.last_bells.size()
 		if bm.last_bells != expect:
 			bell_bad.append("%d: %s вместо %s" % [sd, str(bm.last_bells), str(expect)])
-	ok += SelfTest._expect(fails, bell_bad.is_empty() and rings > 0, "колокол: %s (ударов %d)" % [", ".join(bell_bad.slice(0, 3)), rings])
-	ok += SelfTest._expect(fails, _no_tags(L.t("mo.bell", {"n": 3})), "колокол: строка утра с дырой")
+	ok += _expect(fails, bell_bad.is_empty() and rings > 0, "колокол: %s (ударов %d)" % [", ".join(bell_bad.slice(0, 3)), rings])
+	ok += _expect(fails, _no_tags(L.t("mo.bell", {"n": 3})), "колокол: строка утра с дырой")
 
 	# книга Анфисы: нерешённые загадки она договаривает сама, решённые — нет
 	Save.player_name = ""
@@ -1608,7 +1619,7 @@ static func group_six(fails: PackedStringArray) -> int:
 		for f: Dictionary in sc.frames:
 			for ln: Dictionary in f.lines:
 				tags_ok = tags_ok and _no_tags(String(ln.text))
-	ok += SelfTest._expect(fails, int(open.told) == 3 and int(closed.told) == 0 and tags_ok, "книга Анфисы: ответ не зависит от разгаданного (%d/%d)" % [open.told, closed.told])
+	ok += _expect(fails, int(open.told) == 3 and int(closed.told) == 0 and tags_ok, "книга Анфисы: ответ не зависит от разгаданного (%d/%d)" % [open.told, closed.told])
 
 	# TASK-029: суд — исход только по журналу; проигрыш изгоняет игрока и даёт свою концовку акта
 	var mj: Array = _act_two("a3c3", 6500)
@@ -1633,18 +1644,18 @@ static func group_six(fails: PackedStringArray) -> int:
 		for f: Dictionary in sc.frames:
 			for ln: Dictionary in f.lines:
 				trial_tags = trial_tags and _no_tags(String(ln.text))
-	ok += SelfTest._expect(fails, bool(good.acquit) and not bool(bad.acquit) and int(good.defenders) == 2 and int(bad.accusers) == 2 and trial_tags,
+	ok += _expect(fails, bool(good.acquit) and not bool(bad.acquit) and int(good.defenders) == 2 and int(bad.accusers) == 2 and trial_tags,
 		"суд: исход не по журналу")
 	for k: String in Campaign.TRIAL_DEF + Campaign.TRIAL_ACC:
 		var side := "def" if Campaign.TRIAL_DEF.has(k) else "acc"
-		ok += SelfTest._expect(fails, _no_tags(L.t("trial.%s.%s" % [side, k], {"me": jm.alive_bots()[0]})), "суд: нет реплики %s" % k)
+		ok += _expect(fails, _no_tags(L.t("trial.%s.%s" % [side, k], {"me": jm.alive_bots()[0]})), "суд: нет реплики %s" % k)
 	jm.phase = Match.Phase.MORNING
 	jd.trial_result(false)
 	var recs := jm.world.campaign_records(jm)
-	ok += SelfTest._expect(fails, not jm.player().alive and jm.player().exiled and not recs.filter(func(r: Dictionary) -> bool: return String(r.kind) == "trial_lost").is_empty(),
+	ok += _expect(fails, not jm.player().alive and jm.player().exiled and not recs.filter(func(r: Dictionary) -> bool: return String(r.kind) == "trial_lost").is_empty(),
 		"суд: проигрыш не изгоняет игрока или не попадёт в память")
 	Save.campaign_memory.assign([{"ch": "a3c3", "kind": "trial_lost", "who": -1, "day": 2, "knew": []}])
-	ok += SelfTest._expect(fails, Campaign.act_ending(3) == L.t("camp.act3.end_trial"), "суд: у проигрыша нет своей концовки акта")
+	ok += _expect(fails, Campaign.act_ending(3) == L.t("camp.act3.end_trial"), "суд: у проигрыша нет своей концовки акта")
 
 	Save.campaign_dead.assign(dead_before)
 	Save.campaign_memory.assign(mem_before)
@@ -1674,7 +1685,7 @@ static func group_seven(fails: PackedStringArray) -> int:
 	var m2: Array = _act_two("a4c2", 7101)
 	var g1 := (m1[0] as Match).villagers.filter(func(v: Villager) -> bool: return v.guest_id == "worker")
 	var g2 := (m2[0] as Match).villagers.filter(func(v: Villager) -> bool: return v.guest_id == "clerk")
-	ok += SelfTest._expect(fails, st.rails_y > 0.0 and (m1[0] as Match).npc_id == "keeper" and g1.size() == 1 and g2.size() == 1,
+	ok += _expect(fails, st.rails_y > 0.0 and (m1[0] as Match).npc_id == "keeper" and g1.size() == 1 and g2.size() == 1,
 		"станция: нет рельсов, смотрителя, рабочего или писаря")
 	var gtexts := true
 	for v: Villager in [g1[0], g2[0]]:
@@ -1682,10 +1693,10 @@ static func group_seven(fails: PackedStringArray) -> int:
 			gtexts = gtexts and _no_tags(Guests.clue(v, step))
 		gtexts = gtexts and _no_tags(Guests.title(v)) and _no_tags(L.t("guest.%s.reveal_u" % v.guest_id, {"who": v}))
 	var opening := (m2[1] as Director).act_two_lines()
-	ok += SelfTest._expect(fails, gtexts and opening.size() >= 2 and opening.any(func(l: ChatLine) -> bool: return l.speaker != null and l.speaker.guest_id == "clerk"),
+	ok += _expect(fails, gtexts and opening.size() >= 2 and opening.any(func(l: ChatLine) -> bool: return l.speaker != null and l.speaker.guest_id == "clerk"),
 		"люди станции: дыры в текстах или писарь молчит")
 	for snd: String in ["whistle", "rails", "typewriter", "train"]:
-		ok += SelfTest._expect(fails, ResourceLoader.exists("res://assets/sfx/%s.ogg" % snd), "нет звука %s" % snd)
+		ok += _expect(fails, ResourceLoader.exists("res://assets/sfx/%s.ogg" % snd), "нет звука %s" % snd)
 
 	# TASK-033, 034: список на поезд; союзник всегда есть и тайно вписывает упыря (или себя, если он сам упырь)
 	var list_bad := PackedStringArray()
@@ -1728,7 +1739,7 @@ static func group_seven(fails: PackedStringArray) -> int:
 			list_bad.append("%d: после «выдать» подпись осталась тайной" % sd)
 		if sd % 2 == 1 and td.scene_lines.is_empty():
 			list_bad.append("%d: прикрытый союзник молчит" % sd)
-	ok += SelfTest._expect(fails, list_bad.is_empty() and kinds.size() >= 2, "список и союзник: %s (виды союзника %s)" % [", ".join(list_bad.slice(0, 4)), str(kinds.keys())])
+	ok += _expect(fails, list_bad.is_empty() and kinds.size() >= 2, "список и союзник: %s (виды союзника %s)" % [", ".join(list_bad.slice(0, 4)), str(kinds.keys())])
 
 	# TASK-035: финал — четыре концовки достижимы, голос за дверью по журналу, эпилог по всем жителям
 	var fm: Match = _act_two("a4c3", 7300)[0]
@@ -1744,17 +1755,17 @@ static func group_seven(fails: PackedStringArray) -> int:
 	var all_ok := true
 	for e: String in Campaign.FINAL_ENDINGS:
 		all_ok = all_ok and endings.has(e) and Progress.ENDINGS.has(e) and _no_tags(L.t("ending." + e)) and _no_tags(L.t("fin." + e))
-	ok += SelfTest._expect(fails, all_ok, "финал: достижимы не все концовки %s" % str(endings.keys()))
+	ok += _expect(fails, all_ok, "финал: достижимы не все концовки %s" % str(endings.keys()))
 	var door := Scenes.final_door()
 	Save.campaign_dead.assign([])
 	var door_self := Scenes.final_door()
-	ok += SelfTest._expect(fails, String(door.voice) == L.names()[3][0] and String(door_self.voice).is_empty()
+	ok += _expect(fails, String(door.voice) == L.names()[3][0] and String(door_self.voice).is_empty()
 		and String(door_self.frames[1].lines[0].text) == L.t("sc.final.voice_self"), "финал: голос за дверью не того, кого потеряли первым")
 	var epi := Campaign.epilogue_lines(fm, "final_upyr")
 	var epi_ok := epi.size() == L.names().size()
 	for line: String in epi:
 		epi_ok = epi_ok and _no_tags(line)
-	ok += SelfTest._expect(fails, epi_ok, "финал: эпилог не по всем жителям или с дырами")
+	ok += _expect(fails, epi_ok, "финал: эпилог не по всем жителям или с дырами")
 
 	Save.campaign_dead.assign(dead_before)
 	Save.campaign_memory.assign(mem_before)
