@@ -256,6 +256,7 @@ const REAL_SWAY := 1.0         ## таз уходит вбок над опорн
 const REAL_LEAN := 0.04        ## наклон верха вперёд на ходу, рад
 const REAL_ARM_SWING := Vector2(6.0, 2.4) ## ход кисти у фигур на процедурном риге
 const WALK_SPEED := 70.0    ## единиц посёлка в секунду: шаг взрослого, 1 единица около 2 см
+const SOLDIER_RUN_MIN_SPEED := 34.0 ## солдатский цикл шага включается только при быстром перемещении
 
 
 func setup(name: String, l: LookDef, player: bool) -> void:
@@ -1173,7 +1174,7 @@ func stop_route() -> void:
 	_route_active = false
 	_route_speed = 0.0
 	_turn_t = 0.0
-	_turn = 0.0
+	turn = 0.0
 	_turn_from_texture = null
 	_turn_blend = 1.0
 	_gait_frame = -1
@@ -1518,7 +1519,7 @@ func _process(delta: float) -> void:
 		_walk = fmod(_walk + travelled / _gait_span, 1.0)
 		if previous_foot != floori(_walk * 2.0) and get_parent() is Crowd:
 			(get_parent() as Crowd).play_footfall(self)
-		var suitable_speed := sprite_id != GUEST_SPRITES.soldier or _route_speed >= SOLDIER_RUN_MIN_SPEED
+		var suitable_speed: bool = sprite_id != GUEST_SPRITES.soldier or _route_speed >= SOLDIER_RUN_MIN_SPEED
 		if suitable_speed and _has_gait(sprite_id, _view):
 			next_frame = floori(_walk * GAIT_FRAMES)
 	if next_frame != _gait_frame:
