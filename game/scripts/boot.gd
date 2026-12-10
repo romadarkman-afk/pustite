@@ -1,7 +1,6 @@
 extends Control
 
 const LayoutSmoke = preload("res://scripts/tests/layout_smoke.gd")
-const TestHarness = preload("res://scripts/tests/self_test.gd")
 const MenuReworkProbe = preload("res://scripts/tests/menu_rework_probe.gd")
 const ButtonSystemProbe = preload("res://scripts/tests/button_system_probe.gd")
 ## Точка входа. Логотип ровно 1 секунду → меню. Тап — пропустить.
@@ -38,7 +37,7 @@ func _ready() -> void:
 			Nav.ui.theme = ThemeFactory.build()
 			continue
 		if a.begins_with("--csf="):
-			TestHarness.csf = clampf(float(a.substr(6)), 0.5, 3.0)    # масштаб интерфейса по плотности экрана: как на телефоне
+			SelfTest.csf = clampf(float(a.substr(6)), 0.5, 3.0)    # масштаб интерфейса по плотности экрана: как на телефоне
 			continue
 		if a.begins_with("--lang="):
 			Save.lang = a.substr(7)
@@ -80,7 +79,7 @@ func _run_test(flag: String) -> void:
 	Weather.enabled = false   # сезон по дате менял бы кадры от дня к дню; --weather включает погоду сам
 	match flag:
 		"--sim":
-			TestHarness.cli_balance()
+			SelfTest.cli_balance()
 		"--simchapters":
 			SimChapters.cli()
 		"--chapters":
@@ -90,15 +89,15 @@ func _run_test(flag: String) -> void:
 		"--loc":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.loc()
+			await SelfTest.loc()
 		"--flow":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.flow()
+			await SelfTest.flow()
 		"--layout":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.layout()
+			await SelfTest.layout()
 		"--layout-smoke":
 			Juice.instant = true
 			Nav.start()
@@ -106,157 +105,157 @@ func _run_test(flag: String) -> void:
 		"--lifecycle":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.lifecycle()
+			await SelfTest.lifecycle()
 		"--field":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.field()
+			await SelfTest.field()
 		"--crowd":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.crowd()
+			await SelfTest.crowd()
 		"--bubbles":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.bubbles()
+			await SelfTest.bubbles()
 		"--marks":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.marks()
+			await SelfTest.marks()
 		"--input":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.input()
+			await SelfTest.input()
 		"--hints":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.hints()
+			await SelfTest.hints()
 		"--difficulty":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.difficulty()
+			await SelfTest.difficulty()
 		"--howto":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.howto()
+			await SelfTest.howto()
 		"--night":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.night()
+			await SelfTest.night()
 		"--eyes":
 			Juice.instant = true
 			Nav.start()
-			TestHarness.eyes()
+			SelfTest.eyes()
 		"--lights":
 			Juice.instant = true
 			Nav.start()
-			TestHarness.lights()
+			SelfTest.lights()
 		"--checkpoint":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.checkpoint()
+			await SelfTest.checkpoint()
 		"--sound":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.sound()
+			await SelfTest.sound()
 		"--village":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.village()
+			await SelfTest.village()
 		"--talisman":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.talisman()
+			await SelfTest.talisman()
 		"--bell":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.bell()
+			await SelfTest.bell()
 		"--events":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.events()
+			await SelfTest.events()
 		"--mimic":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.mimic()
+			await SelfTest.mimic()
 		"--sabotage":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.sabotage()
+			await SelfTest.sabotage()
 		"--box":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.box()
+			await SelfTest.box()
 		"--roles":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.roles()
+			await SelfTest.roles()
 		"--meeting":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.meeting()
+			await SelfTest.meeting()
 		"--tunnel":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.tunnel()
+			await SelfTest.tunnel()
 		"--diary":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.diary()
+			await SelfTest.diary()
 		"--resource-art":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.resource_art()
+			await SelfTest.resource_art()
 		"--chapter1":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.chapter_one()
+			await SelfTest.chapter_one()
 		"--recap":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.recap()
+			await SelfTest.recap()
 		"--folk":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.folk()
+			await SelfTest.folk()
 		"--access":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.access()
+			await SelfTest.access()
 		"--daily":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.daily()
+			await SelfTest.daily()
 		"--cosmetics":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.cosmetics()
+			await SelfTest.cosmetics()
 		"--adapt":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.adapt()
+			await SelfTest.adapt()
 		"--display":
-			await TestHarness.display()
+			await SelfTest.display()
 		"--gestures":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.gestures()
+			await SelfTest.gestures()
 		"--doors":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.door_styles()
+			await SelfTest.door_styles()
 		"--emptying":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.emptying()
+			await SelfTest.emptying()
 		"--pairs":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.pairs()
+			await SelfTest.pairs()
 		"--themes":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.themes()
+			await SelfTest.themes()
 		"--button-system":
 			Juice.instant = true
 			Nav.start()
@@ -275,51 +274,51 @@ func _run_test(flag: String) -> void:
 		"--soundmaps":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.soundmaps()
+			await SelfTest.soundmaps()
 		"--actscenes":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.actscenes()
+			await SelfTest.actscenes()
 		"--campmap":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.campmap()
+			await SelfTest.campmap()
 		"--achicons":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.achicons()
+			await SelfTest.achicons()
 		"--parallax":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.parallax()
+			await SelfTest.parallax()
 		"--traces":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.traces()
+			await SelfTest.traces()
 		"--tension":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.tension()
+			await SelfTest.tension()
 		"--portraits":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.portraits()
+			await SelfTest.portraits()
 		"--haptics":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.haptics()
+			await SelfTest.haptics()
 		"--candle":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.candle()
+			await SelfTest.candle()
 		"--storage":
-			TestHarness.storage()
+			SelfTest.storage()
 		"--save":
-			TestHarness.save()
+			SelfTest.save()
 		"--weather":
 			Juice.instant = true
 			Nav.start()
-			await TestHarness.weather()
+			await SelfTest.weather()
 		"--perf":
 			Juice.instant = true
 			Nav.start()
