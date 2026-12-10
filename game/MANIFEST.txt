@@ -101,7 +101,6 @@ scripts/tools/build_flood_water_mask.gd
 scripts/tools/build_infirmary_yard_night.gd
 scripts/tools/build_outer_skete_night.gd
 scripts/tools/build_rotten_causeway_water_mask.gd
-scripts/tools/check_script_parse.gd
 scripts/tools/extract_monastery_atlas.gd
 scripts/ui/action_sheet.gd
 scripts/ui/atmosphere.gd

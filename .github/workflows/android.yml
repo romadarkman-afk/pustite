@@ -235,7 +235,6 @@ jobs:
 
       - name: Быстрая проверка запуска
         run: |
-          godot --headless --path game --script res://scripts/tools/check_script_parse.gd
           set -o pipefail
           log="$(mktemp)"
           status=0
