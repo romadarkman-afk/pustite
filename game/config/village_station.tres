@@ -10,18 +10,19 @@ title = "Вокзал"
 kind = 0
 pos = Vector2(153, 310)
 size = Vector2(118, 92)
-art = "station_house"
-art_door = Rect2(0.26, 0.55, 0.16, 0.29)
+art = "station_house_adult"
+art_w = 1.4
+art_door = Rect2(0.33, 0.35, 0.18, 0.51)
 
 [sub_resource type="Resource" id="house_1"]
 script = ExtResource("2_house")
 title = "Водокачка"
 kind = 1
-pos = Vector2(594, 310)
+pos = Vector2(550, 310)
 size = Vector2(142, 100)
-art = "station_water"
-art_w = 1.1
-art_door = Rect2(0.21, 0.59, 0.28, 0.32)
+art = "station_water_adult"
+art_w = 1.08
+art_door = Rect2(0.15, 0.56, 0.22, 0.43)
 
 [sub_resource type="Resource" id="house_2"]
 script = ExtResource("2_house")
@@ -29,9 +30,9 @@ title = "Пакгауз"
 kind = 2
 pos = Vector2(385, 231)
 size = Vector2(96, 104)
-art = "station_warehouse"
-art_w = 1.65
-art_door = Rect2(0.15, 0.40, 0.27, 0.47)
+art = "station_warehouse_adult"
+art_w = 1.9
+art_door = Rect2(0.25, 0.40, 0.16, 0.48)
 
 [sub_resource type="Resource" id="house_3"]
 script = ExtResource("2_house")
@@ -39,9 +40,9 @@ title = "Будка"
 kind = 3
 pos = Vector2(219, 490)
 size = Vector2(122, 58)
-art = "station_hut"
-art_w = 1.2
-art_door = Rect2(0.22, 0.52, 0.24, 0.32)
+art = "station_hut_tall"
+art_w = 1.3
+art_door = Rect2(0.18, 0.55, 0.32, 0.45)
 
 [sub_resource type="Resource" id="house_4"]
 script = ExtResource("2_house")
@@ -74,7 +75,7 @@ title = "Натаскать воды"
 place = "у колодца"
 done_line = "Воды до утра хватит."
 kind = 0
-pos = Vector2(406, 402)
+pos = Vector2(569, 350)
 portions = 3
 work_sec = 3.0
 
@@ -85,7 +86,7 @@ title = "Нарубить дров"
 place = "у поленницы"
 done_line = "Дров на всю ночь."
 kind = 1
-pos = Vector2(596, 402)
+pos = Vector2(430, 470)
 portions = 2
 work_sec = 3.5
 
@@ -96,7 +97,7 @@ title = "Заправить фонари"
 place = "у фонаря"
 done_line = "Фонари заправлены."
 kind = 2
-pos = Vector2(282, 372)
+pos = Vector2(277, 310)
 portions = 2
 work_sec = 3.0
 
@@ -107,7 +108,7 @@ title = "Наловить рыбы"
 place = "у реки"
 done_line = "Рыба на ужин есть."
 kind = 4
-pos = Vector2(110, 428)
+pos = Vector2(22, 429)
 portions = 2
 work_sec = 3.5
 
@@ -117,7 +118,7 @@ shelters = Array[ExtResource("2_house")]([SubResource("house_0"), SubResource("h
 decor = Array[ExtResource("2_house")]([SubResource("house_6"), SubResource("house_8")])
 lamps = PackedVector2Array(258, 312, 462, 312, 360, 468)
 well = Vector2(360, 384)
-props = Array[Dictionary]([{"id": "prop_crates", "pos": Vector2(282, 548), "w": 70.0}, {"id": "prop_kennel", "pos": Vector2(56, 350), "w": 46.0}, {"id": "prop_stump_axe", "pos": Vector2(472, 550), "w": 56.0}, {"id": "prop_trough", "pos": Vector2(688, 470), "w": 62.0}, {"id": "prop_laundry", "pos": Vector2(686, 528), "w": 60.0}])
+props = Array[Dictionary]([{"id": "prop_crates", "pos": Vector2(282, 548), "w": 70.0}, {"id": "prop_kennel", "pos": Vector2(56, 350), "w": 46.0}, {"id": "prop_stump_axe", "pos": Vector2(472, 550), "w": 56.0}, {"id": "prop_trough", "pos": Vector2(700, 565), "w": 62.0}, {"id": "prop_laundry", "pos": Vector2(686, 528), "w": 60.0}])
 houses_key = "houses_station"
 ground = "ground_station"
 color_grade = Color(1, 0.82, 0.68, 1)

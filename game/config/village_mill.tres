@@ -10,9 +10,9 @@ title = "Дом мельника"
 kind = 0
 pos = Vector2(210, 324)
 size = Vector2(118, 92)
-art = "miller"
-art_w = 1.45
-art_door = Rect2(0.10, 0.59, 0.20, 0.29)
+art = "miller_tall_adult"
+art_w = 1.75
+art_door = Rect2(0.20, 0.44, 0.14, 0.34)
 art_chimney = Vector2(0.68, 0.04)
 
 [sub_resource type="Resource" id="house_1"]
@@ -21,29 +21,29 @@ title = "Мельничный двор"
 kind = 1
 pos = Vector2(638, 324)
 size = Vector2(142, 100)
-art = "mill"
-art_w = 1.4
-art_door = Rect2(0.43, 0.59, 0.16, 0.30)
+art = "mill_adult"
+art_w = 1.53
+art_door = Rect2(0.43, 0.56, 0.16, 0.38)
 
 [sub_resource type="Resource" id="house_2"]
 script = ExtResource("2_house")
 title = "Скит"
 kind = 2
-pos = Vector2(353, 142)
+pos = Vector2(430, 200)
 size = Vector2(96, 104)
 art = "hermitage"
-art_w = 1.65
-art_door = Rect2(0.23, 0.63, 0.17, 0.27)
+art_w = 1.8
+art_door = Rect2(0.23, 0.58, 0.17, 0.34)
 
 [sub_resource type="Resource" id="house_3"]
 script = ExtResource("2_house")
 title = "Схрон"
 kind = 3
-pos = Vector2(157, 434)
+pos = Vector2(157, 440)
 size = Vector2(122, 58)
 art = "dugout"
-art_w = 1.25
-art_door = Rect2(0.18, 0.31, 0.38, 0.41)
+art_w = 1.1
+art_door = Rect2(0.18, 0.31, 0.38, 0.57)
 
 [sub_resource type="Resource" id="house_4"]
 script = ExtResource("2_house")
@@ -67,7 +67,7 @@ size = Vector2(70, 56)
 script = ExtResource("2_house")
 title = ""
 kind = 0
-pos = Vector2(354, 276)
+pos = Vector2(600, 140)
 size = Vector2(84, 66)
 
 [sub_resource type="Resource" id="house_7"]
@@ -84,7 +84,7 @@ title = "Натаскать воды"
 place = "у колодца"
 done_line = "Воды до утра хватит."
 kind = 0
-pos = Vector2(406, 402)
+pos = Vector2(379, 382)
 portions = 3
 work_sec = 3.0
 
@@ -95,7 +95,7 @@ title = "Нарубить дров"
 place = "у поленницы"
 done_line = "Дров на всю ночь."
 kind = 1
-pos = Vector2(618, 400)
+pos = Vector2(440, 480)
 portions = 2
 work_sec = 3.5
 
@@ -106,7 +106,7 @@ title = "Заправить фонари"
 place = "у фонаря"
 done_line = "Фонари заправлены."
 kind = 2
-pos = Vector2(282, 372)
+pos = Vector2(319, 458)
 portions = 2
 work_sec = 3.0
 
@@ -117,17 +117,17 @@ title = "Наловить рыбы"
 place = "у мостков"
 done_line = "Рыба на ужин есть."
 kind = 4
-pos = Vector2(262, 500)
+pos = Vector2(274, 490)
 portions = 2
 work_sec = 3.5
 
 [resource]
 script = ExtResource("1_village")
 shelters = Array[ExtResource("2_house")]([SubResource("house_0"), SubResource("house_1"), SubResource("house_2"), SubResource("house_3"), SubResource("house_4")])
-decor = Array[ExtResource("2_house")]([SubResource("house_5"), SubResource("house_6"), SubResource("house_7")])
-lamps = PackedVector2Array(258, 312, 462, 312, 360, 468)
+decor = Array[ExtResource("2_house")]([SubResource("house_5")])
+lamps = PackedVector2Array(300, 460, 462, 312, 360, 468)
 well = Vector2(360, 384)
-props = Array[Dictionary]([{"id": "prop_boat", "pos": Vector2(326, 554), "w": 84.0}, {"id": "prop_nets", "pos": Vector2(590, 548), "w": 78.0}, {"id": "prop_millstones", "pos": Vector2(44, 352), "w": 58.0}, {"id": "prop_cart", "pos": Vector2(190, 522), "w": 72.0, "flip": true}])
+props = Array[Dictionary]([{"id": "prop_boat", "pos": Vector2(326, 554), "w": 84.0}, {"id": "prop_nets", "pos": Vector2(590, 548), "w": 78.0}, {"id": "prop_millstones", "pos": Vector2(44, 560), "w": 58.0}, {"id": "prop_cart", "pos": Vector2(190, 522), "w": 72.0, "flip": true}])
 square_center = Vector2(384, 400)
 square_radii = Vector2(222, 100)
 ground = "ground_mill"

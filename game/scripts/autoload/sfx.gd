@@ -410,6 +410,26 @@ func play(n: StringName, pitch: float = 1.0, vol_db: float = 0.0, bus: StringNam
 	p.play()
 
 
+## Звук действия в координатах карты. Родитель задаёт тот же масштаб и камеру,
+## что и сцена: звук затухает по мере удаления от места работы.
+func play_at(n: StringName, parent: Node2D, local_position: Vector2,
+		pitch: float = 1.0, vol_db: float = -8.0, max_distance: float = 440.0) -> void:
+	if not has_sound(n) or not is_instance_valid(parent):
+		return
+	_note(n)
+	var p := AudioStreamPlayer2D.new()
+	p.bus = &"Sfx"
+	p.stream = _one_shot(_variant_for(n), n)
+	p.pitch_scale = clampf(pitch, 0.25, 4.0)
+	p.volume_db = vol_db + float(EFFECT_TRIM.get(n, 0.0))
+	p.position = local_position
+	p.max_distance = maxf(64.0, max_distance)
+	p.attenuation = 1.0
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
 func _variant_for(n: StringName) -> StringName:
 	if not VARIANTS.has(n):
 		return n

@@ -18,7 +18,6 @@ const MAX_PROCESS_MS := 25.0        ## среднее время скрипто�
 const MAX_BOOT_MS := 15000          ## от запуска процесса до начала теста
 const MAX_NIGHT_WAIT_FRAMES := 1500
 
-
 static func _files(root: String, out: PackedStringArray) -> void:
 	var da := DirAccess.open(root)
 	if da == null:

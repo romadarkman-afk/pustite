@@ -370,7 +370,8 @@ func _reveal(r: NightReport) -> void:
 			lines.append([_text(e), &"Body", true, _glyph(e), e.who, e.kind])
 	for e: NightReport.Entry in r.entries:
 		if not e.is_death():
-			lines.append([_text(e), &"Small", false, _glyph(e)])
+			var style: StringName = &"Body" if e.kind == NightReport.Kind.SURVIVED_STREET else &"Small"
+			lines.append([_text(e), style, false, _glyph(e)])
 	if m.night_event != Match.Event.NONE:
 		lines.append([Match.event_text(m.night_event), &"Small", false, event_glyph(m.night_event)])
 	if not lines.is_empty() and not you_died():
@@ -535,7 +536,7 @@ func _text(e: NightReport.Entry) -> String:
 			a["others"] = e.others
 			return L.t("mo.killed", a)
 		NightReport.Kind.SURVIVED_STREET:
-			return L.t("mo.street_ok", a)
+			return L.t("mo.street_ok", a) + " " + L.t("mo.street_return_clue")
 		NightReport.Kind.SURVIVED_ALONE:
 			return L.t("mo.alone_ok", a)
 		NightReport.Kind.CLEAN_ROOM:

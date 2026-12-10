@@ -1,0 +1,96 @@
+[gd_resource type="Resource" script_class="VillageDef" load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/village/village_def.gd" id="1_village"]
+[ext_resource type="Script" path="res://scripts/village/house_def.gd" id="2_house"]
+[ext_resource type="Script" path="res://scripts/village/job_def.gd" id="3_job"]
+
+[sub_resource type="Resource" id="skete_house_0"]
+script = ExtResource("2_house")
+title = "Странноприимный дом"
+kind = 0
+pos = Vector2(142, 276)
+size = Vector2(118, 80)
+
+[sub_resource type="Resource" id="skete_house_1"]
+script = ExtResource("2_house")
+title = "Привратная башня"
+kind = 2
+pos = Vector2(572, 258)
+size = Vector2(108, 82)
+
+[sub_resource type="Resource" id="skete_house_2"]
+script = ExtResource("2_house")
+title = "Монастырская пекарня"
+kind = 1
+pos = Vector2(620, 410)
+size = Vector2(116, 78)
+
+[sub_resource type="Resource" id="skete_house_3"]
+script = ExtResource("2_house")
+title = "Свечной сарай"
+kind = 5
+pos = Vector2(100, 410)
+size = Vector2(108, 76)
+
+[sub_resource type="Resource" id="skete_house_4"]
+script = ExtResource("2_house")
+title = "Дровяник со звонницей"
+kind = 1
+pos = Vector2(370, 208)
+size = Vector2(110, 82)
+
+[sub_resource type="Resource" id="skete_job_water"]
+script = ExtResource("3_job")
+id = &"water"
+title = "Натаскать воды"
+place = "у колодца в снегу"
+done_line = "Воды хватит на холодную ночь."
+kind = 0
+pos = Vector2(410, 360)
+portions = 3
+work_sec = 3.0
+
+[sub_resource type="Resource" id="skete_job_wood"]
+script = ExtResource("3_job")
+id = &"wood"
+title = "Нарубить дров"
+place = "у поленницы за пекарней"
+done_line = "Сухие поленья убраны под крышу."
+kind = 1
+pos = Vector2(480, 470)
+portions = 2
+work_sec = 3.5
+
+[sub_resource type="Resource" id="skete_job_lamp"]
+script = ExtResource("3_job")
+id = &"lamp"
+title = "Заправить фонари"
+place = "у ворот скита"
+done_line = "Свет проведёт людей через снег."
+kind = 2
+pos = Vector2(324, 302)
+portions = 2
+work_sec = 3.0
+
+[resource]
+script = ExtResource("1_village")
+shelters = Array[ExtResource("2_house")]([SubResource("skete_house_0"), SubResource("skete_house_1"), SubResource("skete_house_2"), SubResource("skete_house_3"), SubResource("skete_house_4")])
+decor = Array[ExtResource("2_house")]([])
+lamps = PackedVector2Array(270, 300, 410, 362, 558, 320)
+well = Vector2(410, 360)
+props = Array[Dictionary]([])
+houses_key = "houses_monastery"
+square_center = Vector2(392, 378)
+square_radii = Vector2(215, 100)
+river = false
+ground = "ground_outer_skete"
+ground_rect = Rect2(-50, 20, 819.2, 612)
+color_grade = Color(0.90, 0.96, 1, 1)
+well_sprite = true
+presentation_id = "outer_skete"
+lamp_color = Color(0.82, 0.88, 1, 1)
+fences = PackedVector2Array()
+fish_planks = false
+jobs = Array[ExtResource("3_job")]([SubResource("skete_job_water"), SubResource("skete_job_wood"), SubResource("skete_job_lamp")])
+puddle_spots = PackedVector3Array()
+box_spots = PackedVector2Array(230, 430, 560, 438, 310, 476, 488, 480)

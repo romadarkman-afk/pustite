@@ -43,14 +43,14 @@ size = Vector2(128, 72)
 script = ExtResource("2_house")
 title = ""
 kind = 0
-pos = Vector2(496, 204)
+pos = Vector2(650, 130)
 size = Vector2(62, 50)
 
 [sub_resource type="Resource" id="house_8"]
 script = ExtResource("2_house")
 title = ""
 kind = 5
-pos = Vector2(643, 412)
+pos = Vector2(100, 140)
 size = Vector2(72, 56)
 
 [sub_resource type="Resource" id="job_water"]
@@ -60,7 +60,7 @@ title = "Натаскать воды"
 place = "у колодца"
 done_line = "Воды до утра хватит."
 kind = 0
-pos = Vector2(406, 402)
+pos = Vector2(379, 422)
 portions = 3
 work_sec = 3.0
 
@@ -71,7 +71,7 @@ title = "Нарубить дров"
 place = "у поленницы"
 done_line = "Дров на всю ночь."
 kind = 1
-pos = Vector2(596, 402)
+pos = Vector2(319, 486)
 portions = 2
 work_sec = 3.5
 
@@ -82,7 +82,7 @@ title = "Заправить фонари"
 place = "у фонаря"
 done_line = "Фонари заправлены."
 kind = 2
-pos = Vector2(282, 372)
+pos = Vector2(481, 310)
 portions = 2
 work_sec = 3.0
 
@@ -93,14 +93,14 @@ title = "Наловить рыбы"
 place = "у реки"
 done_line = "Рыба на ужин есть."
 kind = 4
-pos = Vector2(110, 428)
+pos = Vector2(22, 312)
 portions = 2
 work_sec = 3.5
 
 [resource]
 script = ExtResource("1_village")
 shelters = Array[ExtResource("2_house")]([SubResource("house_0"), SubResource("house_1"), SubResource("house_2"), SubResource("house_3"), SubResource("house_4")])
-decor = Array[ExtResource("2_house")]([SubResource("house_6"), SubResource("house_8")])
+decor = Array[ExtResource("2_house")]([SubResource("house_8")])
 lamps = PackedVector2Array(258, 312, 462, 312, 360, 468)
 well = Vector2(360, 384)
 props = Array[Dictionary]([{"id": "prop_cart", "pos": Vector2(282, 542), "w": 84.0}, {"id": "prop_haystack", "pos": Vector2(472, 548), "w": 62.0}, {"id": "prop_scarecrow", "pos": Vector2(686, 522), "w": 52.0}, {"id": "prop_graves", "pos": Vector2(688, 470), "w": 62.0}, {"id": "prop_bench", "pos": Vector2(56, 350), "w": 54.0}])

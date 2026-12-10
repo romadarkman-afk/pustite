@@ -1,0 +1,111 @@
+[gd_resource type="Resource" script_class="VillageDef" load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/village/village_def.gd" id="1_village"]
+[ext_resource type="Script" path="res://scripts/village/house_def.gd" id="2_house"]
+[ext_resource type="Script" path="res://scripts/village/job_def.gd" id="3_job"]
+
+[sub_resource type="Resource" id="shelter_infirmary"]
+script = ExtResource("2_house")
+title = "Лазарет"
+kind = 0
+pos = Vector2(130, 275)
+size = Vector2(110, 80)
+art = "infirmary_hut"
+art_w = 1.35
+art_door = Rect2(0.52, 0.62, 0.21, 0.34)
+
+[sub_resource type="Resource" id="shelter_refectory"]
+script = ExtResource("2_house")
+title = "Трапезная"
+kind = 1
+pos = Vector2(360, 266)
+size = Vector2(112, 82)
+art = "monks_refectory"
+art_w = 1.50
+art_door = Rect2(0.42, 0.56, 0.16, 0.34)
+
+[sub_resource type="Resource" id="shelter_bathhouse"]
+script = ExtResource("2_house")
+title = "Баня"
+kind = 5
+pos = Vector2(590, 275)
+size = Vector2(106, 80)
+art = "winter_bathhouse"
+art_w = 1.45
+art_door = Rect2(0.40, 0.56, 0.20, 0.31)
+
+[sub_resource type="Resource" id="decor_bell_tower"]
+script = ExtResource("2_house")
+title = ""
+kind = 4
+pos = Vector2(76, 452)
+size = Vector2(72, 100)
+art = "snow_bell_tower"
+art_w = 1.45
+art_door = Rect2(0.43, 0.82, 0.16, 0.16)
+
+[sub_resource type="Resource" id="decor_crypt"]
+script = ExtResource("2_house")
+title = ""
+kind = 3
+pos = Vector2(645, 452)
+size = Vector2(76, 70)
+art = "crypt_entry_winter"
+art_w = 1.38
+art_door = Rect2(0.41, 0.59, 0.20, 0.31)
+
+[sub_resource type="Resource" id="job_water"]
+script = ExtResource("3_job")
+id = &"water"
+title = "Натаскать воды"
+place = "у колодца во дворе"
+done_line = "Запас воды оставлен в лазарете."
+kind = 0
+pos = Vector2(355, 420)
+portions = 3
+work_sec = 3.0
+
+[sub_resource type="Resource" id="job_wood"]
+script = ExtResource("3_job")
+id = &"wood"
+title = "Нарубить дров"
+place = "у дровяного сарая"
+done_line = "Дров хватит на холодную ночь."
+kind = 1
+pos = Vector2(580, 470)
+portions = 2
+work_sec = 3.5
+
+[sub_resource type="Resource" id="job_lamp"]
+script = ExtResource("3_job")
+id = &"lamp"
+title = "Заправить фонари"
+place = "у входа во двор"
+done_line = "Свет отмечает путь между корпусами."
+kind = 2
+pos = Vector2(390, 305)
+portions = 2
+work_sec = 3.0
+
+[resource]
+script = ExtResource("1_village")
+shelters = Array[ExtResource("2_house")]([SubResource("shelter_infirmary"), SubResource("shelter_refectory"), SubResource("shelter_bathhouse")])
+decor = Array[ExtResource("2_house")]([SubResource("decor_bell_tower"), SubResource("decor_crypt")])
+lamps = PackedVector2Array(390, 305, 355, 420, 580, 470)
+well = Vector2(355, 420)
+props = Array[Dictionary]([])
+houses_key = "houses_monastery"
+square_center = Vector2(360, 390)
+square_radii = Vector2(230, 100)
+river = false
+ground = "ground_infirmary_yard"
+ground_rect = Rect2(-50, 20, 819.2, 614.4)
+color_grade = Color(0.90, 0.94, 1, 1)
+well_sprite = true
+presentation_id = "infirmary_yard"
+lamp_color = Color(0.82, 0.88, 1, 1)
+fences = PackedVector2Array()
+fish_planks = false
+jobs = Array[ExtResource("3_job")]([SubResource("job_water"), SubResource("job_wood"), SubResource("job_lamp")])
+puddle_spots = PackedVector3Array()
+box_spots = PackedVector2Array()

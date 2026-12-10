@@ -8,38 +8,38 @@
 script = ExtResource("2_house")
 title = "Келья"
 kind = 0
-pos = Vector2(114, 200)
+pos = Vector2(255, 200)
 size = Vector2(130, 70)
 art = "cells"
-art_w = 1.5
+art_w = 2.02
 art_door = Rect2(0.10, 0.50, 0.17, 0.34)
 
 [sub_resource type="Resource" id="house_1"]
 script = ExtResource("2_house")
 title = "Трапезная"
 kind = 1
-pos = Vector2(622, 256)
+pos = Vector2(615, 256)
 size = Vector2(120, 80)
 art = "refectory"
-art_w = 1.5
-art_door = Rect2(0.26, 0.48, 0.14, 0.31)
+art_w = 1.65
+art_door = Rect2(0.26, 0.48, 0.14, 0.34)
 art_chimney = Vector2(0.6, 0.06)
 
 [sub_resource type="Resource" id="house_2"]
 script = ExtResource("2_house")
 title = "Храм"
 kind = 2
-pos = Vector2(355, 177)
+pos = Vector2(400, 220)
 size = Vector2(110, 96)
 art = "cathedral"
-art_w = 1.65
+art_w = 2.04
 art_door = Rect2(0.19, 0.63, 0.19, 0.26)
 
 [sub_resource type="Resource" id="house_3"]
 script = ExtResource("2_house")
 title = "Крипта"
 kind = 3
-pos = Vector2(121, 493)
+pos = Vector2(161, 493)
 size = Vector2(110, 64)
 art = "crypt"
 art_w = 1.5
@@ -49,11 +49,11 @@ art_door = Rect2(0.24, 0.27, 0.24, 0.54)
 script = ExtResource("2_house")
 title = "Колокольня"
 kind = 4
-pos = Vector2(582, 512)
+pos = Vector2(630, 512)
 size = Vector2(90, 110)
 art = "belltower"
-art_w = 1.5
-art_door = Rect2(0.23, 0.66, 0.18, 0.23)
+art_w = 1.8
+art_door = Rect2(0.23, 0.58, 0.18, 0.30)
 
 [sub_resource type="Resource" id="house_5"]
 script = ExtResource("2_house")
@@ -90,7 +90,7 @@ title = "Натаскать воды"
 place = "у колодца"
 done_line = "Воды до утра хватит."
 kind = 0
-pos = Vector2(440, 372)
+pos = Vector2(413, 354)
 portions = 3
 work_sec = 3.0
 
@@ -112,28 +112,17 @@ title = "Заправить фонари"
 place = "у фонаря"
 done_line = "Фонари заправлены."
 kind = 2
-pos = Vector2(250, 336)
+pos = Vector2(289, 298)
 portions = 2
 work_sec = 3.0
-
-[sub_resource type="Resource" id="job_fish"]
-script = ExtResource("3_job")
-id = &"fish"
-title = "Наловить рыбы"
-place = "у реки"
-done_line = "Рыба на ужин есть."
-kind = 4
-pos = Vector2(298, 474)
-portions = 2
-work_sec = 3.5
 
 [resource]
 script = ExtResource("1_village")
 shelters = Array[ExtResource("2_house")]([SubResource("house_0"), SubResource("house_1"), SubResource("house_2"), SubResource("house_3"), SubResource("house_4")])
 decor = Array[ExtResource("2_house")]([])
-lamps = PackedVector2Array(270, 300, 512, 300, 394, 452)
+lamps = PackedVector2Array(270, 300, 400, 400, 394, 452)
 well = Vector2(394, 356)
-props = Array[Dictionary]([{"id": "prop_bench", "pos": Vector2(204, 330), "w": 50.0}, {"id": "prop_trough", "pos": Vector2(520, 230), "w": 56.0}])
+props = Array[Dictionary]([{"id": "prop_bench", "pos": Vector2(204, 330), "w": 50.0}, {"id": "prop_trough", "pos": Vector2(350, 540), "w": 56.0}])
 houses_key = "houses_monastery"
 square_center = Vector2(394, 360)
 square_radii = Vector2(200, 104)
@@ -144,4 +133,4 @@ color_grade = Color(0.88, 0.94, 0.77, 1)
 fences = PackedVector2Array()
 fish_planks = false
 box_spots = PackedVector2Array(232, 420, 556, 420, 300, 470, 488, 476)
-jobs = Array[ExtResource("3_job")]([SubResource("job_water"), SubResource("job_wood"), SubResource("job_lamp"), SubResource("job_fish")])
+jobs = Array[ExtResource("3_job")]([SubResource("job_water"), SubResource("job_wood"), SubResource("job_lamp")])

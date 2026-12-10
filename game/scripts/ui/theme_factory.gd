@@ -179,7 +179,9 @@ static func build() -> Theme:
 	_panel(t, "Bubble", PANEL, EDGE)
 	_panel(t, "BubbleMine", MINE, MINE_EDGE)
 	_panel(t, "Card", PANEL, EDGE)
-	_panel(t, "Sheet", Color(0.075, 0.055, 0.04, 0.92), EDGE, 18)
+	# Справочная шторка должна полностью закрывать текст игры под ней: на
+	# полупрозрачном фоне реплики и обучающие подсказки смешиваются с текстом.
+	_panel(t, "Sheet", Color(0.075, 0.055, 0.04, 1.0), EDGE, 18)
 	# страница книги (TASK-088): тетрадь улик, память, рассказы Книги посёлка; тёплая бумага вместо холодной синевы
 	_panel(t, "Page", PAGE, PAGE_EDGE, 16)
 
@@ -264,10 +266,10 @@ static func _button(t: Theme, name: StringName, bg: Color, fg: Color, edge: Colo
 	t.set_stylebox("pressed", name, PhotoArt.style(surface, pressed, pad))
 	t.set_stylebox("hover_pressed", name, PhotoArt.style(surface, pressed, pad))
 	t.set_stylebox("disabled", name, PhotoArt.style(surface, Color(0.56, 0.57, 0.57, 0.64), pad))
-	var focus_edge := edge.lerp(LAMP_D, 0.76)
-	focus_edge.a = 0.92
+	var focus_edge := edge.lerp(BONE, 0.42)
+	focus_edge.a = 0.58
 	var focus := _box(CLEAR, focus_edge, RADIUS, pad)
-	focus.set_border_width_all(2)
+	focus.set_border_width_all(1)
 	t.set_stylebox("focus", name, focus)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(state, name, fg)

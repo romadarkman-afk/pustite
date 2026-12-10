@@ -18,6 +18,14 @@ static func view_for(direction: Vector2, previous: View) -> View:
 	return View.REAR if direction.y < 0.0 else View.FRONT
 
 
+## Поворот влево/вправо меняется только на боковом ракурсе. Небольшой боковой
+## уклон пути при движении к камере не должен зеркалить персонажа.
+static func facing_side(direction: Vector2, view: View, previous_side: float) -> float:
+	if view == View.SIDE and absf(direction.x) > 0.01:
+		return signf(direction.x)
+	return previous_side
+
+
 static func cycle_distance(speed: float) -> float:
 	return clampf(speed / RUN_CADENCE, WALK_CYCLE, MAX_CYCLE_DISTANCE)
 
@@ -55,4 +63,26 @@ static func working_hand(tool: String, phase: float) -> Vector3:
 			return Vector3(3.0 + 5.0 * wave, -3.0 - 4.0 * cos(TAU * cycle), 0.22 - 0.48 * wave)
 		"chalk":
 			return Vector3(5.0 + 1.4 * wave, -7.0 - 2.3 * cos(TAU * 2.0 * cycle), -0.27 + wave * 0.51)
+	return Vector3.ZERO
+
+
+## Перенос корпуса под усилие каждого дела: sway, drop, наклон пояса.
+static func working_body(tool: String, phase: float) -> Vector3:
+	var cycle := fposmod(phase, 1.0)
+	var wave := sin(TAU * cycle)
+	match tool:
+		"axe":
+			var load := smoothstep(0.0, 0.54, cycle) * (1.0 - smoothstep(0.64, 0.9, cycle))
+			var impact := exp(-pow((cycle - 0.89) / 0.035, 2.0))
+			return Vector3(-5.5 * load + 5.2 * impact, 2.8 * impact, 0.14 * load - 0.07 * impact)
+		"bucket":
+			var lower := 0.5 - 0.5 * cos(TAU * cycle)
+			return Vector3(3.2 * wave, 4.5 * lower, 0.16 * lower)
+		"can":
+			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
+			return Vector3(4.0 * pour, 1.8 * pour, 0.13 * pour)
+		"oar":
+			return Vector3(5.0 * wave, 2.0 * absf(wave), 0.09 * wave)
+		"chalk":
+			return Vector3(1.7 * wave, 0.0, 0.06 + 0.02 * wave)
 	return Vector3.ZERO

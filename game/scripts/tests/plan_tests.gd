@@ -663,9 +663,9 @@ static func behaviour(fails: PackedStringArray) -> int:
 		var previous_by_bot: Dictionary = {}
 		var previous_time := -1.0
 		for task: Director.JobTask in schedule:
-			if task.start < previous_time or task.start > 120.0 - Director.WORK_SEC - 3.0:
+			if task.start < previous_time or task.start > 120.0 - Director.WORK_SEC - Director.TRAVEL_BUFFER - 3.0:
 				activity_schedule_ok = false
-			if previous_by_bot.has(task.vid) and task.start < float(previous_by_bot[task.vid]) + Director.WORK_SEC + 4.0:
+			if previous_by_bot.has(task.vid) and task.start < float(previous_by_bot[task.vid]) + Director.WORK_SEC + Director.TRAVEL_BUFFER + 4.0:
 				activity_schedule_ok = false
 			previous_by_bot[task.vid] = task.start
 			previous_time = task.start

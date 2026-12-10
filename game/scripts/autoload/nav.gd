@@ -27,8 +27,15 @@ var field_screen: Screen          ## экран, под который поле 
 var frame: SafeFrame
 var host: ScreenHost
 var _toast: Label
+var _toast_panel: PanelContainer
 var _toast_motion: Tween
+var _toast_queue: Array[Dictionary] = []
+var _toast_order := 0
+var _toast_current_priority := -1
+var _toast_current_order := -1
+var _toast_current_deadline_ms := 0
 var _exit_armed := false
+var _exit_arm_timer: Timer
 var _started := false
 var _frame_pending := false
 ## Сколько раз кадрирование поля сейчас ждёт раскладку; для самотестов (ждут, пока кадр устоится).
@@ -47,6 +54,12 @@ const SIDE_RIGHT := 2
 
 func _ready() -> void:
 	_configure_ui_keys()
+	_exit_arm_timer = Timer.new()
+	_exit_arm_timer.name = "ExitArmTimer"
+	_exit_arm_timer.one_shot = true
+	_exit_arm_timer.wait_time = 2.0
+	_exit_arm_timer.timeout.connect(func() -> void: _exit_armed = false)
+	add_child(_exit_arm_timer)
 	# слои: фон с туманом → посёлок со светом → интерфейс. Свет фонарей живёт в слое
 	# посёлка и не подсвечивает кнопки и текст.
 	back_layer = CanvasLayer.new()
@@ -112,14 +125,29 @@ func _ready() -> void:
 	frame.add_child(host)
 	host.resized.connect(_queue_field_layout)
 
+	_toast_panel = PanelContainer.new()
+	_toast_panel.name = "NotificationToast"
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var toast_style := StyleBoxFlat.new()
+	toast_style.bg_color = Color(0.075, 0.058, 0.049, 0.96)
+	toast_style.border_color = Color(0.72, 0.50, 0.30, 0.9)
+	toast_style.set_border_width_all(1)
+	toast_style.set_corner_radius_all(10)
+	toast_style.content_margin_left = 12
+	toast_style.content_margin_right = 12
+	toast_style.content_margin_top = 8
+	toast_style.content_margin_bottom = 8
+	_toast_panel.add_theme_stylebox_override("panel", toast_style)
 	_toast = W.label("", &"Small")
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast.modulate.a = 0.0
+	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(_toast)
-	_toast.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_toast.offset_top = -260
-	_toast.offset_bottom = -200
+	_toast_panel.add_child(_toast)
+	_toast_panel.modulate.a = 0.0
+	ui.add_child(_toast_panel)
+	_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_toast_panel.offset_top = -260
+	_toast_panel.offset_bottom = -200
 
 	Game.phase_entered.connect(_on_phase)
 	Game.marks_changed.connect(func() -> void: village.crowd.update_marks(Game.director, Game.m))
@@ -166,13 +194,15 @@ func start() -> void:
 	else:
 		show_menu()
 	if not Save.load_notice.is_empty():
-		toast(L.t("save." + Save.load_notice), 5.0)    # файл прогресса не читался: восстановлен или начат заново
+		toast(L.t("save." + Save.load_notice), 5.0, 5)    # файл прогресса не читался: восстановлен или начат заново
 		Save.load_notice = ""
 
 
 func set_simplified_graphics(on: bool) -> void:
 	if perf != null:
 		perf.simplified = on
+	if is_instance_valid(host) and host.current is MenuScreen:
+		(host.current as MenuScreen).set_simplified_graphics(on)
 	if _village == null:
 		return
 	_village.set_simplified_graphics(on)
@@ -205,15 +235,24 @@ func _on_perf_degraded() -> void:
 	Save.set_perf_auto_done(true)
 	Save.set_simplified_graphics(true)
 	set_simplified_graphics(true)
-	toast(L.t("perf.auto_simplified"))
+	toast(L.t("perf.auto_simplified"), 1.4, 1)
 
 
 func _update_night_grade(amount: float) -> void:
 	if grade_overlay == null or _grade_material == null:
 		return
-	var strength := 0.0 if Save.simplified_graphics else clampf(amount, 0.0, 1.0)
-	_grade_material.set_shader_parameter("strength", strength)
-	grade_overlay.visible = strength > 0.001
+	var night := clampf(amount, 0.0, 1.0)
+	if Save.simplified_graphics:
+		# Не считываем весь экран ради ночной цветокоррекции на слабом устройстве.
+		# Полупрозрачный сине-серый слой сохраняет ночное настроение с меньшей ценой.
+		grade_overlay.material = null
+		grade_overlay.color = Color(0.20, 0.29, 0.43, 0.11 * night)
+		grade_overlay.visible = night > 0.01
+		return
+	grade_overlay.material = _grade_material
+	grade_overlay.color = Color.WHITE
+	_grade_material.set_shader_parameter("strength", night)
+	grade_overlay.visible = night > 0.001
 
 
 # =============================================================
@@ -278,7 +317,7 @@ func start_chapter(id: String = "", force: bool = false) -> void:
 	if id.is_empty():
 		id = Campaign.current()
 	if not force and not Campaign.unlocked(id):
-		toast(L.t("camp.locked"))
+		toast(L.t("camp.locked"), 1.4, 2)
 		return
 	Save.mark_howto()
 	# Предыстория должна предшествовать стуку: первая глава обходит экран пролога.
@@ -312,7 +351,7 @@ func show_campaign() -> void:
 func start_daily() -> bool:
 	var date := Challenge.today()
 	if Save.daily_last == date:
-		toast(L.t("daily.tomorrow"))
+		toast(L.t("daily.tomorrow"), 1.4, 2)
 		return false
 	Game.start(Challenge.config(Challenge.rule_for(date)), date)
 	return true
@@ -370,7 +409,8 @@ func show(s: Screen) -> void:
 	host.show_screen(s)
 	atmos.set_tension(Game.m.day if Game.m != null and (s is DoorScreen or s is NightScreen) else 0)
 	if s.door_open() >= 0.0:
-		atmos.set_door_place(Game.m.village.ground if Game.m != null else "")
+		var outside_view := s is DoorScreen and (s as DoorScreen).role == Match.DoorRole.GUEST
+		atmos.set_door_place(Game.m.village.ground if Game.m != null else "", outside_view)
 		atmos.door(s.door_open())
 	else:
 		var md := s.mood()
@@ -735,7 +775,7 @@ func _on_chat(line: ChatLine) -> void:
 		var npc: Npc = village.crowd.npcs.get(line.npc_id) if not line.npc_id.is_empty() else null
 		if npc != null and npc.visible:
 			npc.poke()
-			bubbles.say(npc.who, line.npc_text, npc.get_global_transform_with_canvas() * Vector2(0, -VillagerFigure.FIG_TOP), false, npc, line)
+			bubbles.say(npc.who, line.npc_text, npc.head_global(), false, npc, line)
 		if line.speaker != null and village.crowd.figures.has(line.speaker.id):
 			var f: VillagerFigure = village.crowd.figures[line.speaker.id]
 			village.crowd.turn_to(f.position.x, [line.speaker.id] as Array[int], 260.0, 2.2)
@@ -803,7 +843,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 				show_menu()
 		Intent.RESUME_DAY:
 			if not Game.resume_day_checkpoint():
-				toast(L.t("menu.resume_unavailable"))
+				toast(L.t("menu.resume_unavailable"), 1.4, 4)
 		Intent.OPEN_CAMPAIGN:
 			show_campaign()
 		Intent.OPEN_BOOK:
@@ -915,7 +955,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 			var res := Game.elder_check(t.id)
 			if res >= 0:
 				Sfx.play(&"reveal")
-				toast(L.t("toast.elder_upyr" if res == 1 else "toast.elder_human", {"who": t}))
+				toast(L.t("toast.elder_upyr" if res == 1 else "toast.elder_human", {"who": t}), 2.4, 3)
 		Intent.HEAL:
 			if Game.heal() and sender is NightScreen:
 				Sfx.play(&"tap")
@@ -973,7 +1013,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 				if house >= 0 and not village.dead_house(house):
 					village.jobs_layer.focus_job(-1)
 					village.focus_map_marker(house, -1)
-					toast(L.t("day.shelter_use", {"name": village._title(house), "n": Game.m.config.capacity}))
+					toast(L.t("day.shelter_use", {"name": village._title(house), "n": Game.m.config.capacity}), 1.4, 1)
 					return
 				walk_player(data.pos)
 				return
@@ -1056,18 +1096,21 @@ func go_work(ji: int, sab: bool = false) -> void:
 		if not key.is_empty() and not Save.hint_seen("work_" + key):
 			Save.mark_hint("work_" + key)
 			var actual_effect := Game.m.resource_task_tip(kind)
-			toast(actual_effect if not actual_effect.is_empty() else L.t("supply.tip." + key), 4.0)
+			toast(actual_effect if not actual_effect.is_empty() else L.t("supply.tip." + key), 4.0, 2)
 	var active_match := Game.m
 	var start_on_arrival := func() -> void:
 		if gen == _walk_gen and Game.m == active_match and Game.m.phase == Match.Phase.DAY:
 			if f.position.distance_to(spot) >= 2.0:
 				cr.at_job.erase(0)
-				toast(L.t("toast.job_unreachable"))
-			elif not Game.start_player_job(ji, sab):
-				toast(_done_text(ji))
+				toast(L.t("toast.job_unreachable"), 1.8, 3)
+			else:
+				if Game.m.jobs[ji].kind == JobDef.Kind.WOOD:
+					f.look_at_x(Game.m.jobs[ji].pos.x, 0.25)
+				if not Game.start_player_job(ji, sab):
+					toast(_done_text(ji))
 	if not f.walk_to(spot, start_on_arrival):
 		cr.at_job.erase(0)
-		toast(L.t("toast.job_unreachable"))
+		toast(L.t("toast.job_unreachable"), 1.8, 3)
 
 
 func _done_text(ji: int) -> String:
@@ -1087,7 +1130,7 @@ func _on_box_appeared(ji: int) -> void:
 	job.pos = village.crowd.walk_clamp(job.pos)
 	Game.m.box_pos = job.pos
 	Sfx.play(&"knock", 0.7, -4.0)
-	toast(L.t("toast.box"))
+	toast(L.t("toast.box"), 1.8, 2)
 
 
 func _on_box_opened(vid: int, res: Dictionary) -> void:
@@ -1097,7 +1140,7 @@ func _on_box_opened(vid: int, res: Dictionary) -> void:
 	Sfx.play(&"reveal", 1.0, 0.0 if vid == 0 else -8.0)
 	if vid == 0:
 		Juice.haptic(Juice.Haptic.SUCCESS)
-		toast(Game.box_text(res))
+		toast(Game.box_text(res), 3.2, 4)
 
 
 func _on_job_started(vid: int, ji: int) -> void:
@@ -1293,8 +1336,7 @@ func _on_back() -> void:
 			return
 		_exit_armed = true
 		toast(L.t("toast.back_exit"))
-		await get_tree().create_timer(2.0).timeout
-		_exit_armed = false
+		_exit_arm_timer.start()
 	elif s is SettingsScreen:
 		var ss := s as SettingsScreen
 		_apply_settings({"cfg": ss.cfg, "haptics": ss.haptics, "reset_hints": ss.reset_hints, "difficulty": ss.difficulty})
@@ -1324,13 +1366,166 @@ func relocalize() -> void:
 	ui.theme = ThemeFactory.build()
 
 
-func toast(text: String, hold: float = 1.4) -> void:
-	if _toast_motion != null and _toast_motion.is_running():
-		if _toast.text == text:
+func toast(text: String, hold: float = 1.4, priority: int = 0) -> void:
+	var message := text.strip_edges()
+	if message.is_empty() or not is_instance_valid(_toast) or not is_instance_valid(_toast_panel):
+		return
+	if _toast.text == message and _toast_motion != null and _toast_motion.is_running():
+		return
+	for i in _toast_queue.size():
+		if String(_toast_queue[i].text) == message:
+			_toast_queue[i].hold = maxf(float(_toast_queue[i].hold), hold)
+			_toast_queue[i].priority = maxi(int(_toast_queue[i].priority), priority)
+			_toast_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				if int(a.priority) == int(b.priority):
+					return int(a.order) < int(b.order)
+				return int(a.priority) > int(b.priority))
+			_preempt_toast_if_needed()
+			_show_next_toast()
 			return
-		_toast_motion.kill()
-	_toast.text = text
+	_toast_order += 1
+	_toast_queue.append({"text": message, "hold": maxf(0.8, hold),
+		"priority": priority, "order": _toast_order})
+	_toast_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.priority) == int(b.priority):
+			return int(a.order) < int(b.order)
+		return int(a.priority) > int(b.priority))
+	_preempt_toast_if_needed()
+	_show_next_toast()
+
+
+func _preempt_toast_if_needed() -> void:
+	if _toast_motion != null and _toast_motion.is_running() \
+		and not _toast_queue.is_empty() \
+		and int(_toast_queue[0].priority) > _toast_current_priority:
+		_preempt_toast()
+
+
+func _show_next_toast() -> void:
+	if _toast_queue.is_empty() or not is_instance_valid(_toast) or not is_instance_valid(_toast_panel):
+		return
+	if _toast_motion != null and _toast_motion.is_running():
+		return
+	var message: Dictionary = _toast_queue.pop_front()
+	_toast.text = String(message.text)
+	_toast_current_priority = int(message.priority)
+	_toast_current_order = int(message.order)
+	_toast_current_deadline_ms = Time.get_ticks_msec() + roundi(float(message.hold) * 1000.0)
+	_position_toast()
+	_toast_panel.modulate.a = 0.0
 	_toast_motion = Juice.tween()
-	_toast_motion.tween_property(_toast, "modulate:a", 1.0, 0.2)
-	_toast_motion.tween_interval(hold)
-	_toast_motion.tween_property(_toast, "modulate:a", 0.0, 0.4)
+	_toast_motion.tween_property(_toast_panel, "modulate:a", 1.0, 0.2)
+	_toast_motion.tween_interval(float(message.hold))
+	_toast_motion.tween_property(_toast_panel, "modulate:a", 0.0, 0.4)
+	_toast_motion.finished.connect(_on_toast_finished)
+
+
+func _preempt_toast() -> void:
+	if _toast_motion == null or not _toast_motion.is_running():
+		return
+	var remaining := maxf(0.0, float(_toast_current_deadline_ms - Time.get_ticks_msec()) / 1000.0)
+	if remaining >= 0.6:
+		var current_text := _toast.text.strip_edges()
+		var duplicate := false
+		for queued: Dictionary in _toast_queue:
+			if String(queued.text) == current_text:
+				queued.hold = maxf(float(queued.hold), remaining)
+				duplicate = true
+				break
+		if not duplicate:
+			_toast_queue.append({"text": current_text, "hold": remaining,
+				"priority": _toast_current_priority, "order": _toast_current_order})
+			_toast_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				if int(a.priority) == int(b.priority):
+					return int(a.order) < int(b.order)
+				return int(a.priority) > int(b.priority))
+	_toast_motion.kill()
+	_toast_motion = null
+	_toast_current_priority = -1
+	_toast_current_order = -1
+	_toast_current_deadline_ms = 0
+	_toast_panel.modulate.a = 0.0
+
+
+func _on_toast_finished() -> void:
+	_toast_current_priority = -1
+	_toast_current_order = -1
+	_toast_current_deadline_ms = 0
+	_show_next_toast()
+
+
+## Сообщения рабочего дня держим над нижней панелью, а не поверх кнопок и журнала.
+func _position_toast() -> void:
+	if not is_instance_valid(_toast_panel) or not is_instance_valid(ui):
+		return
+	var current := host.current if is_instance_valid(host) else null
+	if current is Screen:
+		var screen := current as Screen
+		if is_instance_valid(screen.field_hud_panel) and screen.field_hud_panel.is_visible_in_tree():
+			var canvas_to_ui := ui.get_global_transform_with_canvas().affine_inverse()
+			var field_global := village.field_rect_global()
+			var field_start := canvas_to_ui * field_global.position
+			var field_end := canvas_to_ui * field_global.end
+			var safe := Rect2(field_start, field_end - field_start).abs().grow(-8.0)
+			var hud := screen.field_hud_panel.get_global_rect()
+			var hud_top := canvas_to_ui * Vector2(hud.position.x, hud.position.y)
+			safe.end.y = minf(safe.end.y, hud_top.y - 8.0)
+			if is_instance_valid(screen.hint) and screen.hint.is_visible_in_tree():
+				var hint_top := canvas_to_ui * screen.hint.get_global_rect().position
+				safe.end.y = minf(safe.end.y, hint_top.y - 8.0)
+			safe.size.y = maxf(0.0, safe.end.y - safe.position.y)
+			var width := minf(380.0, safe.size.x)
+			var text_width := maxf(1.0, width - 28.0)
+			var text_font := ThemeFactory.font(650)
+			var text_size := ThemeFactory.fs(17)
+			var text_height := text_font.get_multiline_string_size(_toast.text,
+				HORIZONTAL_ALIGNMENT_CENTER, text_width, text_size, -1,
+				TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE).y
+			var max_height := maxf(1.0, minf(126.0, safe.size.y))
+			var min_height := minf(62.0, max_height)
+			var height := clampf(maxf(min_height, text_height + 22.0), min_height, max_height)
+			_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			_toast_panel.size = Vector2(width, height)
+			var blockers: Array[Rect2] = []
+			for bubble: Bubbles.Bubble in bubbles.alive():
+				blockers.append(_canvas_rect_to_ui(bubble.rect.grow(6.0), canvas_to_ui))
+			if village.jobs_layer != null and village.jobs_layer.visible and village.jobs_layer.m != null:
+				for i in village.jobs_layer.m.jobs.size():
+					var marker := village.jobs_layer.sign_rect_global(i)
+					if marker.has_area():
+						blockers.append(_canvas_rect_to_ui(marker.grow(6.0), canvas_to_ui))
+			if village.crowd != null:
+				for figure: VillagerFigure in village.crowd.figures.values():
+					if not figure.is_visible_in_tree():
+						continue
+					blockers.append(_canvas_rect_to_ui(figure.body_rect_global().grow(4.0), canvas_to_ui))
+					if figure.map_show_name:
+						blockers.append(_canvas_rect_to_ui(figure.label_rect_global().grow(4.0), canvas_to_ui))
+			var preferred := Vector2(safe.get_center().x - width * 0.5, safe.end.y - height)
+			var best := Vector2(safe.position.x, safe.position.y)
+			var best_cost := INF
+			var y := safe.position.y
+			while y <= safe.end.y - height:
+				var x := safe.position.x
+				while x <= safe.end.x - width:
+					var candidate := Rect2(Vector2(x, y), Vector2(width, height))
+					var cost := candidate.position.distance_to(preferred)
+					for blocker: Rect2 in blockers:
+						if candidate.intersects(blocker):
+							cost += 100000.0 + candidate.intersection(blocker).get_area() * 20.0
+					if cost < best_cost:
+						best_cost = cost
+						best = candidate.position
+					x += 24.0
+				y += 24.0
+			_toast_panel.position = best
+			return
+	_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_toast_panel.offset_top = -260.0
+	_toast_panel.offset_bottom = -200.0
+
+
+func _canvas_rect_to_ui(rect: Rect2, canvas_to_ui: Transform2D) -> Rect2:
+	var a := canvas_to_ui * rect.position
+	var b := canvas_to_ui * rect.end
+	return Rect2(a, b - a).abs()

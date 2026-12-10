@@ -218,7 +218,8 @@ func _build_grass(dry: bool) -> void:
 	_grass_dry = dry
 	var tex := load(GRASS_DRY if dry else GRASS_GREEN) as Texture2D
 	var clearing := Rect2(view.def.square_center - view.def.square_radii, view.def.square_radii * 2.0)
-	var spots := grass_spots(view.ground_image(), area_rect, absi(view.def.ground.hash()) + 17, MAX_TUFTS, clearing)
+	var spots := grass_spots(view.ground_image(), area_rect, absi(view.def.ground.hash()) + 17, MAX_TUFTS,
+		clearing, view.water_image())
 	if tex == null or spots.is_empty():
 		return
 	var quad := QuadMesh.new()
@@ -252,13 +253,14 @@ func tuft_count() -> int:
 ## Где ставить траву: берём картинку земли и ищем зелёно-жёлтые пиксели вне дорожек и камня.
 ## Детерминированно: один и тот же посёлок всегда получает те же пучки.
 static func grass_spots(img: Image, rect: Rect2, seed_value: int, limit: int,
-		clearing: Rect2 = Rect2()) -> PackedVector3Array:
+		clearing: Rect2 = Rect2(), water_mask: Image = null) -> PackedVector3Array:
 	var out := PackedVector3Array()
 	if img == null or img.is_empty():
 		return out
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var tries := limit * 40
+	# Береговая маска отбрасывает часть выборки; запас итераций сохраняет плотность травы.
+	var tries := limit * 160
 	var iw := img.get_width()
 	var ih := img.get_height()
 	for _i in range(tries):
@@ -271,8 +273,22 @@ static func grass_spots(img: Image, rect: Rect2, seed_value: int, limit: int,
 			var offset := (at - clearing.get_center()) / clearing.size * 2.0
 			if offset.length_squared() < 0.81:
 				continue
+		if water_mask != null and not water_mask.is_empty():
+			var mx := clampi(int(u * water_mask.get_width()), 0, water_mask.get_width() - 1)
+			var my := clampi(int(v * water_mask.get_height()), 0, water_mask.get_height() - 1)
+			# Маска белая на воде. Отступ по соседним пикселям убирает пучки с самой кромки берега.
+			var near_water := false
+			for offset: Vector2i in [Vector2i.ZERO, Vector2i(-2, 0), Vector2i(2, 0), Vector2i(0, -2), Vector2i(0, 2)]:
+				var sample := water_mask.get_pixel(clampi(mx + offset.x, 0, water_mask.get_width() - 1),
+					clampi(my + offset.y, 0, water_mask.get_height() - 1))
+				if maxf(sample.r, maxf(sample.g, sample.b)) > 0.08:
+					near_water = true
+					break
+			if near_water:
+				continue
 		var c := img.get_pixel(clampi(int(u * iw), 0, iw - 1), clampi(int(v * ih), 0, ih - 1))
-		var greenish := c.h > 0.105 and c.h < 0.35 and c.s > 0.21 and c.v > 0.14 and c.v < 0.59
+		var greenish := c.h > 0.105 and c.h < 0.35 and c.s > 0.21 and c.v > 0.14 and c.v < 0.59 \
+			and c.g > c.r * 1.025 and c.g > c.b * 1.015
 		if not greenish:
 			continue
 		out.append(Vector3(at.x, at.y, rng.randf()))

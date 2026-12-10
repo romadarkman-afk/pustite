@@ -37,8 +37,6 @@ static func _button(text: String, variation: StringName = &"Primary", min_h: int
 	b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
 	b.mouse_entered.connect(func() -> void: _button_state(b, true))
 	b.mouse_exited.connect(func() -> void: _button_state(b, false))
-	b.focus_entered.connect(func() -> void: _button_state(b, true))
-	b.focus_exited.connect(func() -> void: _button_state(b, false))
 	return b
 
 
@@ -51,8 +49,8 @@ static func _button_state(b: Button, active: bool) -> void:
 			(old as Tween).kill()
 	var tween := b.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	b.set_meta("ui_state_tween", tween)
-	tween.tween_property(b, "scale", Vector2.ONE * (1.018 if active else 1.0), 0.12)
-	tween.parallel().tween_property(b, "self_modulate", Color(1.08, 1.04, 0.94) if active else Color.WHITE, 0.12)
+	tween.tween_property(b, "scale", Vector2.ONE * (1.008 if active else 1.0), 0.12)
+	tween.parallel().tween_property(b, "self_modulate", Color(1.035, 1.025, 1.008) if active else Color.WHITE, 0.12)
 
 
 ## Плашка с именем: ширина по тексту, имя никогда не обрезается.

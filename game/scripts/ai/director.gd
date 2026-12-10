@@ -13,7 +13,8 @@ const W_FAKE := 0.6        ## стоял у дела, а запасов не п�
 
 ## Дела по посёлку. Люди работают по-настоящему и изредка срываются;
 ## упыри делают вид и чаще всего впустую. Сосед может это заметить.
-const WORK_SEC := 8.0      ## дорога к делу и работа бота
+const WORK_SEC := 4.0      ## время работы после прибытия на место
+const TRAVEL_BUFFER := 4.0 ## резерв на дорогу; общий интервал расписания сохраняет прежний темп
 const HUMAN_FAIL := 0.15   ## ведро сорвалось — у человека тоже бывает
 const UPYR_REAL := 0.6    ## упырь доделывает дело по-настоящему чуть больше чем в половине случаев
 const NOTICE_P := 0.25      ## шанс, что каждый отдельный сосед заметит пустую работу
@@ -54,6 +55,7 @@ class JobTask:
 	var real: bool
 	var sabotage := false     ## упырь идёт портить сделанное
 	var started := false
+	var arrived_at := -1.0
 	var done := false
 
 var m: Match
@@ -207,7 +209,7 @@ func plan_jobs(day_sec: float) -> Array[JobTask]:
 			first_candidates += 1
 		if planned_for_bot > 1:
 			second_candidates += 1
-	var max_start := maxf(0.0, day_sec - WORK_SEC - 3.0)
+	var max_start := maxf(0.0, day_sec - WORK_SEC - TRAVEL_BUFFER - 3.0)
 	var first_start := minf(5.0, max_start)
 	var second_band_start := lerpf(first_start, max_start, 0.58)
 	var first_slots := mini(first_candidates, cap)
@@ -246,7 +248,7 @@ func plan_jobs(day_sec: float) -> Array[JobTask]:
 			task.sabotage = bot.is_upyr and not task.real and rng.randf() < SABOTAGE_P
 			out.append(task)
 			var tired := m.feelings.get_f(bot.id, Feelings.F.EXHAUSTION)
-			next_start[bot.id] = t + WORK_SEC + rng.randf_range(4.0, 9.0) + tired * 8.0
+			next_start[bot.id] = t + WORK_SEC + TRAVEL_BUFFER + rng.randf_range(4.0, 9.0) + tired * 8.0
 			if round_index == 0:
 				first_slot_index += 1
 			else:
@@ -658,22 +660,11 @@ func _house_of_most_trusted(bot: Villager, counts: Array[int]) -> int:
 ## Разговоры без вопроса игроку: жители обмениваются мнениями в течение дня.
 func day_exchange() -> Array[ChatLine]:
 	var out: Array[ChatLine] = []
-	if L.code != "ru":
-		return out
 	var bots := m.alive_bots().duplicate()
 	if bots.size() < 2:
 		return out
 	_shuffle(bots)
-	var pairs := [
-		["Если мест не хватит, кого выберешь?", "Того, кто не бросит остальных у двери."],
-		["Ты веришь обещаниям, которые дают перед ночью?", "Верю поступкам. Слова слишком легко сказать."],
-		["Сколько ещё продержатся запасы?", "Пока работаем вместе, надежда есть."],
-		["Вчера люди улыбались друг другу. Сегодня молчат.", "Ночью у каждого нашлась причина бояться."],
-		["Если увидишь что-то у леса, скажешь остальным?", "Скажу. Только пусть сначала дослушают."],
-		["Ты бы открыл дверь знакомому голосу?", "Я бы сначала спросил то, что знает только он."],
-		["Что страшнее: остаться одному или ошибиться с гостем?", "У двери будет мало времени, чтобы решить."],
-		["Почему ты всё время оглядываешься?", "Привычка. Тут она помогает дожить до утра."]
-	]
+	var pairs: Array = SocialContent.day_exchanges(L.code)
 	var available: Array[int] = []
 	for i in range(pairs.size()):
 		if not exchange_seen.has(i):

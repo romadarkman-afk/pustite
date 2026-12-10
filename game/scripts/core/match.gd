@@ -343,6 +343,15 @@ func player_door_role() -> DoorRole:
 # =============================================================
 # Чат
 # =============================================================
+func unanswered_player_questions() -> Array[ChatLine]:
+	var pending: Array[ChatLine] = []
+	for line: ChatLine in chat:
+		if line.asks_player and not line.question_answered and line.speaker != null \
+		and line.speaker.alive and not line.speaker.is_player:
+			pending.append(line)
+	return pending
+
+
 func post(line: ChatLine) -> void:
 	if line.about != null and line.about.is_player and line.speaker != null and not line.speaker.is_player:
 		accused_player[line.speaker.id] = day

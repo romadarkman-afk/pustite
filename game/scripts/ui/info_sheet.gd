@@ -25,7 +25,9 @@ func _build(lines: Array, lesson: bool, extra: Control) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
+	# Подложка перекрывает живую сцену и подсказки под листом, иначе они
+	# просвечивают сквозь карточку и конкурируют с длинным текстом.
+	dim.color = Color(0, 0, 0, 0.78)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.offset_left = -3000
 	dim.offset_top = -3000

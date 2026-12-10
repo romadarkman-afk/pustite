@@ -67,7 +67,9 @@ func mood() -> Vector2:
 
 func build() -> void:
 	Diag.step("день-экран: сборка")
-	_compact_field_hud = Nav.host.size.y < 900.0
+	var host_size := Nav.host.size
+	var portrait_ratio := host_size.x / maxf(host_size.y, 1.0)
+	_compact_field_hud = host_size.y < 900.0 or portrait_ratio < 0.60
 	footer.add_theme_constant_override("separation", 4)
 	body.add_theme_constant_override("separation", 8)
 	if _title_label != null:
@@ -152,6 +154,7 @@ func build() -> void:
 	_question_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_question_button.hide()
 	_question_button.pressed.connect(_open_resident_question)
+	_restore_pending_questions()
 	if field_hud_stack != null and not _compact_field_hud:
 		add_field_hud_priority(_question_button)
 	else:
@@ -346,9 +349,9 @@ func _exit_tree() -> void:
 
 
 
-## Днём камера ближе: жители крупнее, камера идёт за тобой.
+## Днём камера следует за игроком, сохраняя обзор поселения на узком экране.
 func field_zoom() -> float:
-	return 1.4
+	return 1.0
 
 
 func update_supplies() -> void:
@@ -360,6 +363,12 @@ func _supply_info() -> Array:
 	var out: Array = [["", L.t("supply.info.title")], ["info", L.t("supply.info.campaign")]]
 	if m != null:
 		out.append_array(m.resource_info_lines())
+		# Текущий эффект равен нулю до первой работы. Показываем пользу следующей
+		# порции отдельно, чтобы игрок видел смысл сбора до нажатия на дело.
+		for kind: int in [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.LAMP, JobDef.Kind.FISH]:
+			if m.resource_kind_total(kind) <= 0:
+				continue
+			out.append([m.resource_kind_key(kind), m.resource_task_tip(kind)])
 	return out
 
 
@@ -395,13 +404,23 @@ func on_clock_expired() -> void:
 ## Nav вызывает при каждой новой реплике.
 func append_line(line: ChatLine) -> void:
 	_update_journal()
-	if line.asks_player and line.speaker != null and is_instance_valid(_question_button):
+	if line.asks_player and not line.question_answered and line.speaker != null and is_instance_valid(_question_button):
 		if not _pending_questions.has(line):
 			_pending_questions.append(line)
 			if _pending_question == null:
 				_show_next_resident_question()
 			else:
 				_refresh_question_notice()
+
+
+func _restore_pending_questions() -> void:
+	if m == null or not is_instance_valid(_question_button):
+		return
+	for line: ChatLine in m.unanswered_player_questions():
+		if not _pending_questions.has(line):
+			_pending_questions.append(line)
+	if _pending_question == null and not _pending_questions.is_empty():
+		_show_next_resident_question()
 
 
 func _open_resident_question() -> void:
@@ -469,6 +488,7 @@ func _answer_npc_question(line: ChatLine) -> bool:
 	_question_prompt_open = false
 	if answer.is_empty() or not is_inside_tree() or m == null or m.phase != Match.Phase.DAY:
 		return false
+	line.question_answered = true
 	var answer_kind := quick.find(answer)
 	emit_intent(Intent.QUESTION_REPLY, {"id": line.speaker.id, "kind": line.question_kind,
 		"answer": answer, "answer_kind": answer_kind})

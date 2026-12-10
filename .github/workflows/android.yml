@@ -14,6 +14,17 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: "Опубликовать Latest после полной приёмки списка задач"
+        type: boolean
+        required: true
+        default: false
+      publish_beta:
+        description: "Опубликовать тестовый beta-релиз по прямому запросу"
+        type: boolean
+        required: true
+        default: false
   schedule:
     - cron: '17 4 */2 * *'
   workflow_run:
@@ -260,8 +271,8 @@ jobs:
           mkdir -p build
           "$APK_BUILD_TOOLS/apksigner" sign --ks "$HOME/debug.keystore" \
             --ks-key-alias androiddebugkey --ks-pass pass:android \
-            --v1-signing-enabled false --v2-signing-enabled true \
-            --v3-signing-enabled true --v4-signing-enabled false \
+            --v1-signing-enabled true --v2-signing-enabled true \
+            --v3-signing-enabled false --v4-signing-enabled false \
             --out build/pustite.apk "$work/aligned.apk"
           test -s build/pustite.apk
 
@@ -281,6 +292,9 @@ jobs:
           "$APK_BUILD_TOOLS/zipalign" -c -P 16 4 "$APK"
           CERTS="$("$APK_BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK")"
           printf '%s\n' "$CERTS"
+          grep -Fq 'Verified using v1 scheme (JAR signing): true' <<< "$CERTS"
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<< "$CERTS"
+          grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): false' <<< "$CERTS"
           ACTUAL_CERT="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$CERTS" | sort -u)"
           if [ "$ACTUAL_CERT" != "$SIGNING_CERT_SHA256" ]; then
             echo "::error title=Подпись APK не совпадает::Обновление нельзя установить поверх предыдущего релиза."
@@ -313,18 +327,28 @@ jobs:
           path: build/pustite.apk
           retention-days: 30
 
-      # Релиз идёт с main и по ручному запуску с любой ветки (Actions → Сборка APK → Run workflow).
-      # Каждая сильная версия выкладывается как релиз; ветку без PR в main тоже можно выложить,
-      # поэтому тег ставится на коммит сборки (--target), а не на голову main.
-      - name: Проверить APK из GitHub и опубликовать Latest
-        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+      # До полной приёмки по умолчанию сохраняется только APK-артефакт.
+      # Latest создаётся ручным запуском с publish_latest=true после закрытия MASTER_TASKS.md.
+      # Тег ставится на коммит сборки (--target), а не на голову main.
+      - name: Проверить APK из GitHub и опубликовать выбранный релиз
+        if: github.event_name == 'workflow_dispatch' && (inputs.publish_latest || inputs.publish_beta)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="build-$(date +%Y%m%d-%H%M%S)"
           COMMIT="$(git rev-parse HEAD)"
           VER=$(grep -oP 'config/version="\K[^"]+' game/project.godot)
+          if [ "${{ inputs.publish_beta }}" = "true" ]; then
+            TAG="beta-$(date +%Y%m%d-%H%M%S)"
+            TITLE="v$VER · beta"
+            RELEASE_KIND="beta"
+            RELEASE_FLAGS=(--prerelease)
+          else
+            TAG="build-$(date +%Y%m%d-%H%M%S)"
+            TITLE="v$VER · $TAG"
+            RELEASE_KIND="latest"
+            RELEASE_FLAGS=()
+          fi
           SHA256="$(sha256sum build/pustite.apk | cut -d ' ' -f1)"
           {
             echo "Сборка для Android. Коммит ${COMMIT::7}, ветка ${GITHUB_REF_NAME}."
@@ -334,7 +358,8 @@ jobs:
           } > release-notes.md
           gh release create "$TAG" "build/pustite.apk" \
             --draft --target "$COMMIT" \
-            --title "v$VER · $TAG" \
+            "${RELEASE_FLAGS[@]}" \
+            --title "$TITLE" \
             --notes-file release-notes.md
           API="repos/$GITHUB_REPOSITORY/releases"
           RELEASE_ID="$(gh api "$API?per_page=30" | jq -er --arg tag "$TAG" '.[] | select(.draft and .tag_name == $tag) | .id')"
@@ -348,8 +373,24 @@ jobs:
             echo '::error::Скачанный из GitHub APK отличается от подписанного файла. Релиз остался черновиком.'
             exit 1
           fi
-          "$APK_BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 35 --max-sdk-version 36 "$DOWNLOAD"
-          gh api --method PATCH "$API/$RELEASE_ID" -F draft=false -f make_latest=true --silent
-          gh api "$API/latest" | jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" '
-            .tag_name == $tag and (.draft | not) and (.prerelease | not)
-            and any(.assets[]; .name == "pustite.apk" and .state == "uploaded" and .digest == $digest)'
+          DOWNLOADED_CERTS="$("$APK_BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 35 --max-sdk-version 36 "$DOWNLOAD")"
+          printf '%s\n' "$DOWNLOADED_CERTS"
+          grep -Fq 'Verified using v1 scheme (JAR signing): true' <<< "$DOWNLOADED_CERTS"
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' <<< "$DOWNLOADED_CERTS"
+          grep -Fq 'Verified using v3 scheme (APK Signature Scheme v3): false' <<< "$DOWNLOADED_CERTS"
+          DOWNLOADED_CERT="$(awk '/certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$DOWNLOADED_CERTS" | sort -u)"
+          if [ "$DOWNLOADED_CERT" != "$SIGNING_CERT_SHA256" ]; then
+            echo '::error::Скачанный APK подписан другим ключом. Релиз остался черновиком.'
+            exit 1
+          fi
+          if [ "$RELEASE_KIND" = "beta" ]; then
+            gh api --method PATCH "$API/$RELEASE_ID" -F draft=false -F prerelease=true --silent
+            gh api "$API/$RELEASE_ID" | jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" '
+              .tag_name == $tag and (.draft | not) and .prerelease
+              and any(.assets[]; .name == "pustite.apk" and .state == "uploaded" and .digest == $digest)'
+          else
+            gh api --method PATCH "$API/$RELEASE_ID" -F draft=false -f make_latest=true --silent
+            gh api "$API/latest" | jq -e --arg tag "$TAG" --arg digest "sha256:$SHA256" '
+              .tag_name == $tag and (.draft | not) and (.prerelease | not)
+              and any(.assets[]; .name == "pustite.apk" and .state == "uploaded" and .digest == $digest)'
+          fi

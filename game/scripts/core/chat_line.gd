@@ -9,6 +9,7 @@ var text: String
 var about: Villager = null   ## кого обвиняет реплика: толпа поворачивается к нему
 var asks_player: bool = false
 var question_kind: String = ""
+var question_answered: bool = false ## состояние живёт вместе с репликой в журнале партии
 var emotion: String = ""    ## эмоция известна из сцены, а не угадывается по случайной фразе
 var npc_id: String = ""     ## строка хозяина места (TASK-021): системная, но с пузырём над ним на карте
 var npc_text: String = ""   ## его слова без имени — для пузыря

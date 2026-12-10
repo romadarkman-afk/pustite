@@ -109,9 +109,10 @@ class MenuFrost extends Control:
 		var frames: Array[Rect2] = []
 		for surface: TextureRect in surfaces:
 			frames.append(_rect(surface) if surface.is_visible_in_tree() else Rect2())
-		if flakes.is_empty():
-			for i in range(particle_count):
-				flakes.append(Vector4(randf() * size.x, randf() * size.y, randf_range(28.0, 74.0), randf_range(0.72, 1.65)))
+		while flakes.size() < particle_count:
+			flakes.append(Vector4(randf() * size.x, randf() * size.y, randf_range(28.0, 74.0), randf_range(0.72, 1.65)))
+		while flakes.size() > particle_count:
+			flakes.pop_back()
 		for i in range(settled.size() - 1, -1, -1):
 			settled[i].w -= delta
 			if settled[i].w <= 0.0:
@@ -188,6 +189,15 @@ func ambience_volume_db() -> float:
 
 func music() -> StringName:
 	return Sfx.menu_music()
+
+
+func set_simplified_graphics(on: bool) -> void:
+	if is_instance_valid(_frost):
+		_frost.particle_count = 12 if on else 34
+	if is_instance_valid(_menu_snow):
+		_menu_snow.modulate.a = 0.42 if on else 0.62
+		_menu_snow.apply({"active": true, "precip": Weather.Precip.SNOW,
+			"power": 0.18 if on else 0.36, "wind": 0.19}, 0.78)
 
 
 func build() -> void:

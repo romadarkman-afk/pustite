@@ -179,6 +179,10 @@ func _exit_buttons(quick: bool = false) -> void:
 		var opts := W.button(L.t("settings.difficulty"), &"Ghost")
 		opts.pressed.connect(func() -> void: commit(Intent.OPEN_SETTINGS))
 		footer.add_child(opts)
+	var menu := W.button(L.t("quit.leave"), &"Ghost")
+	menu.name = "ResultMainMenu"
+	menu.pressed.connect(func() -> void: commit(Intent.BACK))
+	footer.add_child(menu)
 
 
 func _add_unlocks(rewards: Control) -> void:
@@ -365,6 +369,11 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 			box.add_child(W.label(L.t("end.goals_summary", {"done": complete, "count": goals.size()}), &"Small"))
 	else:
 		box.add_child(PrologueScreen.goals_card(m, Game.chapter, res))
+	if bool(res.passed) and not bool(res.get("replay", false)) and m != null and not Campaign.next_of(id).is_empty():
+		var supply_grade := m.resource_grade()
+		var supply_note := W.label(L.t("supply.result." + supply_grade), &"Small")
+		supply_note.name = "SupplyLegacy"
+		box.add_child(supply_note)
 	var lost: Array = res.get("lost", [])
 	if bool(res.passed) and bool(res.get("replay", false)):
 		var note := W.label(L.t("camp.replay_note", {"stars": Campaign.stars_text(int(res.get("best", res.stars)))}), &"Hint")
@@ -499,10 +508,14 @@ func _chapter_buttons(res: Dictionary, quick: bool = false) -> void:
 		main.theme_type_variation = &"Ghost"
 		if bool(res.passed) and not next.is_empty():
 			main.text = L.t("end.quick_next", {"title": L.t("camp.%s.title" % next)})
-		return
-	var chapters := W.button(L.t("camp.chapters"), &"Ghost")
-	chapters.pressed.connect(func() -> void: commit(Intent.OPEN_CAMPAIGN))
-	footer.add_child(chapters)
+	else:
+		var chapters := W.button(L.t("camp.chapters"), &"Ghost")
+		chapters.pressed.connect(func() -> void: commit(Intent.OPEN_CAMPAIGN))
+		footer.add_child(chapters)
+	var menu := W.button(L.t("quit.leave"), &"Ghost")
+	menu.name = "ResultMainMenu"
+	menu.pressed.connect(func() -> void: commit(Intent.BACK))
+	footer.add_child(menu)
 
 
 ## Конец главы (Task 55): картинка исхода, если она есть, заголовок и кто дожил до утра.

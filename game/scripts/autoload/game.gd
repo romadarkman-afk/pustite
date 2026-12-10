@@ -31,6 +31,8 @@ var host_pleas: Dictionary[int, String] = {}
 var clock: PhaseClock
 var screen_kept_on: bool = false
 var _feed_gen: int = 0
+var _feed_queue: Array[ChatLine] = []
+var _feed_running := false
 var _restoring_checkpoint := false
 
 ## Дела дня. Время дня идёт вместе с часами фазы: пауза — стоят и дела.
@@ -150,6 +152,8 @@ func abandon(keep_checkpoint: bool = false) -> void:
 	if not keep_checkpoint:
 		DayCheckpoint.clear(_checkpoint_path())
 	_feed_gen += 1
+	_feed_queue.clear()
+	_feed_running = false
 	tasks.clear()
 	player_job = -1
 	run_on = false
@@ -211,7 +215,7 @@ func _process(delta: float) -> void:
 				continue
 			t.started = true
 			job_started.emit(t.vid, t.job)
-		elif t.started and not t.done and day_t >= t.start + Director.WORK_SEC:
+		elif t.started and not t.done and t.arrived_at >= 0.0 and day_t >= t.arrived_at + Director.WORK_SEC:
 			t.done = true
 			_finish_job(t.vid, t.job, t.real, t.sabotage)
 	if box_at >= 0.0 and day_t >= box_at:
@@ -244,6 +248,23 @@ func _process(delta: float) -> void:
 			player_sab = false
 			player_job_changed.emit()
 			_finish_job(0, ji, not sab, sab)
+
+
+## Визуальный житель начал работу после дороги. До этого срока завершать дело нельзя.
+func bot_job_arrived(vid: int, ji: int, reached: bool) -> bool:
+	if m == null or m.phase != Match.Phase.DAY:
+		return false
+	for t: Director.JobTask in tasks:
+		if t.vid != vid or t.job != ji or not t.started or t.done:
+			continue
+		var available := m.can_sabotage(ji) if t.sabotage else m.job_available(ji)
+		if reached and available:
+			t.arrived_at = day_t
+		else:
+			# Невыполнимая дорога или уже закрытое дело не превращаются в работу.
+			t.done = true
+		return reached and available
+	return false
 
 
 func _finish_job(vid: int, ji: int, real: bool, sab: bool = false) -> void:
@@ -379,6 +400,9 @@ func busy_job(vid: int) -> int:
 # Фазы
 # =============================================================
 func _on_phase(p: Match.Phase) -> void:
+	_feed_gen += 1
+	_feed_queue.clear()
+	_feed_running = false
 	if skipping:
 		return                     # «Закончить партию»: фазы пролистываются без экранов
 	if p == Match.Phase.DAY and not _restoring_checkpoint:
@@ -389,7 +413,6 @@ func _on_phase(p: Match.Phase) -> void:
 		if player_job >= 0:
 			player_job = -1
 			player_job_changed.emit()
-	_feed_gen += 1
 	Diag.step("фаза: %s" % Match.Phase.keys()[p])
 	match p:
 		Match.Phase.DAY:
@@ -956,18 +979,35 @@ func _player_says(text: String, it: IntentParser.Result) -> void:
 	_feed(replies)
 
 
-## Реплики ботов приходят с человеческими паузами. Смена фазы отменяет очередь.
+## Реплики идут по одной общей очереди: пара жителей не перемешивается с ответом на действие игрока.
+## Смена фазы очищает очередь и отменяет ожидающие реплики.
 func _feed(lines: Array[ChatLine]) -> void:
-	var gen := _feed_gen
+	if lines.is_empty() or skipping or m == null or m.phase != Match.Phase.DAY:
+		return
+	_feed_queue.append_array(lines)
+	if _feed_running:
+		return
+	_feed_running = true
+	_drain_feed(_feed_gen)
+
+
+func _drain_feed(gen: int) -> void:
 	var prev_len := -1
-	for line: ChatLine in lines:
+	while not _feed_queue.is_empty():
 		# первая реплика — когда жители добежали на места; дальше пауза по длине прошлой: успеть прочитать
 		var pause := randf_range(1.3, 1.8) if prev_len < 0 else (0.9 + 0.032 * prev_len) * randf_range(0.85, 1.15)
 		await Juice.wait(pause)
-		prev_len = line.text.length()
 		while held() and gen == _feed_gen:
 			await get_tree().process_frame
-		if gen != _feed_gen or m == null or m.phase != Match.Phase.DAY:
+		if gen != _feed_gen:
 			return
+		if m == null or m.phase != Match.Phase.DAY:
+			_feed_queue.clear()
+			_feed_running = false
+			return
+		var line: ChatLine = _feed_queue.pop_front()
+		prev_len = line.text.length()
 		Diag.step("реплика: %s" % (line.speaker.name if line.speaker != null else "хозяин места"))   # строки мельника и письма — без жителя
 		m.post(line)
+	if gen == _feed_gen:
+		_feed_running = false

@@ -44,7 +44,7 @@ func _ready() -> void:
 			L.use(Save.lang)
 			Nav.relocalize()
 			continue
-		if a.begins_with("--runs=") or a.begins_with("--only=") or a.begins_with("--out=") or a.begins_with("--add=") or a.begins_with("--tune=") or a.begins_with("--diff=") or a == "--grid" or a == "--checks" or a == "--campaign" or a.begins_with("--report="):
+		if a.begins_with("--runs=") or a.begins_with("--only=") or a.begins_with("--players=") or a.begins_with("--out=") or a.begins_with("--add=") or a.begins_with("--tune=") or a.begins_with("--diff=") or a == "--grid" or a == "--checks" or a == "--campaign" or a.begins_with("--report="):
 			continue                                   # параметры --simchapters
 		if a.begins_with("--") and not TEST_FLAGS.has(a) and a != "--menu-rework":
 			print("ИТОГ: неизвестный режим %s. Есть: %s" % [a, ", ".join(TEST_FLAGS)])

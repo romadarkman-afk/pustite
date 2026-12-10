@@ -12,6 +12,7 @@ var _font: Font
 var _book: LookBook
 var _t := 0.0
 var _ground: Texture2D
+var _seasonal_ground := false
 var _building: Texture2D
 
 
@@ -31,11 +32,28 @@ func _ready() -> void:
 		"roles", "campaign": key = "ground_station"
 		"talisman", "events": key = "ground_monastery"
 	var photo := VillageView.ground_photo_path(key)
-	_ground = load(photo) as Texture2D if ResourceLoader.exists(photo) else load(
-		"res://assets/village/realistic/" + key + "_day.jpg") as Texture2D
+	# Для монастыря и станции справка должна брать сезонный фон игрового поля.
+	# Старый статичный jpg оставляем только запасным вариантом.
+	var seasonal := "res://assets/village/realistic/%s_%s.png" % [key, "night" if _is_night() else "day"]
+	if ResourceLoader.exists(seasonal):
+		photo = seasonal
+		_seasonal_ground = true
+	if photo.is_empty() or not ResourceLoader.exists(photo):
+		photo = "res://assets/village/realistic/%s_day.jpg" % key
+	if not ResourceLoader.exists(photo):
+		photo = "res://assets/village/realistic/photo/%s.webp" % key
+	if not ResourceLoader.exists(photo):
+		photo = "res://assets/village/realistic/photo/ground.webp"
+	_ground = load(photo) as Texture2D
 	match kind:
-		"day": _building = load("res://assets/village/realistic/house_day.png") as Texture2D
-		"night", "talisman": _building = load("res://assets/village/realistic/house_night.png") as Texture2D
+		# Справка должна показывать тот же взрослый масштаб двери, что и поле.
+		# Старые house_day/house_night заметно уменьшали проём рядом с жителями.
+		"day":
+			var day_path := "res://assets/village/realistic/proportions/house_scaled_day.png"
+			_building = load(day_path if ResourceLoader.exists(day_path) else "res://assets/village/realistic/house_day.png") as Texture2D
+		"night", "talisman":
+			var night_path := "res://assets/village/realistic/proportions/house_scaled_night.png"
+			_building = load(night_path if ResourceLoader.exists(night_path) else "res://assets/village/realistic/house_night.png") as Texture2D
 		"door": _building = load("res://assets/ui/door_closed.png") as Texture2D
 	_build()
 	_layout()
@@ -104,44 +122,71 @@ func _layout() -> void:
 		return
 	var w := size.x
 	var h := size.y
-	var sc := clampf(minf(h / 172.0, w / 340.0), 0.75, 1.45)
+	# Учитываем и силуэт, и табличку: в низких карточках голова иначе
+	# срезается сверху clip_contents, даже если имя уже помещается снизу.
+	var sc := clampf(minf(h / 220.0, w / 420.0), 0.68, 1.12)
+	var max_visual_w := 1.0
+	var max_visual_h := 1.0
+	for f: VillagerFigure in figures:
+		var visual := f.body_rect_local().merge(f.label_rect_local())
+		max_visual_w = maxf(max_visual_w, visual.size.x)
+		max_visual_h = maxf(max_visual_h, visual.size.y)
+	# Нижняя граница 0.42 могла превышать доступный размер на узких карточках,
+	# из-за чего клиппер обрезал фигуру или подпись. Геометрические границы важнее
+	# минимального масштаба: если карточка мала, уменьшаем фигуры до фактического вписывания.
+	var fit_w := maxf(0.05, (w - 16.0) / max_visual_w)
+	var fit_h := maxf(0.05, (h - 16.0) / max_visual_h)
+	sc = minf(sc, minf(fit_w, fit_h))
 	for f: VillagerFigure in figures:
 		f.scale = Vector2(sc, sc)
 	match kind:
 		"day":
 			for i in range(figures.size()):
-				figures[i].position = Vector2(w * (0.14 + 0.18 * i), h * 0.76)
+				figures[i].position = Vector2(w * (0.14 + 0.18 * i), h * 0.69)
 		"night":
 			for i in range(figures.size()):
-				figures[i].position = Vector2(w * (0.12 + 0.19 * i), h * 0.76)
+				figures[i].position = Vector2(w * (0.12 + 0.19 * i), h * 0.69)
 		"door":
-			figures[0].position = Vector2(w * 0.30, h * 0.76)
-			figures[1].position = Vector2(w * 0.70, h * 0.76)
+			figures[0].position = Vector2(w * 0.30, h * 0.69)
+			figures[1].position = Vector2(w * 0.70, h * 0.69)
 		"talisman":
-			figures[0].position = Vector2(w * 0.18, h * 0.76)
-			figures[1].position = Vector2(w * 0.82, h * 0.76)
+			figures[0].position = Vector2(w * 0.18, h * 0.69)
+			figures[1].position = Vector2(w * 0.82, h * 0.69)
 		"marks":
 			for i in range(figures.size()):
-				figures[i].position = Vector2(w * (0.12 + 0.19 * i), h * 0.63)
+				figures[i].position = Vector2(w * (0.12 + 0.19 * i), h * 0.59)
 		"jobs":
 			for i in range(figures.size()):
 				figures[i].scale = Vector2.ONE * sc * 0.77
-				figures[i].position = Vector2(w * (0.17 + 0.33 * i), h * 0.86)
+				figures[i].position = Vector2(w * (0.17 + 0.33 * i), h * 0.77)
 		"events":
-			figures[0].position = Vector2(w * 0.20, h * 0.76)
-			figures[1].position = Vector2(w * 0.80, h * 0.76)
+			figures[0].position = Vector2(w * 0.20, h * 0.69)
+			figures[1].position = Vector2(w * 0.80, h * 0.69)
 			for i in range(_glyphs.size()):
 				_glyphs[i].size = Vector2(56, 56)
 				_glyphs[i].position = Vector2(w * (0.14 + 0.24 * i) - 28.0, h * 0.14)
 		"roles":
 			for i in range(figures.size()):
-				figures[i].position = Vector2(w * (0.20 + 0.30 * i), h * 0.76)
+				figures[i].position = Vector2(w * (0.20 + 0.30 * i), h * 0.69)
 			for i in range(_glyphs.size()):
 				_glyphs[i].size = Vector2(44, 44)
 				_glyphs[i].position = Vector2(w * (0.20 + 0.30 * i) - 22.0, h * 0.12)
 		"campaign":
 			for i in range(figures.size()):
-				figures[i].position = Vector2(w * (0.20 + 0.30 * i), h * 0.76)
+				figures[i].position = Vector2(w * (0.20 + 0.30 * i), h * 0.69)
+	# Подпись и тело двигаются вместе. В рамке остаётся весь силуэт, не только имя.
+	for f: VillagerFigure in figures:
+		var visual := f.body_rect_local().merge(f.label_rect_local())
+		var visual_start := f.position + visual.position * f.scale
+		var visual_end := f.position + visual.end * f.scale
+		if visual_start.x < 8.0:
+			f.position.x += 8.0 - visual_start.x
+		if visual_end.x > w - 8.0:
+			f.position.x -= visual_end.x - (w - 8.0)
+		if visual_start.y < 8.0:
+			f.position.y += 8.0 - visual_start.y
+		if visual_end.y > h - 8.0:
+			f.position.y -= visual_end.y - (h - 8.0)
 	queue_redraw()
 
 
@@ -156,19 +201,22 @@ func _draw() -> void:
 	var h := size.y
 	var night := _is_night()
 	# Та же карта, что в партии: кадрирование без растягивания.
-	var source := Rect2(Vector2.ZERO, _ground.get_size())
-	var target_ratio := w / maxf(h, 1.0)
-	var source_ratio := source.size.x / maxf(source.size.y, 1.0)
-	if source_ratio > target_ratio:
-		var cropped_width := source.size.y * target_ratio
-		source.position.x = (source.size.x - cropped_width) * 0.5
-		source.size.x = cropped_width
+	if _ground == null:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("20252b"))
 	else:
-		var cropped_height := source.size.x / target_ratio
-		source.position.y = (source.size.y - cropped_height) * 0.5
-		source.size.y = cropped_height
-	var grade := Color(0.52, 0.63, 0.83) if night else Color(0.86, 0.87, 0.86)
-	draw_texture_rect_region(_ground, Rect2(Vector2.ZERO, size), source, grade)
+		var source := Rect2(Vector2.ZERO, _ground.get_size())
+		var target_ratio := w / maxf(h, 1.0)
+		var source_ratio := source.size.x / maxf(source.size.y, 1.0)
+		if source_ratio > target_ratio:
+			var cropped_width := source.size.y * target_ratio
+			source.position.x = (source.size.x - cropped_width) * 0.5
+			source.size.x = cropped_width
+		else:
+			var cropped_height := source.size.x / target_ratio
+			source.position.y = (source.size.y - cropped_height) * 0.5
+			source.size.y = cropped_height
+		var grade := Color.WHITE if _seasonal_ground else (Color(0.52, 0.63, 0.83) if night else Color(0.86, 0.87, 0.86))
+		draw_texture_rect_region(_ground, Rect2(Vector2.ZERO, size), source, grade)
 	var corner := StyleBoxFlat.new()
 	corner.bg_color = Color(0, 0, 0, 0)
 	corner.border_color = ThemeFactory.EDGE
@@ -187,6 +235,8 @@ func _draw() -> void:
 			var door_size := _building.get_size()
 			door_size *= minf(w * 0.27 / door_size.x, h * 0.53 / door_size.y)
 			draw_texture_rect(_building, Rect2(Vector2((w - door_size.x) * 0.5, h * 0.75 - door_size.y), door_size), false)
+			_door_caption(Vector2(w * 0.27, h * 0.20), L.t("howto.art_guest"))
+			_door_caption(Vector2(w * 0.73, h * 0.20), L.t("howto.art_host"))
 			_speech(Vector2(w * 0.5, h * 0.42), L.t("howto.art_door"))
 
 		"talisman":
@@ -276,3 +326,14 @@ func _speech(anchor: Vector2, text: String) -> void:
 	PhotoArt.panel(self, r, &"leather")
 	draw_colored_polygon(PackedVector2Array([Vector2(tail_x - 5, r.end.y - 1), Vector2(tail_x + 5, r.end.y - 1), Vector2(tail_x, r.end.y + 6)]), ThemeFactory.PANEL_2)
 	draw_string(_font, Vector2(r.position.x + 9, r.position.y + 16), text, HORIZONTAL_ALIGNMENT_LEFT, tw, 13, ThemeFactory.BONE)
+
+
+func _door_caption(center: Vector2, text: String) -> void:
+	var width := minf(154.0, size.x * 0.34)
+	var rect := Rect2(center.x - width * 0.5, center.y, width, 24.0)
+	PhotoArt.panel(self, rect, &"wood", Color(1.05, 0.94, 0.80))
+	var font_size := 11
+	while font_size > 8 and _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width - 12.0:
+		font_size -= 1
+	draw_string(_font, Vector2(rect.position.x + 6.0, rect.position.y + 16.0), text,
+		HORIZONTAL_ALIGNMENT_CENTER, width - 12.0, font_size, ThemeFactory.BONE)

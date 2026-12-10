@@ -23,8 +23,8 @@ void fragment() {
 	float gust = sin(TIME * air_speed + phase + height * 1.28);
 	gust += sin(TIME * 1.65 + phase * 1.8 + height * 4.4) * 0.26;
 	float branch = sin(TIME * 2.55 + phase + UV.x * 10.0 + height * 6.5);
-	float sway = (gust * (0.017 + abs(wind) * 0.065) + wind * 0.021) * crown;
-	sway += branch * crown * crown * (0.006 + abs(wind) * 0.011);
+	float sway = (gust * (0.022 + abs(wind) * 0.085) + wind * 0.028) * crown;
+	sway += branch * crown * crown * (0.008 + abs(wind) * 0.015);
 	vec2 uv = vec2((UV.x - 0.5) * 1.16 + 0.5 - sway * flexibility, UV.y);
 	vec4 leaf = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));
 	leaf.a *= step(0.0, uv.x) * step(uv.x, 1.0);

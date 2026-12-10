@@ -9,11 +9,13 @@ const LOGICAL := Vector2(720, 600)
 const BAND := Rect2(0, 120, 720, 400)    ## полоса с домами — её кадрирует камера
 ## Сколько ширины посёлка обязано войти в кадр. По краям только фоновые дома и река —
 ## их можно подрезать, а фигурки от этого крупнее.
-const SIDE_VISIBLE := 0.88
-const SKY_SHARE := 0.27
+const SIDE_VISIBLE := 1.08
+const SKY_SHARE := 0.18                ## меньше пустого неба над игровым полем на высоких экранах
 const BUBBLE_HEADROOM := 48.0
 const SAFE_X := Vector2(84, 624)          ## куда можно ставить жителей: слева половина имени, справа колонка отметок
 const GROUND_BLEED := 4.0                 ## картинка земли выступает за край кадра и не открывает подложку
+const SELECTED_OCCLUSION_ALPHA := 0.72    ## фасад остаётся видимым, когда за ним стоит выбранный житель
+const OCCLUSION_ALPHA := 0.80             ## непрозрачность обычного фасада с жителем за ним
 static var _shadow_outline_cache: Dictionary = {}
 static var _water_cache: Dictionary = {}   ## земля -> Image маски воды или null
 static var _ground_extension_cache: Dictionary = {} ## нижняя кромка земли для продолжения карты под интерфейсом
@@ -72,7 +74,7 @@ const SPEED_BRANCHES := 1.15
 const FOG_X := 360.0                       ## где стоят полосы тумана без сдвига камеры
 const FOG_BAND_DEPTHS: Array[float] = [0.24, 0.43, 0.63, 0.82]
 const FOG_BAND_SCALES: Array[float] = [0.38, 0.45, 0.53, 0.62]
-const FOG_BAND_ALPHA: Array[float] = [0.17, 0.24, 0.20, 0.14]
+const FOG_BAND_ALPHA: Array[float] = [0.10, 0.14, 0.12, 0.08]
 ## false на ночном экране и вне дня: слои стоят на местах, как без камеры
 var parallax := true:
 	set(v):
@@ -116,6 +118,7 @@ var _contact_shadow_texture: Texture2D
 var simplified_graphics := false
 var weather: WeatherLayer                  ## осадки и сезонные частицы (TASK-061)
 var ground_fx: GroundFx                    ## снег, лужи и трава на земле: шейдеры и MultiMesh
+var _river_life: RiverLife                 ## редкие всплески рыбы в точках реальной маски реки
 var sky_fx: GroundFx                       ## тени облаков поверх толпы
 var weather_state: Dictionary = Weather.EMPTY.duplicate()
 var snow_cover := 0.0                      ## 0..1: сколько снега лежит на земле
@@ -146,6 +149,10 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	ground_fx = GroundFx.new()
 	add_child(ground_fx)
 	ground_fx.setup(self, "ground")
+	_river_life = RiverLife.new()
+	_river_life.name = "RiverLife"
+	add_child(_river_life)
+	_river_life.setup(self)
 	_vegetation = VillageVegetation.new()
 	add_child(_vegetation)
 	_vegetation.rebuild(self)
@@ -234,6 +241,8 @@ func set_village(village: VillageDef, open: int, names: PackedStringArray) -> vo
 	_place_fog_bands()
 	if ground_fx != null:
 		ground_fx.refresh()
+	if _river_life != null:
+		_river_life.refresh()
 	if sky_fx != null:
 		sky_fx.refresh()
 	set_open_count(open, true)
@@ -267,7 +276,7 @@ func boarded_shelters() -> int:
 func set_night(v: float) -> void:
 	night = clampf(v, 0.0, 1.0)
 	night_changed.emit(night)
-	var thick := 1.0 + 1.6 * _fog_k()
+	var thick := 1.0 + 1.0 * _fog_k()
 	if _fog != null:
 		_fog.modulate.a = clampf((0.35 + 0.65 * night) * thick, 0.0, 1.0)
 		_dust.modulate.a = 0.12 + 0.88 * (1.0 - night)
@@ -466,13 +475,11 @@ func _ground_draw_rect() -> Rect2:
 	return bounds
 
 
-## Нижняя часть карты продолжается до границы окна под полупрозрачной панелью.
-## Координата переводится из окна в систему карты с учётом текущего зума камеры.
+## Координата низа кадра остаётся доступна для экранных проверок.
 func ground_draw_bottom_local() -> float:
 	if def == null:
 		return 0.0
-	var viewport_bottom := get_viewport_rect().end.y
-	return maxf(def.ground_rect.end.y, to_local(Vector2(0.0, viewport_bottom)).y)
+	return maxf(def.ground_rect.end.y, to_local(Vector2(0.0, get_viewport_rect().end.y)).y)
 
 
 func _ground_extension_strips(tex: Texture2D, world_height: float) -> Array[Texture2D]:
@@ -498,7 +505,10 @@ func _ground_extension_strips(tex: Texture2D, world_height: float) -> Array[Text
 ## Центр кадра не уводит камеру за края посёлка.
 func _clamp_cam(x: float, s: float) -> float:
 	var bounds: Rect2 = def.ground_rect if def != null else GROUND_RECT
-	var half := _vp_w / (2.0 * s)
+	# Ограничиваем сдвиг по ширине самого игрового поля. Полная ширина окна
+	# включает боковые отступы интерфейса и не должна сужать доступный обзор.
+	var visible_width := _field.size.x if _field.size.x > 0.0 else _vp_w
+	var half := visible_width / (2.0 * s)
 	# Карты шире логической сцены и у разных регионов разный центр. Камеру ограничивают
 	# реальные границы фоновой земли, иначе на широком окне открывается соседний фон.
 	var lo := bounds.position.x + GROUND_BLEED + half
@@ -564,7 +574,7 @@ func set_traces(blood: PackedVector2Array, trails: PackedVector2Array) -> void:
 		_refresh()
 
 
-## Станция (TASK-031): перрон из досок, шпалы и два рельса через всю карту. Под людьми и домами.
+## Станция (TASK-031): перрон из досок, шпалы и два рельса поверх новой текстуры земли, под людьми и домами.
 func _draw_rails(mod: Color) -> void:
 	var y := def.rails_y
 	var x0 := def.ground_rect.position.x - 40.0
@@ -633,6 +643,10 @@ func fog_depth_strength(at_y: float) -> float:
 	return clampf(amount, 0.0, 0.7)
 
 
+func actor_fog_strength(at_y: float) -> float:
+	return fog_depth_strength(at_y) * 0.42
+
+
 ## Сезонный цвет. На упрощённой графике цветокоррекции нет.
 func season_mod() -> Color:
 	if simplified_graphics or not bool(weather_state.get("active", false)):
@@ -697,9 +711,10 @@ func _apply_depth_fog() -> void:
 	for item: Node in crowd.get_children():
 		var amount := fog_depth_strength((item as Node2D).position.y) if item is Node2D else 0.0
 		if item is VillagerFigure:
-			(item as VillagerFigure).set_fog_strength(amount, tint)
+			# Туман остаётся в фоне и на зданиях, но не должен выбеливать лица и одежду.
+			(item as VillagerFigure).set_fog_strength(actor_fog_strength((item as Node2D).position.y), tint)
 		elif item is Npc:
-			(item as Npc).set_fog_strength(amount, tint)
+			(item as Npc).set_fog_strength(actor_fog_strength((item as Node2D).position.y), tint)
 		elif item is VillageProp:
 			(item as VillageProp).set_fog_strength(amount, tint)
 
@@ -779,6 +794,17 @@ func focus_map_marker(house: int, resident: int) -> void:
 
 
 func show_shelter_marker(i: int) -> bool:
+	if not _wants_shelter_marker(i):
+		return false
+	if Nav.bubbles != null:
+		var plaque := shelter_label_rect_global(i)
+		for bubble: Bubbles.Bubble in Nav.bubbles.alive():
+			if plaque.intersects(bubble.rect):
+				return false
+	return true
+
+
+func _wants_shelter_marker(i: int) -> bool:
 	return show_all_markers or show_going or i == selected_house or i == focused_house
 
 
@@ -976,19 +1002,19 @@ func _add_prop(at: Vector2, paint: Callable, depth: int = 0) -> void:
 func focus_around_actor(actor: VillagerFigure) -> void:
 	var next_revealed: Dictionary[HouseDef, float] = {}
 	if is_instance_valid(actor) and actor.visible:
-		var selected_cover := _covering_house(actor)
-		if selected_cover != null:
-			next_revealed[selected_cover] = 0.28
+		for selected_cover: HouseDef in _covering_houses(actor):
+			# Оставляем читаемым человека и сохраняем фактуру фасада.
+			next_revealed[selected_cover] = SELECTED_OCCLUSION_ALPHA
 	if is_instance_valid(crowd):
 		for resident: VillagerFigure in crowd.figures.values():
 			if resident == actor or not is_instance_valid(resident) or not resident.visible \
 				or resident.state in [VillagerFigure.State.DEAD, VillagerFigure.State.GONE] \
 				or resident.shelter_position == VillagerFigure.ShelterPosition.INSIDE \
-				or not resident.at_field_edge_or_inside():
+				or not field_rect_global().grow(7.0).intersects(resident.body_rect_global()):
 				continue
-			var cover := _covering_house(resident)
-			if cover != null:
-				next_revealed[cover] = minf(float(next_revealed.get(cover, 1.0)), 0.38)
+			for cover: HouseDef in _covering_houses(resident):
+				var resident_opacity := OCCLUSION_ALPHA
+				next_revealed[cover] = minf(float(next_revealed.get(cover, 1.0)), resident_opacity)
 	for previous: HouseDef in _revealed_houses:
 		if not next_revealed.has(previous) and _house_props.has(previous):
 			_fade_house(_house_props[previous], 1.0)
@@ -1001,23 +1027,37 @@ func focus_around_actor(actor: VillagerFigure) -> void:
 
 
 func _covering_house(actor: VillagerFigure) -> HouseDef:
-	var nearest: HouseDef
-	var nearest_depth := INF
+	var covers := _covering_houses(actor)
+	return covers[0] if not covers.is_empty() else null
+
+
+func _covering_houses(actor: VillagerFigure) -> Array[HouseDef]:
+	var covers: Array[HouseDef] = []
+	var cover_depths: Array[float] = []
 	var at := to_local(actor.global_position)
-	var silhouette := Rect2(at + Vector2(-14.0, -72.0), Vector2(28.0, 66.0))
+	var height := actor.rendered_height()
+	var silhouette := Rect2(at + Vector2(-24.0, -height), Vector2(48.0, height))
 	for house: HouseDef in _house_props:
 		var depth := house_depth_y(house)
-		if depth > at.y + 2.0 and depth < nearest_depth and house_rect(house).grow(-8.0).intersects(silhouette):
-			nearest = house
-			nearest_depth = depth
-	return nearest
+		if depth <= at.y + 2.0 or not house_occlusion_rect(house).intersects(silhouette):
+			continue
+		var insert_at := covers.size()
+		for i in covers.size():
+			if depth < cover_depths[i]:
+				insert_at = i
+				break
+		covers.insert(insert_at, house)
+		cover_depths.insert(insert_at, depth)
+	return covers
 
 
 func actor_cover_revealed(actor: VillagerFigure) -> bool:
 	if not is_instance_valid(actor) or not actor.visible:
 		return false
-	var cover := _covering_house(actor)
-	return cover != null and _revealed_houses.has(cover)
+	for cover: HouseDef in _covering_houses(actor):
+		if _revealed_houses.has(cover):
+			return true
+	return false
 
 
 func _fade_house(prop: VillageProp, opacity: float) -> void:
@@ -1166,13 +1206,121 @@ const REALISTIC_ART_DIR := "res://assets/village/realistic/"
 ## Вид дома -> [картинка, ширина на поле в долях h.size.x, дверь на картинке в долях].
 ## Картинка ставится так, чтобы низ двери пришёлся в h.pos: туда же встаёт очередь.
 const HOUSE_ART := {
-	HouseDef.Kind.HOME: ["house", 1.4, Rect2(0.20, 0.60, 0.17, 0.30)],
+	# Новый вариант дома согласован с ростом жителя: порог совпадает с землёй,
+	# высота проёма почти равна FIG_TOP, чтобы взрослый не выглядел великаном.
+	HouseDef.Kind.HOME: ["proportions/house_scaled", 1.4, Rect2(0.18, 0.44, 0.21, 0.50)],
 	HouseDef.Kind.BARN: ["barn", 1.45, Rect2(0.19, 0.55, 0.26, 0.40)],
-	HouseDef.Kind.CHURCH: ["church", 1.6, Rect2(0.21, 0.70, 0.17, 0.25)],
+	HouseDef.Kind.CHURCH: ["proportions/church_adult", 2.30, Rect2(0.27, 0.63, 0.14, 0.34)],
 	HouseDef.Kind.CELLAR: ["cellar", 1.4, Rect2(0.23, 0.14, 0.30, 0.65)],
 	HouseDef.Kind.GARAGE: ["garage", 1.25, Rect2(0.10, 0.48, 0.25, 0.40)],
 	HouseDef.Kind.SHED: ["shed", 1.4, Rect2(0.17, 0.40, 0.18, 0.45)],
 }
+## Контуры верхних скатов для слоя снега. Координаты внутри PNG, 0..1.
+## Плоские стены и окна в маски не попадают; отдельные профили нужны для арта станции.
+const ROOF_SNOW_PROFILES := {
+	"proportions/house_scaled": [
+		[Vector2(0.04, 0.54), Vector2(0.28, 0.14), Vector2(0.54, 0.60), Vector2(0.48, 0.66)],
+		[Vector2(0.28, 0.14), Vector2(0.72, 0.08), Vector2(0.98, 0.46), Vector2(0.56, 0.63)],
+	],
+	"house": [
+		[Vector2(0.04, 0.54), Vector2(0.28, 0.14), Vector2(0.54, 0.60), Vector2(0.48, 0.66)],
+		[Vector2(0.28, 0.14), Vector2(0.72, 0.08), Vector2(0.98, 0.46), Vector2(0.56, 0.63)],
+	],
+	"barn": [
+		[Vector2(0.04, 0.55), Vector2(0.29, 0.08), Vector2(0.56, 0.61), Vector2(0.50, 0.68)],
+		[Vector2(0.29, 0.08), Vector2(0.79, 0.02), Vector2(0.99, 0.45), Vector2(0.56, 0.63)],
+	],
+	"church": [
+		[Vector2(0.02, 0.52), Vector2(0.29, 0.32), Vector2(0.55, 0.57), Vector2(0.49, 0.63)],
+		[Vector2(0.29, 0.32), Vector2(0.76, 0.28), Vector2(0.98, 0.48), Vector2(0.55, 0.60)],
+	],
+	"proportions/church_adult": [
+		[Vector2(0.02, 0.52), Vector2(0.29, 0.32), Vector2(0.55, 0.57), Vector2(0.49, 0.63)],
+		[Vector2(0.29, 0.32), Vector2(0.76, 0.28), Vector2(0.98, 0.48), Vector2(0.55, 0.60)],
+	],
+	"cellar": [[Vector2(0.12, 0.39), Vector2(0.50, 0.08), Vector2(0.90, 0.35), Vector2(0.81, 0.55), Vector2(0.48, 0.64), Vector2(0.18, 0.55)]],
+	"garage": [
+		[Vector2(0.04, 0.55), Vector2(0.30, 0.15), Vector2(0.56, 0.60), Vector2(0.49, 0.67)],
+		[Vector2(0.30, 0.15), Vector2(0.75, 0.09), Vector2(0.98, 0.47), Vector2(0.56, 0.63)],
+	],
+	"shed": [[Vector2(0.08, 0.52), Vector2(0.48, 0.20), Vector2(0.92, 0.49), Vector2(0.52, 0.62)]],
+	"station_house": [
+		[Vector2(0.31, 0.18), Vector2(0.83, 0.17), Vector2(0.98, 0.47), Vector2(0.61, 0.59)],
+		[Vector2(0.02, 0.53), Vector2(0.31, 0.18), Vector2(0.59, 0.58), Vector2(0.53, 0.64)],
+		[Vector2(0.02, 0.53), Vector2(0.34, 0.54), Vector2(0.31, 0.62), Vector2(0.06, 0.60)],
+	],
+	"station_house_tall": [
+		[Vector2(0.31, 0.18), Vector2(0.83, 0.17), Vector2(0.98, 0.47), Vector2(0.61, 0.59)],
+		[Vector2(0.02, 0.53), Vector2(0.31, 0.18), Vector2(0.59, 0.58), Vector2(0.53, 0.64)],
+		[Vector2(0.02, 0.53), Vector2(0.34, 0.54), Vector2(0.31, 0.62), Vector2(0.06, 0.60)],
+	],
+	"station_house_adult": [
+		[Vector2(0.49, 0.23), Vector2(0.83, 0.18), Vector2(0.99, 0.40), Vector2(0.99, 0.48), Vector2(0.53, 0.61)],
+		[Vector2(0.03, 0.45), Vector2(0.42, 0.16), Vector2(0.55, 0.40), Vector2(0.51, 0.57)],
+	],
+	"station_hut": [
+		[Vector2(0.12, 0.29), Vector2(0.35, 0.16), Vector2(0.85, 0.17), Vector2(0.98, 0.31), Vector2(0.62, 0.47), Vector2(0.33, 0.42)],
+	],
+	"station_hut_tall": [
+		[Vector2(0.12, 0.29), Vector2(0.35, 0.16), Vector2(0.85, 0.17), Vector2(0.98, 0.31), Vector2(0.62, 0.47), Vector2(0.33, 0.42)],
+	],
+	"station_warehouse": [
+		[Vector2(0.02, 0.43), Vector2(0.27, 0.17), Vector2(0.50, 0.50), Vector2(0.44, 0.56)],
+		[Vector2(0.27, 0.17), Vector2(0.97, 0.02), Vector2(0.99, 0.31), Vector2(0.50, 0.51)],
+	],
+	"station_warehouse_adult": [
+		[Vector2(0.02, 0.43), Vector2(0.27, 0.17), Vector2(0.50, 0.50), Vector2(0.44, 0.56)],
+		[Vector2(0.27, 0.17), Vector2(0.97, 0.02), Vector2(0.99, 0.31), Vector2(0.50, 0.51)],
+	],
+	"station_wagon": [[Vector2(0.02, 0.27), Vector2(0.14, 0.17), Vector2(0.84, 0.16), Vector2(0.99, 0.27), Vector2(0.95, 0.35), Vector2(0.06, 0.36)]],
+	"station_water": [[Vector2(0.10, 0.28), Vector2(0.50, 0.11), Vector2(0.90, 0.28), Vector2(0.86, 0.39), Vector2(0.50, 0.52), Vector2(0.13, 0.39)]],
+	"station_water_adult": [[Vector2(0.10, 0.28), Vector2(0.50, 0.11), Vector2(0.90, 0.28), Vector2(0.86, 0.39), Vector2(0.50, 0.52), Vector2(0.13, 0.39)]],
+	"cells": [[Vector2(0.03, 0.42), Vector2(0.32, 0.15), Vector2(0.95, 0.29), Vector2(0.61, 0.56)]],
+	"cathedral": [
+		[Vector2(0.02, 0.48), Vector2(0.27, 0.28), Vector2(0.55, 0.55), Vector2(0.49, 0.62)],
+		[Vector2(0.27, 0.28), Vector2(0.90, 0.20), Vector2(0.99, 0.39), Vector2(0.55, 0.57)],
+	],
+	"crypt": [[Vector2(0.10, 0.36), Vector2(0.51, 0.08), Vector2(0.91, 0.35), Vector2(0.80, 0.51), Vector2(0.48, 0.58), Vector2(0.17, 0.51)]],
+	"belltower": [
+		[Vector2(0.31, 0.14), Vector2(0.52, 0.07), Vector2(0.76, 0.20), Vector2(0.53, 0.31)],
+		[Vector2(0.12, 0.47), Vector2(0.48, 0.34), Vector2(0.93, 0.49), Vector2(0.56, 0.65)],
+	],
+	"refectory": [
+		[Vector2(0.02, 0.53), Vector2(0.28, 0.17), Vector2(0.54, 0.59), Vector2(0.48, 0.66)],
+		[Vector2(0.28, 0.17), Vector2(0.76, 0.14), Vector2(0.99, 0.47), Vector2(0.55, 0.61)],
+	],
+	"dugout": [[Vector2(0.10, 0.34), Vector2(0.50, 0.08), Vector2(0.91, 0.34), Vector2(0.82, 0.50), Vector2(0.48, 0.57), Vector2(0.18, 0.50)]],
+	"hermitage": [
+		[Vector2(0.04, 0.53), Vector2(0.30, 0.27), Vector2(0.55, 0.57), Vector2(0.49, 0.64)],
+		[Vector2(0.30, 0.27), Vector2(0.80, 0.20), Vector2(0.98, 0.48), Vector2(0.55, 0.59)],
+	],
+	"mill": [
+		[Vector2(0.15, 0.35), Vector2(0.39, 0.12), Vector2(0.59, 0.53), Vector2(0.53, 0.60)],
+		[Vector2(0.39, 0.12), Vector2(0.91, 0.06), Vector2(0.98, 0.39), Vector2(0.59, 0.54)],
+	],
+	"mill_adult": [
+		[Vector2(0.15, 0.35), Vector2(0.39, 0.12), Vector2(0.59, 0.53), Vector2(0.53, 0.60)],
+		[Vector2(0.39, 0.12), Vector2(0.91, 0.06), Vector2(0.98, 0.39), Vector2(0.59, 0.54)],
+	],
+	"miller": [
+		[Vector2(0.02, 0.53), Vector2(0.31, 0.14), Vector2(0.57, 0.57), Vector2(0.51, 0.65)],
+		[Vector2(0.31, 0.14), Vector2(0.80, 0.07), Vector2(0.98, 0.44), Vector2(0.57, 0.59)],
+	],
+	"miller_tall": [
+		[Vector2(0.02, 0.53), Vector2(0.31, 0.14), Vector2(0.57, 0.57), Vector2(0.51, 0.65)],
+		[Vector2(0.31, 0.14), Vector2(0.80, 0.07), Vector2(0.98, 0.44), Vector2(0.57, 0.59)],
+	],
+	"miller_tall_adult": [
+		[Vector2(0.02, 0.53), Vector2(0.31, 0.14), Vector2(0.57, 0.57), Vector2(0.51, 0.65)],
+		[Vector2(0.31, 0.14), Vector2(0.80, 0.07), Vector2(0.98, 0.44), Vector2(0.57, 0.59)],
+	],
+	"smithy": [
+		[Vector2(0.02, 0.53), Vector2(0.30, 0.18), Vector2(0.55, 0.59), Vector2(0.49, 0.66)],
+		[Vector2(0.30, 0.18), Vector2(0.78, 0.13), Vector2(0.98, 0.45), Vector2(0.56, 0.60)],
+	],
+}
+const SNOW_ROOF_TEXTURE := "res://assets/weather/snow_ground.jpg"
+static var _snow_roof_texture: Texture2D
 ## Земля посёлка — одна картинка днём и одна ночью (Nano Banana, 2400×1792, уменьшены).
 ## Площадь на картинке (центр 1320×1060 px, полуоси 660×340) совпадает с площадью посёлка.
 const GROUND_FILES: PackedStringArray = ["ground_day", "ground_night"]
@@ -1209,16 +1357,27 @@ func _load_art() -> void:
 		if _tex["door_ajar"] == null and ResourceLoader.exists(ajar_dir + "door_ajar.png"):
 			_tex["door_ajar"] = load(ajar_dir + "door_ajar.png") as Texture2D
 	var photo_path := ground_photo_path(def.ground)
-	_photo_ground = ResourceLoader.exists(photo_path)
+	var explicit_ground := bool(Game.chapter.get("world", {}).get("ground_override", false))
+	var explicit_ground_day := String(chapter_visuals.get("ground_day", "")) if explicit_ground else ""
+	var explicit_ground_night := String(chapter_visuals.get("ground_night", "")) if explicit_ground else ""
+	var has_explicit_ground := not explicit_ground_day.is_empty() and ResourceLoader.exists(explicit_ground_day)
+	_photo_ground = has_explicit_ground or ResourceLoader.exists(photo_path)
 	_ground_is_composite = _photo_ground
-	if _photo_ground:
+	if has_explicit_ground:
+		var day_ground := load(explicit_ground_day) as Texture2D
+		var night_ground := load(explicit_ground_night) as Texture2D if ResourceLoader.exists(explicit_ground_night) else day_ground
+		_tex["ground_day"] = day_ground
+		_tex["ground_night"] = night_ground
+	elif _photo_ground:
 		var photo := load(photo_path) as Texture2D
 		_tex["ground_day"] = photo
 		_tex["ground_night"] = photo
 	else:
 		for g: String in GROUND_FILES:
 			var ground_name := g.replace("ground", def.ground)
-			var realistic_ground := REALISTIC_ART_DIR + ground_name + ".jpg"
+			var realistic_ground := REALISTIC_ART_DIR + ground_name + ".png"
+			if not ResourceLoader.exists(realistic_ground):
+				realistic_ground = REALISTIC_ART_DIR + ground_name + ".jpg"
 			var chapter_path := String(chapter_visuals.get(g, ""))
 			var ground_path := ART_DIR + ground_name + ".jpg"
 			if ResourceLoader.exists(realistic_ground):
@@ -1231,6 +1390,9 @@ func _load_art() -> void:
 	var suffix := "_photo.png" if _photo_ground else ("_painted.png" if _ground_is_composite else "_real.png")
 	var mask_path := mask_base + suffix
 	water_mask_path = mask_path if ResourceLoader.exists(mask_path) else (mask_base + ".png" if ResourceLoader.exists(mask_base + ".png") else "")
+	var chapter_water_mask := String(chapter_visuals.get("water_mask", ""))
+	if not chapter_water_mask.is_empty() and ResourceLoader.exists(chapter_water_mask):
+		water_mask_path = chapter_water_mask
 	if is_instance_valid(_backdrop):
 		_backdrop.visible = true
 	if is_instance_valid(_forest):
@@ -1257,6 +1419,10 @@ func _load_art() -> void:
 
 
 static func ground_photo_path(ground: String) -> String:
+	if ground == "ground_monastery" and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_monastery_day.png") and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_monastery_night.png"):
+		return ""
+	if ground == "ground_station" and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_station_day.png") and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_station_night.png"):
+		return ""
 	return REALISTIC_ART_DIR + "photo/" + ground + ".webp"
 
 
@@ -1468,6 +1634,8 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 	_blit(ci, _tex[a[0] + "_day"], r, flip, mod)
 	if state != 2 and lit > 0.0 and night_tex != null:
 		_blit(ci, night_tex, r, flip, Color(1, 1, 1, lit * (1.0 if state == 1 else 0.85)))
+	if snow_cover > 0.02:
+		_draw_roof_snow(ci, r, flip, String(a[0]).trim_prefix("maps/"), n)
 	if h.kind == HouseDef.Kind.BARN:
 		_draw_barn_shutter(ci, r, flip, n)
 	var dr := door_rect(h)
@@ -1475,6 +1643,46 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 		_draw_talisman(ci, dr, flip, n, tal)
 	elif state == 2:
 		_draw_boards(ci, dr, flip, n)
+
+
+## Текстурированное снежное покрытие лежит только на верхних скатах спрайта.
+## Текстура земли даёт естественную зернистость, а прозрачность зависит от накопления снега.
+func _draw_roof_snow(ci: CanvasItem, r: Rect2, flip: bool, art_key: String, n: float) -> void:
+	var profile: Array = ROOF_SNOW_PROFILES.get(art_key, [])
+	if profile.is_empty():
+		return
+	if _snow_roof_texture == null:
+		_snow_roof_texture = load(SNOW_ROOF_TEXTURE) as Texture2D
+	if _snow_roof_texture == null:
+		return
+	var amount := clampf(snow_cover * 0.84, 0.0, 0.82)
+	var snow_tint := Color(0.94, 0.97, 1.0, amount).lerp(Color(0.68, 0.77, 0.94, amount), n * 0.45)
+	for surface: Array in profile:
+		if surface.size() < 3:
+			continue
+		var points := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		var low := Vector2.ONE
+		var high := Vector2.ZERO
+		for uv: Vector2 in surface:
+			low.x = minf(low.x, uv.x)
+			low.y = minf(low.y, uv.y)
+			high.x = maxf(high.x, uv.x)
+			high.y = maxf(high.y, uv.y)
+		for uv: Vector2 in surface:
+			var mirrored_x := 1.0 - uv.x if flip else uv.x
+			# VillageProp уже сдвигает свой холст через draw_set_transform(-position).
+			# Оставляем мировые координаты дома, как в _blit и остальных слоях.
+			points.append(r.position + Vector2(mirrored_x * r.size.x, uv.y * r.size.y))
+			uvs.append(Vector2((uv.x - low.x) / maxf(high.x - low.x, 0.001),
+				(uv.y - low.y) / maxf(high.y - low.y, 0.001)))
+		# Древесина и форма скатов остаются видны сквозь снежный слой.
+		var base := snow_tint
+		base.a *= 0.48
+		ci.draw_colored_polygon(points, base)
+		var textured := snow_tint
+		textured.a *= 0.38
+		ci.draw_polygon(points, PackedColorArray([textured]), uvs, _snow_roof_texture)
 
 
 ## Дверь, оставленная открытой после изгнания: створка покачивается, от порыва ветра распахивается шире.
@@ -1564,6 +1772,8 @@ func _draw_talisman(ci: CanvasItem, dr: Rect2, flip: bool, n: float, tal: int) -
 
 
 func _title(i: int) -> String:
+	if i < def.shelters.size() and not def.shelters[i].art.is_empty() and not def.shelters[i].title.is_empty():
+		return def.shelters[i].title
 	return titles[i] if i < titles.size() else def.shelters[i].title
 
 
@@ -1597,12 +1807,16 @@ func _shelter_label_layout() -> Array[Rect2]:
 	var field_global := field_rect_global()
 	var safe := field_global.grow(-8.0)
 	var placed_screen: Array[Rect2] = []
+	if Nav.bubbles != null:
+		for bubble: Bubbles.Bubble in Nav.bubbles.alive():
+			if field_global.intersects(bubble.rect):
+				placed_screen.append(bubble.rect.grow(4.0))
 	for i in open_count:
 		var rect := _shelter_label_base_rect_local(i)
-		if show_shelter_marker(i) and safe.size.x > 0.0 and safe.size.y > 0.0:
+		if safe.size.x > 0.0 and safe.size.y > 0.0:
 			rect.position += _shelter_plaque_avoid_actor_shift(rect, safe, transform, placed_screen)
 		_shelter_label_layout_cache.append(rect)
-		if show_shelter_marker(i):
+		if _wants_shelter_marker(i):
 			var a := transform * rect.position
 			var b := transform * rect.end
 			var screen_rect := Rect2(a, b - a).abs()
@@ -1661,7 +1875,22 @@ func _shelter_plaque_avoid_actor_shift(base: Rect2, safe: Rect2, transform: Tran
 	var screen_base := Rect2(a, b - a).abs()
 	var best_screen_shift := Vector2.ZERO
 	var best_cost := INF
-	var radius := 180.0
+	# Геометрия жителей не меняется во время подбора одной таблички. Считаем
+	# прямоугольники один раз, а не для каждой точки поисковой сетки.
+	var actor_bodies: Array[Rect2] = []
+	var actor_names: Array[Rect2] = []
+	for actor: VillagerFigure in crowd.figures.values():
+		if not is_instance_valid(actor) or not actor.visible or actor.state == VillagerFigure.State.GONE:
+			continue
+		actor_bodies.append(actor.body_rect_global().grow(16.0))
+		if actor.map_show_name:
+			actor_names.append(actor.label_rect_global().grow(6.0))
+	# У крайнего дома может понадобиться сдвиг дальше обычного радиуса, чтобы
+	# табличка целиком вошла в видимую часть карты.
+	# Подпись не должна искать свободную площадку через всё поселение: это
+	# визуально отрывало название от дома. Если рядом тесно, оставляем ближайший
+	# вариант с наименьшим перекрытием вместо переноса на другой конец поля.
+	var radius := 96.0
 	var step := 12.0
 	var cells := ceili(radius / step)
 	for ring in range(cells + 1):
@@ -1679,16 +1908,12 @@ func _shelter_plaque_avoid_actor_shift(base: Rect2, safe: Rect2, transform: Tran
 				for occupied: Rect2 in occupied_labels:
 					if screen_candidate.intersects(occupied):
 						cost += 100000.0 + screen_candidate.intersection(occupied).get_area() * 100.0
-				for actor: VillagerFigure in crowd.figures.values():
-					if not is_instance_valid(actor) or not actor.visible or actor.state == VillagerFigure.State.GONE:
-						continue
-					var body := actor.body_rect_global().grow(3.0)
+				for body: Rect2 in actor_bodies:
 					if screen_candidate.intersects(body):
 						cost += 100000.0 + screen_candidate.intersection(body).get_area() * 100.0
-					if actor.map_show_name:
-						var name_rect := actor.label_rect_global().grow(2.0)
-						if screen_candidate.intersects(name_rect):
-							cost += 100000.0 + screen_candidate.intersection(name_rect).get_area() * 100.0
+				for name_rect: Rect2 in actor_names:
+					if screen_candidate.intersects(name_rect):
+						cost += 100000.0 + screen_candidate.intersection(name_rect).get_area() * 100.0
 				if cost < best_cost:
 					best_cost = cost
 					best_screen_shift = screen_shift
@@ -1714,7 +1939,7 @@ func _draw_traces(n: float) -> void:
 			var sp := def.puddle_spots[i]
 			var h := sp.z * pt.get_height() / pt.get_width()
 			_blit(self, pt, Rect2(sp.x - sp.z * 0.5, sp.y - h * 0.5, sp.z, h), i % 2 == 1, Color(mod, 0.92))
-	if def.rails_y >= 0.0 and def.ground != "ground_station":
+	if def.rails_y >= 0.0:
 		_draw_rails(mod)
 	if flooded >= 0 and flooded < def.shelters.size():
 		# вода у залитого дома: тёмное пятно с отблеском, поверх земли и под людьми
@@ -2237,6 +2462,7 @@ class GroundSurface extends Node2D:
 			grade.a = n
 			_draw_surface(view._tex.ground_night, bounds, cover, grade, draw_bottom)
 
+
 	func set_depth_fog(amount: float, tint: Color) -> void:
 		_shader.set_shader_parameter("fog_amount", amount)
 		_shader.set_shader_parameter("fog_tint", tint)
@@ -2262,8 +2488,6 @@ class GroundSurface extends Node2D:
 					draw_texture_rect(strips[tile % 2], Rect2(cover.position.x, y, cover.size.x, height), false, grade)
 					y += height
 					tile += 1
-
-
 class Backdrop extends Node2D:
 	const ZOOM_LIMIT := 2.5
 	const SKY_W := 1150.0

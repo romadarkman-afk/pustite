@@ -48,6 +48,7 @@ class Obstacle:
 
 
 var obstacles: Array[Obstacle] = []
+var _visual_clearances: Array[Obstacle] = []
 var _entries: PackedVector2Array
 var _bounds := LIMITS
 var _origin := Vector2.ZERO
@@ -58,6 +59,7 @@ var _water_rect: Rect2
 
 
 func setup(view: VillageView) -> void:
+	_visual_clearances.clear()
 	obstacles.clear()
 	_entries.clear()
 	_graph = null
@@ -101,6 +103,25 @@ func setup(view: VillageView) -> void:
 		if STATION_FEET.has(job.kind):
 			var footprint: Vector2 = STATION_FEET[job.kind]
 			_add_base("station_" + String(job.id), JobLayer.station_anchor(job), footprint)
+	# Учитываем точки, где крыша закрывала бы голову и корпус. Узкая зона
+	# совпадает с видимым силуэтом дома и оставляет проходы у берега открытыми.
+	var zone_id := 0
+	var figure_height := VillagerFigure.FIG_TOP * VillagerFigure.LOOK_HEIGHT_MAX
+	for house: HouseDef in view.def.shelters + view.def.decor:
+		var hidden := view.house_occlusion_rect(house)
+		var top := maxf(hidden.position.y + figure_height * 0.8, _bounds.position.y)
+		var bottom := minf(hidden.end.y - 3.0, _bounds.end.y)
+		if bottom <= top or hidden.size.x <= 0.0:
+			zone_id += 1
+			continue
+		var clear_rect := Rect2(Vector2(hidden.position.x, top), Vector2(hidden.size.x, bottom - top))
+		_visual_clearances.append(Obstacle.new("visual_occlusion_%d" % zone_id, PackedVector2Array([
+			clear_rect.position,
+			Vector2(clear_rect.end.x, clear_rect.position.y),
+			clear_rect.end,
+			Vector2(clear_rect.position.x, clear_rect.end.y),
+		])))
+		zone_id += 1
 	for i in view.def.shelters.size():
 		var door := view.door_rect(view.def.shelters[i])
 		var here := Vector2(door.get_center().x, obstacles[i].bounds.end.y + 3.0)
@@ -144,17 +165,21 @@ func _dry(p: Vector2) -> bool:
 	return true
 
 
-func is_walkable(p: Vector2) -> bool:
+func is_walkable(p: Vector2, respect_visual_clearance := true) -> bool:
 	if not _bounds.has_point(p) or not _dry(p):
 		return false
 	for obstacle in obstacles:
 		if obstacle.bounds.has_point(p) and Geometry2D.is_point_in_polygon(p, obstacle.polygon):
 			return false
+	if respect_visual_clearance:
+		for obstacle in _visual_clearances:
+			if obstacle.bounds.has_point(p) and Geometry2D.is_point_in_polygon(p, obstacle.polygon):
+				return false
 	return true
 
 
 ## Пересечение оснований проверяется по рёбрам, берег проверяется с шагом меньше размера ступни.
-func segment_clear(a: Vector2, b: Vector2) -> bool:
+func segment_clear(a: Vector2, b: Vector2, respect_visual_clearance := true) -> bool:
 	if not _bounds.has_point(a) or not _bounds.has_point(b):
 		return false
 	var span := Rect2(a, b - a).abs().grow(0.01)
@@ -167,6 +192,16 @@ func segment_clear(a: Vector2, b: Vector2) -> bool:
 		for i in poly.size():
 			if Geometry2D.segment_intersects_segment(a, b, poly[i], poly[(i + 1) % poly.size()]) != null:
 				return false
+	if respect_visual_clearance:
+		for obstacle in _visual_clearances:
+			if not obstacle.bounds.intersects(span):
+				continue
+			var poly := obstacle.polygon
+			if Geometry2D.is_point_in_polygon(a, poly) or Geometry2D.is_point_in_polygon(b, poly):
+				return false
+			for i in poly.size():
+				if Geometry2D.segment_intersects_segment(a, b, poly[i], poly[(i + 1) % poly.size()]) != null:
+					return false
 	if _water != null:
 		var steps := maxi(1, ceili(a.distance_to(b) / WATER_STEP))
 		for i in range(steps + 1):
@@ -197,14 +232,14 @@ func nearest_ground(p: Vector2, bias_y := 0.0, radius := 162.0) -> Vector2:
 	return best
 
 
-func _build_graph() -> void:
+func _build_graph(respect_visual_clearance := true) -> void:
 	_graph = AStar2D.new()
 	_origin = _bounds.position + Vector2.ONE * 2.0
 	_dimensions = Vector2i((_bounds.size / CELL).ceil())
 	for y in _dimensions.y:
 		for x in _dimensions.x:
 			var p := _origin + Vector2(x, y) * CELL
-			if is_walkable(p):
+			if is_walkable(p, respect_visual_clearance):
 				_graph.add_point(_id(Vector2i(x, y)), p)
 	for id in _graph.get_point_ids():
 		var xy := Vector2i(id % _dimensions.x, id / _dimensions.x)
@@ -214,7 +249,7 @@ func _build_graph() -> void:
 			if not Rect2i(Vector2i.ZERO, _dimensions).has_point(next):
 				continue
 			var neighbor := _id(next)
-			if _graph.has_point(neighbor) and segment_clear(from, _graph.get_point_position(neighbor)):
+			if _graph.has_point(neighbor) and segment_clear(from, _graph.get_point_position(neighbor), respect_visual_clearance):
 				_graph.connect_points(id, neighbor)
 
 
@@ -222,7 +257,7 @@ func _id(index: Vector2i) -> int:
 	return index.x + index.y * _dimensions.x
 
 
-func _connect_endpoint(id: int, at: Vector2) -> bool:
+func _connect_endpoint(id: int, at: Vector2, respect_visual_clearance := true) -> bool:
 	_graph.add_point(id, at)
 	var center := Vector2i(((at - _origin) / CELL).round())
 	var connected := false
@@ -232,7 +267,7 @@ func _connect_endpoint(id: int, at: Vector2) -> bool:
 		for y in range(region.position.y, region.end.y):
 			for x in range(region.position.x, region.end.x):
 				var other := _id(Vector2i(x, y))
-				if _graph.has_point(other) and segment_clear(at, _graph.get_point_position(other)):
+				if _graph.has_point(other) and segment_clear(at, _graph.get_point_position(other), respect_visual_clearance):
 					_graph.connect_points(id, other)
 					connected = true
 		if connected:
@@ -248,10 +283,24 @@ func path(from: Vector2, target: Vector2) -> PackedVector2Array:
 		return PackedVector2Array([target])
 	if _graph == null:
 		_build_graph()
+	var strict_graph := _graph
+	var route := _path_in_graph(from, target, true)
+	if not route.is_empty() or _visual_clearances.is_empty():
+		return route
+	# Если силуэты перекрыли все обходы, физическая проходимость сохраняется.
+	# Обычное обновление карты в этом случае делает закрывающий дом прозрачным.
+	_graph = null
+	_build_graph(false)
+	var visible_fallback := _path_in_graph(from, target, false)
+	_graph = strict_graph
+	return visible_fallback
+
+
+func _path_in_graph(from: Vector2, target: Vector2, respect_visual_clearance: bool) -> PackedVector2Array:
 	var start := _dimensions.x * _dimensions.y
 	var finish := start + 1
-	var starts := _connect_endpoint(start, from)
-	var ends := _connect_endpoint(finish, target)
+	var starts := _connect_endpoint(start, from, respect_visual_clearance)
+	var ends := _connect_endpoint(finish, target, respect_visual_clearance)
 	var steps := _graph.get_point_path(start, finish) if starts and ends else PackedVector2Array()
 	_graph.remove_point(start)
 	_graph.remove_point(finish)
@@ -259,7 +308,7 @@ func path(from: Vector2, target: Vector2) -> PackedVector2Array:
 	var index := 0
 	while index + 1 < steps.size():
 		var next := steps.size() - 1
-		while next > index + 1 and not segment_clear(steps[index], steps[next]):
+		while next > index + 1 and not segment_clear(steps[index], steps[next], respect_visual_clearance):
 			next -= 1
 		route.append(steps[next])
 		index = next

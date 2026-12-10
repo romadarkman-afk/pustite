@@ -5,6 +5,8 @@ extends ColorRect
 const SHADER := preload("res://shaders/atmos.gdshader")
 const DOOR_CLOSED_PATH := "res://assets/ui/door_closed.png"
 const DOOR_OPEN_PATH := "res://assets/ui/door_open.png"
+const DOOR_EXTERIOR_CLOSED_PATH := "res://assets/ui/door_exterior_closed.png"
+const DOOR_EXTERIOR_OPEN_PATH := "res://assets/ui/door_exterior_open.png"
 
 var mat: ShaderMaterial
 var _door_art: Control
@@ -133,8 +135,14 @@ func door(open_amount: float, dur: float = 0.7) -> void:
 
 
 ## Картинки двери этой карты: свои, если лежат в assets/ui, иначе общая.
-static func door_paths(ground: String) -> Dictionary:
+static func door_paths(ground: String, exterior: bool = false) -> Dictionary:
 	var st: Dictionary = DOOR_STYLES.get(ground, DOOR_STYLES[""])
+	if exterior:
+		var outside_closed := "res://assets/ui/door_%s_exterior_closed.png" % st.id
+		var outside_open := "res://assets/ui/door_%s_exterior_open.png" % st.id
+		if ResourceLoader.exists(outside_closed) and ResourceLoader.exists(outside_open):
+			return {"closed": outside_closed, "open": outside_open, "own": true}
+		return {"closed": DOOR_EXTERIOR_CLOSED_PATH, "open": DOOR_EXTERIOR_OPEN_PATH, "own": false}
 	var own_closed := "res://assets/ui/door_%s_closed.png" % st.id
 	var own_open := "res://assets/ui/door_%s_open.png" % st.id
 	if ResourceLoader.exists(own_closed) and ResourceLoader.exists(own_open):
@@ -142,9 +150,9 @@ static func door_paths(ground: String) -> Dictionary:
 	return {"closed": DOOR_DEFAULT.closed, "open": DOOR_DEFAULT.open, "own": false}
 
 
-func set_door_place(ground: String) -> void:
+func set_door_place(ground: String, exterior: bool = false) -> void:
 	door_style = DOOR_STYLES.get(ground, DOOR_STYLES[""])
-	var paths := door_paths(ground)
+	var paths := door_paths(ground, exterior)
 	_door_paths = paths
 	_load_door_textures()
 	# своя картинка уже в цвете места; общая красится оттенком карты

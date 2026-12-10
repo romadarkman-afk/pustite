@@ -179,7 +179,10 @@ func _mark_picker(rows: Array) -> void:
 func _size_art() -> void:
 	if is_instance_valid(art):
 		var minimum := 174.0 if art.kind in ["jobs", "marks"] else 155.0
-		fit_illustration(art, minimum, 0.34, 0.92)
+		# На низком или альбомном экране уменьшаем иллюстрацию,
+		# освобождая место тексту при закреплённых кнопках.
+		var compact_minimum := minf(minimum, maxf(96.0, scroll.size.y * 0.20))
+		fit_illustration(art, compact_minimum, 0.34, 0.92)
 
 
 func _queue_art_layout() -> void:

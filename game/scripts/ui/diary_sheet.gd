@@ -149,6 +149,8 @@ static func facts(m: Match, d: Director, v: Villager) -> PackedStringArray:
 		var h: int = where[v.id]
 		var said: int = (rec.said as Dictionary).get(v.id, -1)
 		var t := L.t("diary.night", {"n": int(rec.day), "where": L.t("diary.street") if h < 0 else m.house_name(h)})
+		if h < 0 and not (rec.dead as Array).has(v.id):
+			t += " " + L.t("diary.street_return_note")
 		if said >= 0 and said != h:
 			t += L.t("diary.said", {"who": v, "house": m.house_name(said)})
 		nights.append(t)

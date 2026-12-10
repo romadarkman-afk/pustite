@@ -22,10 +22,22 @@ var _clock_capsule: Control
 var _locked := false
 var _chapter_strip: PanelContainer
 var _chapter_outline: Array[Panel] = []
+const MOUSE_FIELD_POINTER := -2
 
 
 func _ready() -> void:
 	call_deferred("_focus_first_control")
+
+
+## Android can cancel a touch when a system panel or another app takes focus.
+## Clear the pending press so a later pointer-up cannot become a stale field tap.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT \
+		or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		_hold_gen += 1
+		_field_press = Vector2.INF
+		_pan_last = Vector2.INF
+		_field_touch_id = -1
 
 
 func _focus_first_control() -> void:
@@ -161,6 +173,7 @@ func mood_duration() -> float:
 
 var _field_press: Vector2 = Vector2.INF
 var _pan_last: Vector2 = Vector2.INF       ## где был палец в прошлый раз, пока тянет поле; INF — палец не на поле
+var _field_touch_id := -1
 
 
 ## Касание по полю: короткий тап без сдвига уходит наверх намерением FIELD_TAP.
@@ -180,29 +193,69 @@ var _hold_gen := 0
 func _on_field_tap_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var mb := e as InputEventMouseButton
-		_hold_gen += 1
 		if mb.pressed:
-			_field_press = mb.position
-			_pan_last = mb.position
-			_wait_hold(_hold_gen, mb.position)
+			_begin_field_press(mb.position, MOUSE_FIELD_POINTER)
 		else:
-			_pan_last = Vector2.INF
-			if _field_press != Vector2.INF and mb.position.distance_to(_field_press) < 24.0:
-				emit_intent(Intent.FIELD_TAP, {"pos": field_spacer.get_global_rect().position + mb.position})
-				_field_press = Vector2.INF
+			_finish_field_press(mb.position, MOUSE_FIELD_POINTER)
 	elif e is InputEventMouseMotion and _pan_last != Vector2.INF:
 		var at := (e as InputEventMouseMotion).position
-		if _field_press != Vector2.INF:
-			if at.distance_to(_field_press) < 24.0:
-				return
-			_hold_gen += 1        # повёл пальцем — это не долгое нажатие
-			_field_press = Vector2.INF  # отпускание после перетаскивания не открывает меню
-			_pan_last = at        # первые 24 пикселя мёртвая зона, карта едет со следующего движения
+		_move_field_pointer(at, MOUSE_FIELD_POINTER)
+	elif e is InputEventScreenTouch:
+		var touch := e as InputEventScreenTouch
+		if touch.pressed:
+			if _field_touch_id == -1:
+				_begin_field_press(touch.position, touch.index)
+		elif touch.canceled:
+			_cancel_field_press(touch.index)
+		else:
+			_finish_field_press(touch.position, touch.index)
+	elif e is InputEventScreenDrag:
+		var drag := e as InputEventScreenDrag
+		_move_field_pointer(drag.position, drag.index)
+
+
+func _begin_field_press(at: Vector2, pointer_id: int) -> void:
+	_hold_gen += 1
+	_field_touch_id = pointer_id
+	_field_press = at
+	_pan_last = at
+	_wait_hold(_hold_gen, at)
+
+
+func _finish_field_press(at: Vector2, pointer_id: int) -> void:
+	if pointer_id != _field_touch_id:
+		return
+	_pan_last = Vector2.INF
+	_field_touch_id = -1
+	if _field_press != Vector2.INF and at.distance_to(_field_press) < 24.0:
+		emit_intent(Intent.FIELD_TAP, {"pos": field_spacer.get_global_rect().position + at})
+	_field_press = Vector2.INF
+	_hold_gen += 1
+
+
+func _cancel_field_press(pointer_id: int) -> void:
+	if pointer_id != _field_touch_id:
+		return
+	_field_touch_id = -1
+	_field_press = Vector2.INF
+	_pan_last = Vector2.INF
+	_hold_gen += 1
+
+
+func _move_field_pointer(at: Vector2, pointer_id: int) -> void:
+	if _pan_last == Vector2.INF or pointer_id != _field_touch_id:
+		return
+	if _field_press != Vector2.INF:
+		if at.distance_to(_field_press) < 24.0:
 			return
-		var dx := at.x - _pan_last.x
-		_pan_last = at
-		if dx != 0.0:
-			emit_intent(Intent.FIELD_PAN, {"dx": dx})
+		_hold_gen += 1        # движение завершает долгое нажатие
+		_field_press = Vector2.INF  # отпускание после перетаскивания не открывает меню
+		_pan_last = at        # первые 24 пикселя мёртвая зона, карта едет со следующего движения
+		return
+	var dx := at.x - _pan_last.x
+	_pan_last = at
+	if dx != 0.0:
+		emit_intent(Intent.FIELD_PAN, {"dx": dx})
 
 
 func _wait_hold(gen: int, at: Vector2) -> void:
@@ -259,7 +312,8 @@ func show_hint() -> void:
 
 func _reposition_hint() -> void:
 	if is_instance_valid(hint) and hint.is_visible_in_tree():
-		hint.place(hint_target(), minf(size.x, 520.0), hint_below(), hint_bounds())
+		# Подсказка не должна накрывать почти всю сцену на широких телефонах.
+		hint.place(hint_target(), minf(size.x, 420.0), hint_below(), hint_bounds())
 
 
 func hide_hint() -> void:
@@ -525,7 +579,10 @@ func fit_illustration(art: Control, min_height: float, max_share: float, aspect_
 	var text_height := body.get_combined_minimum_size().y - art.get_combined_minimum_size().y
 	var available := scroll.size.y - text_height - 3.0
 	var limit := minf(size.y * max_share, body.size.x * aspect_height)
-	art.custom_minimum_size.y = floorf(clampf(available, min_height, maxf(min_height, limit)))
+	# На коротком экране длинный текст не должен заставлять иллюстрацию
+	# сохранять высоту, которой уже нет в видимой области прокрутки.
+	var floor_height := minf(min_height, maxf(48.0, available))
+	art.custom_minimum_size.y = floorf(clampf(available, floor_height, maxf(floor_height, limit)))
 
 
 func guide_strip(parent: Container, line: String, next: Callable, skip: Callable) -> PanelContainer:

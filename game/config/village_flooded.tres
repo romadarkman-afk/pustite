@@ -1,0 +1,105 @@
+[gd_resource type="Resource" script_class="VillageDef" load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/village/village_def.gd" id="1_village"]
+[ext_resource type="Script" path="res://scripts/village/house_def.gd" id="2_house"]
+[ext_resource type="Script" path="res://scripts/village/job_def.gd" id="3_job"]
+
+[sub_resource type="Resource" id="flood_house_0"]
+script = ExtResource("2_house")
+title = "Постоялый двор"
+kind = 0
+pos = Vector2(150, 236)
+size = Vector2(72, 74)
+
+[sub_resource type="Resource" id="flood_house_1"]
+script = ExtResource("2_house")
+title = "Винокурня"
+kind = 1
+pos = Vector2(558, 236)
+size = Vector2(74, 74)
+
+[sub_resource type="Resource" id="flood_house_2"]
+script = ExtResource("2_house")
+title = "Сушильня сетей"
+kind = 5
+pos = Vector2(578, 407)
+size = Vector2(82, 70)
+
+[sub_resource type="Resource" id="flood_house_3"]
+script = ExtResource("2_house")
+title = "Плавучий лабаз"
+kind = 1
+pos = Vector2(390, 488)
+size = Vector2(75, 70)
+
+[sub_resource type="Resource" id="flood_house_4"]
+script = ExtResource("2_house")
+title = "Звонница"
+kind = 2
+pos = Vector2(142, 416)
+size = Vector2(62, 64)
+
+[sub_resource type="Resource" id="flood_job_water"]
+script = ExtResource("3_job")
+id = &"water"
+title = "Натаскать воды"
+place = "у настила с бочками"
+done_line = "Запас воды поднят над водой."
+kind = 0
+pos = Vector2(460, 348)
+portions = 3
+work_sec = 3.0
+
+[sub_resource type="Resource" id="flood_job_wood"]
+script = ExtResource("3_job")
+id = &"wood"
+title = "Нарубить дров"
+place = "на сухом настиле"
+done_line = "Дрова подняты над паводком."
+kind = 1
+pos = Vector2(500, 480)
+portions = 2
+work_sec = 3.5
+
+[sub_resource type="Resource" id="flood_job_lamp"]
+script = ExtResource("3_job")
+id = &"lamp"
+title = "Заправить фонари"
+place = "на переправе"
+done_line = "Фонарь отмечает сухой путь."
+kind = 2
+pos = Vector2(320, 316)
+portions = 2
+work_sec = 3.0
+
+[sub_resource type="Resource" id="flood_job_fish"]
+script = ExtResource("3_job")
+id = &"fish"
+title = "Наловить рыбы"
+place = "у затопленного берега"
+done_line = "Рыбы хватит на общий котёл."
+kind = 4
+pos = Vector2(26, 300)
+portions = 2
+work_sec = 3.5
+
+[resource]
+script = ExtResource("1_village")
+shelters = Array[ExtResource("2_house")]([SubResource("flood_house_0"), SubResource("flood_house_1"), SubResource("flood_house_2"), SubResource("flood_house_3"), SubResource("flood_house_4")])
+decor = Array[ExtResource("2_house")]([])
+lamps = PackedVector2Array(288, 315, 352, 362, 480, 340)
+well = Vector2(460, 348)
+color_grade = Color(0.78, 0.86, 0.94, 1)
+square_center = Vector2(354, 390)
+square_radii = Vector2(230, 92)
+river = true
+ground = "ground_flooded_sloboda"
+ground_rect = Rect2(-88.8, 31.6, 816, 609.3)
+well_sprite = false
+houses_key = "houses"
+presentation_id = "flooded_sloboda"
+lamp_color = Color(1, 0.61, 0.32, 1)
+fences = PackedVector2Array()
+fish_planks = false
+jobs = Array[ExtResource("3_job")]([SubResource("flood_job_water"), SubResource("flood_job_wood"), SubResource("flood_job_lamp"), SubResource("flood_job_fish")])
+props = Array[Dictionary]([{"id": "prop_nets", "pos": Vector2(620, 456), "w": 58.0}, {"id": "prop_crates", "pos": Vector2(500, 530), "w": 62.0}, {"id": "prop_cart", "pos": Vector2(292, 544), "w": 72.0}])

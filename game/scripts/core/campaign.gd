@@ -18,8 +18,8 @@ const CHAPTER_CATALOG_PATH := "res://config/campaign_chapters.json"
 static var _chapter_catalog_cache: Dictionary = {}
 static var _chapter_catalog_loaded := false
 const ORDER: PackedStringArray = ["a1c1", "a1c2", "a1c3", "a2c1", "a2c2", "a2c3", "a3c1", "a3c2", "a3c3", "a4c1", "a4c2", "a4c3"]
-const MAPS := {"default": "res://config/village_default.tres", "mill": "res://config/village_mill.tres",
-	"monastery": "res://config/village_monastery.tres", "station": "res://config/village_station.tres"}
+const MAPS := {"default": "res://config/village_default.tres", "ferry": "res://config/village_ferry.tres", "flooded": "res://config/village_flooded.tres", "rotten_causeway": "res://config/village_rotten_causeway.tres", "outer_skete": "res://config/village_outer_skete.tres", "mill": "res://config/village_mill.tres",
+	"monastery": "res://config/village_monastery.tres", "infirmary_yard": "res://config/village_infirmary_yard.tres", "station": "res://config/village_station.tres"}
 const SOLO_MAP_IDS: PackedStringArray = ["default", "mill", "monastery", "station"]
 ## Сдвиги домов между главами одной карты. Малые: дом не должен залезать на воду, на соседа и на забор
 ## (проверяет самотест --village по всем 12 главам). Большие сдвиги ставили дома как попало.
@@ -38,7 +38,7 @@ const CHAPTER_LANDMARKS := {
 	"a1c3": {"id": "prop_boat", "pos": Vector2(502, 536), "w": 80.0},
 	"a2c2": {"id": "prop_crates", "pos": Vector2(292, 542), "w": 72.0},
 	"a2c3": {"id": "prop_stump_axe", "pos": Vector2(468, 544), "w": 56.0},
-	"a3c1": {"id": "prop_graves", "pos": Vector2(676, 480), "w": 60.0},
+	"a3c1": {"id": "prop_graves", "pos": Vector2(80, 570), "w": 60.0},
 	"a3c3": {"id": "prop_crates", "pos": Vector2(470, 538), "w": 72.0},
 	"a4c2": {"id": "prop_crates", "pos": Vector2(278, 542), "w": 72.0},
 	"a4c3": {"id": "prop_cart", "pos": Vector2(326, 546), "w": 82.0},
@@ -258,9 +258,31 @@ static func village_for_chapter(id: String) -> VillageDef:
 	out.decor = []
 	for house: HouseDef in base.decor:
 		out.decor.append(house.duplicate() as HouseDef)
-	var variant: int = ORDER.find(id) % SHELTER_OFFSETS.size()
+	var variant: int = 0 if map_id in ["ferry", "flooded", "rotten_causeway", "outer_skete", "infirmary_yard"] else ORDER.find(id) % SHELTER_OFFSETS.size()
 	for i in range(out.shelters.size()):
 		out.shelters[i].pos += SHELTER_OFFSETS[variant][i]
+	var structures: Array = world.get("structures", [])
+	for i in range(mini(out.shelters.size(), structures.size())):
+		var structure: Variant = structures[i]
+		if not structure is Dictionary:
+			continue
+		var art_id := String(structure.get("art", ""))
+		if art_id.is_empty():
+			continue
+		var art_path := "res://assets/village/realistic/maps/%s_day.png" % art_id
+		if not ResourceLoader.exists(art_path):
+			push_warning("Глава %s ссылается на отсутствующее здание: %s" % [id, art_path])
+			continue
+		out.shelters[i].art = art_id
+		out.shelters[i].art_w = float(structure.get("art_w", 1.4))
+		if String(structure.get("kind", "")) == "shed":
+			out.shelters[i].kind = HouseDef.Kind.SHED
+		var localized_name := String(structure.get("name_" + L.code, structure.get("name_ru", "")))
+		if not localized_name.is_empty():
+			out.shelters[i].title = localized_name
+		var door: Variant = structure.get("art_door", [])
+		if door is Array and door.size() == 4:
+			out.shelters[i].art_door = Rect2(Vector2(float(door[0]), float(door[1])), Vector2(float(door[2]), float(door[3])))
 	for i in range(out.decor.size()):
 		out.decor[i].pos += DECOR_OFFSETS[variant][i]
 	out.props = base.props.duplicate(true)

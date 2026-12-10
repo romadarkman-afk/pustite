@@ -14,6 +14,95 @@ const SOLO_NAME_EXTRAS := {
 	"zh": [["安娜", true], ["春梅", true], ["桂兰", true], ["芳", true], ["静", true], ["玉兰", true], ["建国", false], ["建军", false], ["明", false], ["强", false], ["伟", false], ["志强", false]],
 }
 
+## Короткие обмены жителей в дневной фазе. Реплики нейтральны к скрытым ролям,
+## поэтому один и тот же набор подходит любой партии и любому составу жителей.
+const DAY_EXCHANGES := {
+	"ru": [
+		["У колодца опять спорили. Ты слышал о чём?", "Пока нет свидетелей, это только слух."],
+		["Ты уже решил, с кем идти к ночи?", "Сначала хочу выслушать остальных."],
+		["Запасов на всех хватит?", "Каждая сделанная работа немного меняет наши шансы."],
+		["Вечером площадь всегда кажется другой.", "С наступлением темноты даже знакомый путь пугает."],
+		["Ты веришь обещаниям, которые дают перед ночью?", "Верю поступкам. Слова слишком легко сказать."],
+		["Ты бы открыл дверь знакомому голосу?", "Сначала спрошу о том, что знает только он."]
+	],
+	"en": [
+		["They were arguing by the well again. Did you hear what they were arguing about?", "Without a witness, it's still only a rumor."],
+		["Have you decided who you'll go with tonight?", "I want to hear everyone out first."],
+		["Will there be enough supplies for everyone?", "Every completed task shifts our chances a little."],
+		["The square always feels different in the evening.", "After dark, even a familiar path can be frightening."],
+		["Do you trust promises made before nightfall?", "I trust actions. Words are easy."],
+		["Would you open the door to a familiar voice?", "First I'd ask something only that person would know."]
+	],
+	"de": [
+		["Am Brunnen wurde wieder gestritten. Hast du gehört, worum es ging?", "Ohne Zeugen ist es nur ein Gerücht."],
+		["Weißt du schon, mit wem du heute Nacht gehst?", "Ich möchte erst alle anhören."],
+		["Reichen die Vorräte für alle?", "Jede erledigte Aufgabe verändert unsere Chancen ein wenig."],
+		["Abends wirkt der Platz immer anders.", "Im Dunkeln macht selbst ein vertrauter Weg Angst."],
+		["Glaubst du Versprechen, die man vor der Nacht gibt?", "Ich glaube Taten. Worte sind schnell gesagt."],
+		["Würdest du bei einer vertrauten Stimme die Tür öffnen?", "Zuerst frage ich etwas, das nur diese Person wissen kann."]
+	],
+	"fr": [
+		["Ils se disputaient encore près du puits. Tu as entendu pourquoi ?", "Sans témoin, ce n'est qu'une rumeur."],
+		["Tu as choisi avec qui tu passeras la nuit ?", "Je veux d'abord écouter les autres."],
+		["Y aura-t-il assez de provisions pour tous ?", "Chaque tâche accomplie change un peu nos chances."],
+		["Le soir, la place semble toujours différente.", "Dans le noir, même un chemin familier fait peur."],
+		["Tu crois aux promesses faites avant la nuit ?", "Je crois aux actes. Les paroles sont faciles."],
+		["Tu ouvrirais la porte si tu reconnaissais la voix ?", "Je demanderais d’abord quelque chose que seule cette personne peut savoir."]
+	],
+	"es": [
+		["Volvieron a discutir junto al pozo. ¿Oíste por qué?", "Sin testigos, solo es un rumor."],
+		["¿Ya decidiste con quién pasarás la noche?", "Primero quiero escuchar a los demás."],
+		["¿Habrá provisiones para todos?", "Cada tarea terminada cambia un poco nuestras posibilidades."],
+		["Al anochecer, la plaza siempre parece distinta.", "A oscuras, hasta un camino conocido da miedo."],
+		["¿Confías en las promesas que se hacen antes de la noche?", "Confío en los hechos. Las palabras son fáciles."],
+		["¿Abrirías la puerta al oír una voz conocida?", "Primero preguntaría algo que solo esa persona pudiera saber."]
+	],
+	"pt": [
+		["Discutiram de novo perto do poço. Você ouviu sobre o quê?", "Sem testemunha, é só um rumor."],
+		["Já decidiu com quem vai passar a noite?", "Quero ouvir todos primeiro."],
+		["Vai haver mantimentos para todos?", "Cada tarefa concluída muda um pouco nossas chances."],
+		["À noite, a praça sempre parece diferente.", "No escuro, até um caminho conhecido assusta."],
+		["Você confia nas promessas feitas antes da noite?", "Confio nas atitudes. Palavras são fáceis."],
+		["Você abriria a porta ao ouvir uma voz conhecida?", "Primeiro eu perguntaria algo que só aquela pessoa saberia."]
+	],
+	"tr": [
+		["Kuyunun yanında yine tartışıyorlardı. Ne hakkında olduğunu duydun mu?", "Tanık yoksa bu yalnızca söylentidir."],
+		["Bu gece kiminle gideceğine karar verdin mi?", "Önce herkesi dinlemek istiyorum."],
+		["Herkese yetecek erzak var mı?", "Tamamlanan her iş şansımızı biraz değiştiriyor."],
+		["Akşam olunca meydan hep başka görünür.", "Karanlıkta tanıdık bir yol bile korkutucu olur."],
+		["Gece öncesi verilen sözlere inanır mısın?", "Sözlere değil, yapılanlara güvenirim."],
+		["Tanıdık bir ses duyunca kapıyı açar mıydın?", "Önce yalnız onun bilebileceği bir şey sorardım."]
+	],
+	"hi": [
+		["कुएँ के पास फिर बहस हो रही थी। सुना किस बात पर?", "गवाह के बिना यह बस एक अफ़वाह है।"],
+		["आज रात किसके साथ जाना है, तय किया?", "पहले सबकी बात सुननी है।"],
+		["क्या सबके लिए पर्याप्त सामान होगा?", "हर पूरा किया गया काम हमारी संभावनाएँ थोड़ा बदलता है।"],
+		["शाम को चौक हमेशा अलग लगता है।", "अँधेरे में जानी-पहचानी राह भी डराती है।"],
+		["क्या तुम रात से पहले किए वादों पर भरोसा करते हो?", "भरोसा काम पर है। बातें कहना आसान है।"],
+		["क्या जानी-पहचानी आवाज़ सुनकर दरवाज़ा खोलोगे?", "पहले ऐसी बात पूछनी होगी, जिसका जवाब सिर्फ़ वही जानता हो।"]
+	],
+	"vi": [
+		["Họ lại cãi nhau bên giếng. Cậu có nghe chuyện gì không?", "Chưa có người làm chứng thì vẫn chỉ là lời đồn."],
+		["Cậu đã quyết định đêm nay đi cùng ai chưa?", "Tôi muốn nghe mọi người trước đã."],
+		["Liệu đồ dự trữ có đủ cho tất cả không?", "Mỗi việc hoàn thành đều thay đổi đôi chút cơ hội của chúng ta."],
+		["Buổi tối, quảng trường lúc nào cũng khác lạ.", "Trời tối rồi, con đường quen cũng khiến người ta sợ."],
+		["Cậu có tin những lời hứa trước khi đêm xuống không?", "Tôi tin vào việc làm. Nói thì dễ."],
+		["Nếu nghe giọng quen, cậu có mở cửa không?", "Trước hết tôi sẽ hỏi một điều chỉ người ấy biết."]
+	],
+	"zh": [
+		["他们又在井边争吵了。你听见在说什么吗？", "没有目击者，这还只是传闻。"],
+		["你决定今晚和谁一起走了吗？", "我想先听听大家怎么说。"],
+		["储备够所有人用吗？", "每完成一件事，我们的胜算都会变一点。"],
+		["到了傍晚，广场总让人觉得陌生。", "天黑以后，熟悉的路也会让人害怕。"],
+		["你相信入夜前说的承诺吗？", "我相信行动。说几句话很容易。"],
+		["听到熟悉的声音，你会开门吗？", "我会先问一个只有那个人才知道的问题。"]
+	]
+}
+
+
+static func day_exchanges(code: String) -> Array:
+	return DAY_EXCHANGES.get(code, DAY_EXCHANGES["en"])
+
 const SOLO_MOTIVES := {
 	"ru": ["Я хочу понять, кто первым в деревне научился звать чужим голосом.", "До рассвета хочу убедить хотя бы одного человека не выходить на улицу.", "Когда всё закончится, я хочу уйти за реку. Если останусь ещё на зиму, уже не решусь.", "Я ищу следы у старой пристани. Каждое утро там появляется новая дорожка.", "Иногда я узнаю голоса тех, кого никогда не встречал. Нужно понять, почему.", "В окне пустого дома горел огонь. Мне нужно, чтобы кто-нибудь поверил."],
 	"en": ["I want to know who first learned to call people by someone else's voice.", "Before dawn, I want to convince at least one person to stay off the road.", "When this is over, I want to cross the river and leave. Another winter here, and I may never go.", "I keep looking for tracks by the old landing. A new trail appears there every morning.", "Sometimes I recognize voices of people I have never met. I need to know why.", "I saw a light in an empty house. I need someone else to believe me."],

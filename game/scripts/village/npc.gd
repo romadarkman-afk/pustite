@@ -26,6 +26,7 @@ const LABEL_SIZE := 10
 var npc_id := ""
 var who := ""
 var label_shift := Vector2.ZERO ## экранно свободное место рядом с хозяином места
+var label_visible := false
 var _tex: Texture2D
 var _font: Font
 var _t := 0.0
@@ -91,6 +92,13 @@ func setup(id: String) -> void:
 	queue_redraw()
 
 
+## Хозяин места смотрит к площади при начальной расстановке.
+func face_toward_x(x: float) -> void:
+	if _sprite == null or is_zero_approx(x - position.x):
+		return
+	_sprite.flip_h = x < position.x
+
+
 ## Иней и влага на фигуре хозяина места, тот же шейдер, что у жителей.
 func set_weather_fx(frost: float, wet: float) -> void:
 	fx_frost = clampf(frost, 0.0, 1.0)
@@ -132,6 +140,9 @@ func poke() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_glow = maxf(0.0, _glow - delta * 2.0)
+	if _over != null and Nav.village != null:
+		var zoom := maxf(absf(Nav.village.scale.x), 0.01)
+		_over.scale = Vector2.ONE / zoom
 	if _sprite != null and _sprite.material is ShaderMaterial and Nav.village != null:
 		(_sprite.material as ShaderMaterial).set_shader_parameter("night", Nav.village.night)
 	if _lantern_halo != null:
@@ -173,25 +184,24 @@ func _draw_over(ci: CanvasItem) -> void:
 	var crowd := get_parent() as Crowd
 	if crowd == null or crowd.view == null:
 		return
-	var field := crowd.view._field.grow(-6.0)
-	var transform := get_global_transform_with_canvas()
-	if not field.grow(8.0).has_point(transform.origin):
+	if not crowd.view.field_rect_global().grow(7.0).intersects(body_rect_global()):
 		return
 	if not crowd.view.show_all_markers and _glow <= 0.0:
 		var center := Vector2(0.0, 8.5)
 		ci.draw_circle(center, 5.0, Color("231810"), true, -1.0, true)
 		ci.draw_arc(center, 5.0, 0.0, TAU, 12, Color(ThemeFactory.LAMP_D, 0.90), 1.0, true)
 		return
+	if not label_visible:
+		var clipped_center := Vector2(0.0, 8.5)
+		ci.draw_circle(clipped_center, 5.0, Color("231810"), true, -1.0, true)
+		ci.draw_arc(clipped_center, 5.0, 0.0, TAU, 12, Color(ThemeFactory.LAMP_D, 0.90), 1.0, true)
+		return
 	var rect := label_rect_local()
-	var origin := transform * rect.position
-	var far := transform * rect.end
-	var screen_rect := Rect2(origin, far - origin)
-	var safe_position := origin.clamp(field.position, (field.end - screen_rect.size).max(field.position))
-	rect.position += transform.affine_inverse().basis_xform(safe_position - origin)
 	var feet := Vector2(0, 3)
 	var edge := feet.clamp(rect.position, rect.end)
 	if edge.distance_to(feet) > 16.0:
-		ci.draw_line(feet, edge, Color(ThemeFactory.LAMP_D, 0.75), 1.0, true)
+		ci.draw_line(feet, edge, Color(Art.INK, 0.9), 3.0, true)
+		ci.draw_line(feet, edge, Color(ThemeFactory.LAMP_D, 0.96), 1.35, true)
 	PhotoArt.panel(ci, rect, &"wood", Color(1.20, 1.06, 0.91))
 	ci.draw_string(_font, Vector2(rect.position.x + 8.0, rect.end.y - 5.0), who, HORIZONTAL_ALIGNMENT_LEFT,
 		-1, LABEL_SIZE, ThemeFactory.BONE)
@@ -212,7 +222,7 @@ func label_rect_local() -> Rect2:
 
 func label_rect_global() -> Rect2:
 	var rect := label_rect_local()
-	var transform := get_global_transform_with_canvas()
+	var transform := _over.get_global_transform_with_canvas() if _over != null else get_global_transform_with_canvas()
 	var a := transform * rect.position
 	var b := transform * rect.end
 	return Rect2(a, b - a).abs()
@@ -223,6 +233,13 @@ func hit_rect_global() -> Rect2:
 	var sc := get_global_transform_with_canvas().get_scale().x
 	var half := Vector2(maxf(40.0, 30.0 * sc), maxf(54.0, 50.0 * sc))
 	return Rect2(c - half, half * 2.0)
+
+
+## Точка для хвостика реплики, совпадает с верхом отрисованного силуэта.
+func head_global() -> Vector2:
+	if _sprite == null or _tex == null:
+		return get_global_transform_with_canvas() * Vector2.ZERO
+	return _sprite.get_global_transform_with_canvas() * Vector2(_tex.get_width() * 0.5, 0.0)
 
 
 func body_rect_global() -> Rect2:

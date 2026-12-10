@@ -648,8 +648,8 @@ func _mist() -> CPUParticles2D:
 	p.scale_amount_max = 0.95
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(0.82, 0.88, 0.94, 0.0))
-	ramp.add_point(0.25, Color(0.82, 0.88, 0.94, 0.3))
-	ramp.add_point(0.75, Color(0.82, 0.88, 0.94, 0.3))
+	ramp.add_point(0.25, Color(0.82, 0.88, 0.94, 0.22))
+	ramp.add_point(0.75, Color(0.82, 0.88, 0.94, 0.22))
 	ramp.set_color(ramp.get_point_count() - 1, Color(0.82, 0.88, 0.94, 0.0))
 	p.color_ramp = ramp
 	return p

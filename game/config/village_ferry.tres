@@ -1,0 +1,105 @@
+[gd_resource type="Resource" script_class="VillageDef" load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/village/village_def.gd" id="1_village"]
+[ext_resource type="Script" path="res://scripts/village/house_def.gd" id="2_house"]
+[ext_resource type="Script" path="res://scripts/village/job_def.gd" id="3_job"]
+
+[sub_resource type="Resource" id="ferry_house_0"]
+script = ExtResource("2_house")
+title = "Изба перевозчика"
+kind = 0
+pos = Vector2(158, 238)
+size = Vector2(72, 76)
+
+[sub_resource type="Resource" id="ferry_house_1"]
+script = ExtResource("2_house")
+title = "Соляной лабаз"
+kind = 1
+pos = Vector2(558, 236)
+size = Vector2(74, 74)
+
+[sub_resource type="Resource" id="ferry_house_2"]
+script = ExtResource("2_house")
+title = "Сушильня сетей"
+kind = 5
+pos = Vector2(578, 407)
+size = Vector2(82, 70)
+
+[sub_resource type="Resource" id="ferry_house_3"]
+script = ExtResource("2_house")
+title = "Дозорная башня"
+kind = 1
+pos = Vector2(126, 400)
+size = Vector2(62, 64)
+
+[sub_resource type="Resource" id="ferry_house_4"]
+script = ExtResource("2_house")
+title = "Погреб в береговом склоне"
+kind = 3
+pos = Vector2(202, 512)
+size = Vector2(72, 54)
+
+[sub_resource type="Resource" id="ferry_job_water"]
+script = ExtResource("3_job")
+id = &"water"
+title = "Натаскать воды"
+place = "у речного насоса"
+done_line = "Бочка наполнена до вечера."
+kind = 0
+pos = Vector2(440, 377)
+portions = 3
+work_sec = 3.0
+
+[sub_resource type="Resource" id="ferry_job_wood"]
+script = ExtResource("3_job")
+id = &"wood"
+title = "Нарубить дров"
+place = "у поленницы"
+done_line = "Сухие дрова укрыты от дождя."
+kind = 1
+pos = Vector2(502, 480)
+portions = 2
+work_sec = 3.5
+
+[sub_resource type="Resource" id="ferry_job_lamp"]
+script = ExtResource("3_job")
+id = &"lamp"
+title = "Заправить фонари"
+place = "у пристани"
+done_line = "Огонь виден с другого берега."
+kind = 2
+pos = Vector2(322, 310)
+portions = 2
+work_sec = 3.0
+
+[sub_resource type="Resource" id="ferry_job_fish"]
+script = ExtResource("3_job")
+id = &"fish"
+title = "Наловить рыбы"
+place = "у старой пристани"
+done_line = "Улов на вечернюю похлёбку."
+kind = 4
+pos = Vector2(30, 300)
+portions = 2
+work_sec = 3.5
+
+[resource]
+script = ExtResource("1_village")
+shelters = Array[ExtResource("2_house")]([SubResource("ferry_house_0"), SubResource("ferry_house_1"), SubResource("ferry_house_2"), SubResource("ferry_house_3"), SubResource("ferry_house_4")])
+decor = Array[ExtResource("2_house")]([])
+lamps = PackedVector2Array(288, 315, 352, 362, 480, 340)
+well = Vector2(440, 377)
+color_grade = Color(0.82, 0.88, 0.94, 1)
+square_center = Vector2(354, 390)
+square_radii = Vector2(230, 92)
+river = true
+ground = "ground_old_ferry"
+ground_rect = Rect2(-88.8, 31.6, 816, 609.3)
+well_sprite = false
+houses_key = "houses"
+presentation_id = "old_ferry"
+lamp_color = Color(1, 0.61, 0.32, 1)
+fences = PackedVector2Array()
+fish_planks = false
+jobs = Array[ExtResource("3_job")]([SubResource("ferry_job_water"), SubResource("ferry_job_wood"), SubResource("ferry_job_lamp"), SubResource("ferry_job_fish")])
+props = Array[Dictionary]([{"id": "prop_boat", "pos": Vector2(90, 370), "w": 76.0}, {"id": "prop_nets", "pos": Vector2(601, 442), "w": 54.0}, {"id": "prop_cart", "pos": Vector2(456, 546), "w": 68.0}])

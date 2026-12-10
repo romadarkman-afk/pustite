@@ -19,9 +19,13 @@ void vertex() {
 	v_frame = INSTANCE_CUSTOM.x;
 	v_rand = INSTANCE_CUSTOM.y;
 	float h = 1.0 - UV.y;
-	float gust = sin(TIME * (1.1 + wind * 1.4) + v_rand * 6.283 + VERTEX.x * 0.03)
-		+ 0.45 * sin(TIME * 2.7 + v_rand * 19.0);
-	VERTEX.x += gust * (0.35 + wind * 1.2) * sway * pow(h, 1.7);
+	// Длинные порывы с разной фазой по пучкам. Даже в режиме низкой графики
+	// остаётся лёгкое движение от сквозняка, а сильный ветер заметно гнёт траву.
+	float breeze = max(abs(wind), 0.10);
+	float gust = sin(TIME * (0.52 + breeze * 0.48) + v_rand * 6.283 + VERTEX.x * 0.03)
+		+ 0.32 * sin(TIME * 1.37 + v_rand * 19.0);
+	float lean = sign(wind) * breeze * 0.18;
+	VERTEX.x += (gust * 0.52 + lean) * (0.55 + breeze * 1.08) * sway * pow(h, 1.7);
 }
 
 void fragment() {
