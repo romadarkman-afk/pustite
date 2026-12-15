@@ -1393,6 +1393,8 @@ func door_answer(g: Villager, seat: Match.Seat) -> String:
 	var plain := ar.randf() < (0.4 if creature else 0.85)
 	if not plain:
 		return L.t("door.ask_vague", {"me": g})
+	if chapter_id == "a1c1" and m.day == 1:
+		return L.t("door.ask_arrival", {"me": g})
 	if seat != null and g.announced_house == seat.house:
 		return L.t("door.ask_true", {"me": g, "house": m.house_name(seat.house)})
 	return L.t("door.ask_changed", {"me": g})

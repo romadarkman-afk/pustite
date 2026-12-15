@@ -136,16 +136,12 @@ func _show_page(index: int) -> void:
 		next.name = "ResultNext"
 		next.pressed.connect(func() -> void: _show_page(_page + 1))
 		footer.add_child(next)
-	else:
-		_exit_buttons()
 	if _page > 0:
 		var back := W.button(L.t("ui.back"), &"Ghost", 46)
 		back.pressed.connect(func() -> void: _show_page(_page - 1))
 		footer.add_child(back)
-	if _page == 0:
-		# На первой странице можно перейти к следующей главе или повторить текущую.
-		_exit_buttons(true)
-	elif _page == _reward_page and not _rewards_played:
+	_exit_buttons(_page + 1 < _pages.size())
+	if _page == _reward_page and not _rewards_played:
 		_rewards_played = true
 		if bool(Game.chapter_result.get("passed", false)):
 			Sfx.set_music(&"end_dawn", 1.3)
@@ -170,19 +166,21 @@ func _show_page(index: int) -> void:
 
 
 func _exit_buttons(quick: bool = false) -> void:
-	if not Game.chapter_result.is_empty():
-		_chapter_buttons(Game.chapter_result, quick)
-	elif not quick:
-		var again := W.button(L.t("end.again"))
-		again.pressed.connect(func() -> void: commit(Intent.AGAIN))
-		footer.add_child(again)
-		var opts := W.button(L.t("settings.difficulty"), &"Ghost")
-		opts.pressed.connect(func() -> void: commit(Intent.OPEN_SETTINGS))
-		footer.add_child(opts)
 	var menu := W.button(L.t("quit.leave"), &"Ghost")
 	menu.name = "ResultMainMenu"
 	menu.pressed.connect(func() -> void: commit(Intent.BACK))
-	footer.add_child(menu)
+	if not Game.chapter_result.is_empty():
+		_chapter_buttons(Game.chapter_result, quick)
+		footer.add_child(menu)
+		return
+	var again := W.button(L.t("end.again"))
+	again.name = "ResultAgain"
+	again.pressed.connect(func() -> void: commit(Intent.AGAIN))
+	footer.add_child(W.fit_row([again, menu]))
+	if not quick:
+		var opts := W.button(L.t("settings.difficulty"), &"Ghost")
+		opts.pressed.connect(func() -> void: commit(Intent.OPEN_SETTINGS))
+		footer.add_child(opts)
 
 
 func _add_unlocks(rewards: Control) -> void:
@@ -512,10 +510,6 @@ func _chapter_buttons(res: Dictionary, quick: bool = false) -> void:
 		var chapters := W.button(L.t("camp.chapters"), &"Ghost")
 		chapters.pressed.connect(func() -> void: commit(Intent.OPEN_CAMPAIGN))
 		footer.add_child(chapters)
-	var menu := W.button(L.t("quit.leave"), &"Ghost")
-	menu.name = "ResultMainMenu"
-	menu.pressed.connect(func() -> void: commit(Intent.BACK))
-	footer.add_child(menu)
 
 
 ## Конец главы (Task 55): картинка исхода, если она есть, заголовок и кто дожил до утра.

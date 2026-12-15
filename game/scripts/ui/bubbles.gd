@@ -4,15 +4,13 @@ extends Control
 ## был одного читаемого размера на любом телефоне. Пузыри не налезают друг на друга:
 ## новый поднимается над старыми, а если места в поле нет — уходит самый старый.
 
-const FONT_SIZE := 13        ## компактнее, но учитывает настройку масштаба текста
-const NAME_SIZE := 10
-const PAD := Vector2(9, 6)
+const FONT_SIZE := 17        ## компактнее, но учитывает настройку масштаба текста
+const NAME_SIZE := 15
+const PAD := Vector2(13, 9)
 const MAX_ON_SCREEN := 2
-const PREVIEW_LINES := 2
+const PREVIEW_LINES := 3
 const BREAK_FLAGS := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 const GAP := 6.0
-const MAX_SHARE := 0.15     ## длинная реплика расширяется, чтобы занимать меньше высоты
-const WIDE_SHARE := 0.68     ## ограничивает площадь карты под пузырями
 const MAX_SPEAKER_GAP := 64.0 ## максимальное расстояние от хвостика до говорящего, экранные px
 const STACK_SPEAKER_GAP := 84.0 ## запас только для второго окна в тесной сцене
 const LAYOUT_STEP := 12.0
@@ -71,97 +69,23 @@ func say(who: String, text: String, head: Vector2, mine: bool, fig: Node2D = nul
 	for b: Bubble in bubbles:
 		if b.who == who and not b.dying:
 			_kill(b)
-	var fsz := ThemeFactory.fs(FONT_SIZE)
-	var nsz := ThemeFactory.fs(NAME_SIZE)
-	var speaker_gap_limit := MAX_SPEAKER_GAP
-	var maxw := minf(240.0 * ThemeFactory.text_scale, field.size.x * minf(0.52, 0.44 * ThemeFactory.text_scale))
-	var inner := maxf(1.0, maxw - PAD.x * 2.0)
-	# На карте показываем до двух строк; целая реплика остаётся в журнале и открывается по нажатию.
-	var preview := _preview(text, inner, fsz)
-	var ts := _font.get_multiline_string_size(preview, HORIZONTAL_ALIGNMENT_LEFT, inner, fsz, -1, BREAK_FLAGS)
-	var nw := _font.get_string_size(who, HORIZONTAL_ALIGNMENT_LEFT, -1, nsz).x
-	var w := minf(field.size.x - 8.0, ceilf(maxf(ts.x, nw)) + PAD.x * 2.0)
-	var h := ceilf(ts.y) + nsz + 4.0 + PAD.y * 2.0
-	var bubble_size := Vector2(w, h)
-	var r := _place_near_speaker(head, bubble_size, fig, null, false)
-	if not r.has_area():
-		# Если полное окно не помещается между жителями и метками, сначала
-		# пробуем короткую однострочную реплику. Полный текст остаётся в журнале.
-		# В тесном месте оставляем одну короткую строку. Весь текст уже сохранён
-		# в журнале; узкое окно даёт соседнему говорящему шанс остаться на экране.
-		var compact_w := maxf(nw + PAD.x * 2.0, minf(w, maxf(104.0, field.size.x * 0.16)))
-		inner = maxf(1.0, compact_w - PAD.x * 2.0)
-		preview = _preview(text, inner, fsz, 1)
-		ts = _font.get_multiline_string_size(preview, HORIZONTAL_ALIGNMENT_LEFT, inner, fsz, -1, BREAK_FLAGS)
-		w = minf(field.size.x - 8.0, ceilf(maxf(ts.x, nw)) + PAD.x * 2.0)
-		h = ceilf(ts.y) + nsz + 4.0 + PAD.y * 2.0
-		bubble_size = Vector2(w, h)
-		r = _place_near_speaker(head, bubble_size, fig, null, false)
-	if not r.has_area():
-		# В тесной сцене поднимаем старую реплику на одну ступень. Это сохраняет
-		# обе реплики, когда их говорящие стоят рядом и обычные позиции совпали.
-		for prior: Bubble in alive():
-			var original_offset := prior.offset
-			var original_rect := prior.rect
-			for delta: Vector2 in [Vector2(-32, 0), Vector2(32, 0), Vector2(-52, -12), Vector2(52, -12), Vector2(-48, 16), Vector2(48, 16), Vector2(0, -16)]:
-				prior.offset = original_offset + delta
-				var shifted := _place_near_speaker(prior.anchor, prior.rect.size, prior.fig, prior, false)
-				if not shifted.has_area():
-					continue
-				prior.rect = shifted
-				prior.offset = shifted.position - prior.anchor
-				r = _place_near_speaker(head, bubble_size, fig, null, false)
-				if r.has_area():
-					queue_redraw()
-					break
-				prior.offset = original_offset
-				prior.rect = original_rect
-			if r.has_area():
-				break
-	if not r.has_area() and not alive().is_empty():
-		# Сохраняем обе соседние реплики, если места для них нет в обычном радиусе.
-		# Дополнительный отступ используется только для нового окна в этой тесной сцене.
-		var stacked := _place_near_speaker(head, bubble_size, fig, null, false, false, STACK_SPEAKER_GAP)
-		if stacked.has_area():
-			r = stacked
-			speaker_gap_limit = STACK_SPEAKER_GAP
-	while not r.has_area() and not alive().is_empty():
-		_kill(_oldest())
-		r = _place_near_speaker(head, bubble_size, fig, null, false)
-		speaker_gap_limit = MAX_SPEAKER_GAP
-	if not r.has_area():
-		# Последняя попытка держит реплику рядом с говорящим, если свободное
-		# место заняли карточка дела, подпись или фигура. Карточка дела после
-		# появления реплики пересчитает своё положение; расстояние до говорящего
-		# и границы поля всё равно проверяются.
-		r = _place_near_speaker(head, bubble_size, fig, null, true, true)
-	if not r.has_area():
-		queue_redraw()
-		return null
-	var hit := _first_overlap(r)
-	while hit != null:
-		_kill(hit)
-		r = _place_near_speaker(head, bubble_size, fig, null, false)
-		if not r.has_area():
-			queue_redraw()
-			return null
-		hit = _first_overlap(r)
 	var b := Bubble.new()
 	b.who = who
-	b.text = preview
 	b.full_text = text
 	b.entry = entry
 	b.mine = mine
-	b.rect = r
-	b.anchor = head
-	b.offset = r.position - head
-	b.tail_x = clampf(head.x, r.position.x + 14.0, r.end.x - 14.0)
-	b.life = clampf(1.8 + 0.045 * text.length(), 2.6, 5.2)
-	b.text_w = inner
-	b.fsize = fsz
-	b.nsize = nsz
 	b.fig = fig
-	b.speaker_gap_limit = speaker_gap_limit
+	b.fsize = ThemeFactory.fs(FONT_SIZE)
+	b.nsize = ThemeFactory.fs(NAME_SIZE)
+	b.life = clampf(2.2 + 0.05 * text.length(), 3.2, 6.4)
+	if not _fit_preview(b, head):
+		# Уступают только более старые реплики. Текст остаётся в журнале.
+		while not alive().is_empty():
+			_kill(_oldest())
+			if _fit_preview(b, head):
+				break
+		if not b.rect.has_area():
+			return null
 	_order += 1
 	b.order = _order
 	bubbles.append(b)
@@ -217,7 +141,7 @@ func _place_near_speaker(head: Vector2, bubble_size: Vector2, speaker: Node2D,
 		Vector2(14.0, -h - 42.0)
 	]
 	var candidates: Array[Vector2] = []
-	if moving != null:
+	if moving != null and moving.rect.has_area():
 		candidates.append(head + moving.offset)
 	for offset: Vector2 in offsets:
 		candidates.append(head + offset)
@@ -264,8 +188,9 @@ func _place_near_speaker(head: Vector2, bubble_size: Vector2, speaker: Node2D,
 				blocker_penalty += 100000.0 + rect.intersection(blocker).get_area() * 5.0
 		for prior: Rect2 in other_bubbles:
 			if rect.intersects(prior):
+				blocker_penalty = INF
 				blocked = true
-				blocker_penalty += 100000.0 + rect.intersection(prior).get_area() * 5.0
+				break
 		var cost := pos.distance_to(preferred) + speaker_gap * 2.0 + blocker_penalty
 		if blocked:
 			if cost < best_fallback_cost:
@@ -302,7 +227,8 @@ func _place_near_speaker(head: Vector2, bubble_size: Vector2, speaker: Node2D,
 					overlap_cost += 100000.0 + rect.intersection(blocker).get_area() * 5.0
 			for prior: Rect2 in other_bubbles:
 				if rect.intersects(prior):
-					overlap_cost += 100000.0 + rect.intersection(prior).get_area() * 5.0
+					overlap_cost = INF
+					break
 			var cost := pos.distance_to(preferred) + nearest.distance_to(head) * 2.0
 			if overlap_cost == 0.0 and cost < side_clear_cost:
 				side_clear_cost = cost
@@ -385,60 +311,51 @@ func bubble_at(point: Vector2) -> Bubble:
 	return null
 
 
-## Переставляет пузырь за говорящим и наезжает на соседа — встать над ним.
-## Если сверху места нет, гаснет более старый пузырь: реплика остаётся над говорящим.
-func _unstack(b: Bubble) -> void:
-	var moved := _place_near_speaker(b.anchor, b.rect.size, b.fig, b, false, false, b.speaker_gap_limit)
-	if not moved.has_area():
-		moved = _place_near_speaker(b.anchor, b.rect.size, b.fig, b, true, true, b.speaker_gap_limit)
-	if not moved.has_area():
-		_kill(b)
-		return
-	var hit := _first_overlap(moved, b)
-	while hit != null:
-		if hit.order < b.order:
-			_kill(hit)
-		else:
-			_kill(b)
-			return
-		moved = _place_near_speaker(b.anchor, b.rect.size, b.fig, b, false, false, b.speaker_gap_limit)
-		if not moved.has_area():
-			_kill(b)
-			return
-		hit = _first_overlap(moved, b)
-	b.rect = moved
-	b.offset = b.rect.position - b.anchor
-	b.tail_x = clampf(b.anchor.x, b.rect.position.x + 14.0, b.rect.end.x - 14.0)
-func _first_overlap(r: Rect2, ignored: Bubble = null) -> Bubble:
-	for b: Bubble in bubbles:
-		if b != ignored and not b.dying and b.rect.grow(GAP * 0.5).intersects(r.grow(GAP * 0.5)):
-			return b
-	return null
+## Начинаем с полной реплики. Если тесно, меняем ширину и число строк,
+## сохраняя размер шрифта. Замеры и отрисовка используют одинаковые метрики.
+func _fit_preview(b: Bubble, head: Vector2) -> bool:
+	var name_w := ceilf(_font.get_string_size(b.who, HORIZONTAL_ALIGNMENT_LEFT, -1, b.nsize).x)
+	var name_h := ceilf(_font.get_height(b.nsize))
+	var widest := minf(288.0 * ThemeFactory.text_scale, field.size.x * 0.64)
+	var narrow := minf(widest, maxf(158.0, widest * 0.69))
+	var limit := MAX_SPEAKER_GAP
+	for other in bubbles:
+		if other != b and not other.dying:
+			limit = STACK_SPEAKER_GAP
+			break
+	for option: Vector2 in [Vector2(widest, PREVIEW_LINES), Vector2(narrow, PREVIEW_LINES),
+			Vector2(narrow, 2), Vector2(widest, 1), Vector2(narrow, 1)]:
+		var width := minf(field.size.x * 0.88, maxf(option.x, name_w + PAD.x * 2.0))
+		var inner := width - PAD.x * 2.0
+		if inner < 1:
+			continue
+		var preview := _preview(b.full_text, inner, b.fsize, int(option.y))
+		var measured := _font.get_multiline_string_size(preview, HORIZONTAL_ALIGNMENT_LEFT, inner, b.fsize, -1, BREAK_FLAGS)
+		var extent := Vector2(minf(width, ceilf(maxf(measured.x, name_w)) + PAD.x * 2.0),
+			ceilf(measured.y) + name_h + 2.0 + PAD.y * 2.0)
+		if extent.y > field.size.y * 0.34:
+			continue
+		var rect := _place_near_speaker(head, extent, b.fig, b, false, false, limit)
+		if not rect.has_area():
+			# Метки дел умеют отступать от окна реплики.
+			rect = _place_near_speaker(head, extent, b.fig, b, false, true, limit)
+		if not rect.has_area() and option.y == 1 and option.x == narrow:
+			rect = _place_near_speaker(head, extent, b.fig, b, true, true, limit)
+		if not rect.has_area():
+			continue
+		b.text = preview
+		b.text_w = rect.size.x - PAD.x * 2.0
+		b.speaker_gap_limit = limit
+		_attach(b, head, rect)
+		return true
+	return false
 
 
-## Если движущийся житель попал в тесное место, сокращаем только экранный анонс.
-## Полная реплика остаётся в журнале и открывается по нажатию на окно.
-func _compact_near_speaker(b: Bubble, head: Vector2) -> bool:
-	if b == null or _font == null:
-		return false
-	var name_width := _font.get_string_size(b.who, HORIZONTAL_ALIGNMENT_LEFT, -1, b.nsize).x
-	var compact_width := maxf(name_width + PAD.x * 2.0,
-		minf(b.rect.size.x, maxf(104.0, field.size.x * 0.16)))
-	var inner := maxf(1.0, compact_width - PAD.x * 2.0)
-	var preview := _preview(b.full_text, inner, b.fsize, 1)
-	var measured := _font.get_multiline_string_size(preview, HORIZONTAL_ALIGNMENT_LEFT, inner, b.fsize, -1, BREAK_FLAGS)
-	var width := minf(field.size.x - 8.0, ceilf(maxf(measured.x, name_width)) + PAD.x * 2.0)
-	var height := ceilf(measured.y) + b.nsize + 4.0 + PAD.y * 2.0
-	var compact_rect := _place_near_speaker(head, Vector2(width, height), b.fig, b, false, false, b.speaker_gap_limit)
-	if not compact_rect.has_area():
-		return false
-	b.text = preview
-	b.text_w = inner
-	b.rect = compact_rect
+func _attach(b: Bubble, head: Vector2, rect: Rect2) -> void:
+	b.rect = rect
 	b.anchor = head
-	b.offset = compact_rect.position - head
-	b.tail_x = clampf(head.x, compact_rect.position.x + 14.0, compact_rect.end.x - 14.0)
-	return true
+	b.offset = rect.position - head
+	b.tail_x = clampf(head.x, rect.position.x + 14.0, rect.end.x - 14.0)
 
 
 func _oldest() -> Bubble:
@@ -452,6 +369,7 @@ func _oldest() -> Bubble:
 func _kill(b: Bubble) -> void:
 	if b != null:
 		b.dying = true
+		b.alpha = 0.0
 		queue_redraw()
 
 
@@ -461,25 +379,20 @@ func tick(delta: float) -> void:
 		return
 	var changed := false
 	for b: Bubble in bubbles:
-		if b.fig != null and is_instance_valid(b.fig) and b.fig.has_method("head_global"):
-			var h: Vector2 = b.fig.head_global()
-			if h.distance_squared_to(b.anchor) > 0.01:
-				b.anchor = h
-				# Положение пересчитывается от головы и исходного отступа.
-				# Clamp больше не сдвигает пузырь навсегда к краю экрана.
-				var moved := _place_near_speaker(h, b.rect.size, b.fig, b, false, false, b.speaker_gap_limit)
-				if not moved.has_area():
-					if _compact_near_speaker(b, h):
-						moved = b.rect
-					else:
-						moved = _place_near_speaker(h, b.rect.size, b.fig, b, true, true, b.speaker_gap_limit)
-						if not moved.has_area():
-							_kill(b)
-							continue
-				b.rect = moved
-				_unstack(b)
-				b.tail_x = clampf(h.x, b.rect.position.x + 14.0, b.rect.end.x - 14.0)
-				changed = true
+		if b.dying or not is_instance_valid(b.fig) or not b.fig.has_method("head_global"):
+			continue
+		var head: Vector2 = b.fig.head_global()
+		if not _speaker_on_field(b):
+			_kill(b)
+			continue
+		if head.distance_squared_to(b.anchor) <= 0.01 and field.encloses(b.rect):
+			continue
+		var moved := _place_near_speaker(head, b.rect.size, b.fig, b, false, false, b.speaker_gap_limit)
+		if moved.has_area():
+			_attach(b, head, moved)
+		elif not _fit_preview(b, head):
+			_kill(b)
+		changed = true
 	for b: Bubble in bubbles:
 		b.age += delta
 		if not b.dying and b.age >= b.life:
@@ -554,13 +467,13 @@ func _draw() -> void:
 		var s := 0.9 + 0.1 * a
 		var c := b.rect.get_center()
 		draw_set_transform(c - c * s, 0.0, Vector2(s, s))
-		var shade := Color(1.20, 1.04, 0.88) if b.mine else Color(0.97, 0.94, 0.92)
-		shade.a = roundf(a * 16.0) / 16.0
-		PhotoArt.panel(self, b.rect, &"leather", shade)
+		var fill := Color("302017") if b.mine else Color("1b1512")
+		var outline := ThemeFactory.LAMP if b.mine else ThemeFactory.LAMP_D
+		Art.shape(self, Art.rrect(b.rect, 8.0), Color(fill, 0.88 * a), Color(outline, 0.74 * a), 1.25)
 		var x := b.rect.position.x + PAD.x
 		var y := b.rect.position.y + PAD.y
-		draw_string(_font, Vector2(x, y + _font.get_ascent(b.nsize)), b.who, HORIZONTAL_ALIGNMENT_LEFT, -1, b.nsize,
+		draw_string(_font, Vector2(x, y + _font.get_ascent(b.nsize)), b.who, HORIZONTAL_ALIGNMENT_LEFT, b.text_w, b.nsize,
 			Color(ThemeFactory.LAMP if b.mine else ThemeFactory.LAMP_D, a))
-		draw_multiline_string(_font, Vector2(x, y + b.nsize + 4.0 + _font.get_ascent(b.fsize)), b.text,
+		draw_multiline_string(_font, Vector2(x, y + ceilf(_font.get_height(b.nsize)) + 2.0 + _font.get_ascent(b.fsize)), b.text,
 			HORIZONTAL_ALIGNMENT_LEFT, b.text_w, b.fsize, -1, Color(ThemeFactory.BONE, a), BREAK_FLAGS)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -56,6 +56,7 @@ var _text_len := 0
 var _hold := 0.0
 var _sound_i := 0
 var _paused := false
+var _menu_open := false
 var _done := false
 var _in_card := false
 var _card_t := 0.0
@@ -181,6 +182,16 @@ func _build() -> void:
 	top.alignment = BoxContainer.ALIGNMENT_END
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
+	if get_parent() is Screen:
+		var menu := W.button(L.t("ui.menu"), &"Quick")
+		menu.name = "SlideMenu"
+		menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		menu.pressed.connect(_request_menu)
+		top.add_child(menu)
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_child(gap)
 	_draft = W.label(L.t("slides.draft"), &"Small")
 	_draft.name = "Draft"
 	_draft.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -639,7 +650,7 @@ func _apply_cam(p: float) -> void:
 
 ## Тап: подпись допечатывается сразу; если уже допечатана, кадр листается.
 func tap() -> bool:
-	if _done or _paused:
+	if _done or _paused or _menu_open:
 		return false
 	if _in_card:
 		if _card_t >= 0.6 or Juice.instant:
@@ -681,7 +692,7 @@ func _on_input(e: InputEvent) -> void:
 
 
 func _input(e: InputEvent) -> void:
-	if _done or not (e is InputEventKey):
+	if _done or _menu_open or not (e is InputEventKey):
 		return
 	var k := e as InputEventKey
 	if k.pressed and not k.echo and (k.keycode == KEY_SPACE or k.keycode == KEY_ENTER):
@@ -690,7 +701,7 @@ func _input(e: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _done or _paused:
+	if _done or _paused or _menu_open:
 		return
 	if _in_card:
 		_card_t += delta
@@ -714,6 +725,18 @@ func _process(delta: float) -> void:
 
 
 ## «Назад» и кнопка: колода закрывается, как будто её досмотрели.
+func _request_menu() -> void:
+	if _done or _menu_open:
+		return
+	_menu_open = true
+	Sfx.pause_voice_line(true)
+	var screen := get_parent() as Screen
+	await Nav.confirm_menu(screen)
+	if is_instance_valid(screen) and screen == Nav.host.current:
+		_menu_open = false
+		Sfx.pause_voice_line(_paused)
+
+
 func skip() -> void:
 	if _done:
 		return
@@ -793,7 +816,7 @@ func _notification(what: int) -> void:
 			Sfx.pause_voice_line(true)
 		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
 			_paused = false
-			Sfx.pause_voice_line(false)
+			Sfx.pause_voice_line(_menu_open)
 
 
 ## Скрыть подписи жителей на время комикса, включая смену кадров и затухание.

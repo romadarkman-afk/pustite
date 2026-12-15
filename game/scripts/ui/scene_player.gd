@@ -23,6 +23,7 @@ var _t := 0.0                    ## время в кадре
 var _line_t := 0.0               ## сколько осталось держать реплику
 var _sound_i := 0
 var _paused := false
+var _menu_open := false
 var _done := false
 var _in_choice := false
 var _view: Control
@@ -173,6 +174,13 @@ func _build() -> void:
 	var hint := W.label(L.t("scene.tap"), &"Hint")
 	hint.name = "TapHint"
 	box.add_child(hint)
+	if get_parent() is Screen:
+		var menu := W.button(L.t("ui.menu"), &"Compact", ThemeFactory.COMPACT_TOUCH)
+		menu.name = "SceneMenu"
+		menu.position = Vector2(12, 12)
+		menu.custom_minimum_size.x = ceilf(W.button_need(menu))
+		menu.pressed.connect(request_menu)
+		add_child(menu)
 	if bool(scene.get("show_skip", false)):
 		_skip_button = W.button(L.t("ui.skip"), &"Compact", ThemeFactory.COMPACT_TOUCH)
 		_skip_button.name = "SkipScene"
@@ -484,7 +492,17 @@ func _finish(c: String) -> void:
 		tw.tween_callback(queue_free)
 
 
-## «Назад»: сцена сразу доходит до выбора, а если выбора нет — заканчивается.
+## Сохраняем текущую реплику и незавершённый выбор при отмене выхода.
+func request_menu() -> void:
+	if _done or _menu_open or not get_parent() is Screen:
+		return
+	_menu_open = true
+	var screen := get_parent() as Screen
+	await Nav.confirm_menu(screen)
+	if is_instance_valid(screen) and screen == Nav.host.current:
+		_menu_open = false
+
+
 func skip() -> void:
 	if _done or _in_choice or not is_instance_valid(_sub):
 		return
@@ -493,7 +511,7 @@ func skip() -> void:
 
 ## Тап: следующая реплика. Первую секунду кадра тапы не считаются: кадр должен успеть появиться.
 func tap() -> bool:
-	if _done or _in_choice or _paused or not is_instance_valid(_sub):
+	if _done or _in_choice or _paused or _menu_open or not is_instance_valid(_sub):
 		return false
 	if _t < MIN_FRAME and not Juice.instant:
 		return false
@@ -512,7 +530,7 @@ func _on_input(e: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(_view) and _view.global_position != Vector2.ZERO:
 		_view.global_position = Vector2.ZERO
-	if _done or _in_choice or _paused or frame_i < 0 or frame_i >= frames().size():
+	if _done or _in_choice or _paused or _menu_open or frame_i < 0 or frame_i >= frames().size():
 		return
 	_t += delta
 	_run_sound()

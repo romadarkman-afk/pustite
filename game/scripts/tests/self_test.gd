@@ -1138,13 +1138,14 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 		var chapter_data := Campaign.chapter(chapter_id)
 		var world: Dictionary = chapter_data.get("world", {})
 		var map_id := String(chapter_data.get("map", "default"))
-		var act_id := int(chapter_data.get("act", 0))
+		var act_id := int(chapter_id.substr(1, 1))
 		var buildings: Array = world.get("structures", [])
 		if world.is_empty():
 			catalog_errors.append("%s: нет профиля" % chapter_id)
 		if act_id != int(chapter_data.get("act", -1)) or String(world.get("season", "")) != season_by_act[clampi(act_id, 0, season_by_act.size() - 1)]:
 			catalog_errors.append("%s: акт или сезон" % chapter_id)
-		if String(world.get("base_map", "")) != map_id or buildings.size() != 5:
+		var landmarks := ["snow_bell_tower", "crypt_entry_winter"] if chapter_id == "a3c2" else []
+		if String(world.get("base_map", "")) != map_id or buildings.size() + landmarks.size() != 5:
 			catalog_errors.append("%s: карта или пять построек" % chapter_id)
 		if String(world.get("location_id", "")).is_empty():
 			catalog_errors.append("%s: нет id места" % chapter_id)
@@ -1167,7 +1168,12 @@ static func _campaign_checks(tree: SceneTree, fails: PackedStringArray) -> int:
 		if village == null:
 			catalog_errors.append("%s: карта не создана" % chapter_id)
 		else:
-			if village.presentation_id != String(world.get("location_id", "")) or village.shelters.size() != 5:
+			for art_id: String in landmarks:
+				if not village.decor.any(func(h: HouseDef) -> bool: return h.art == art_id) or not ResourceLoader.exists("res://assets/village/realistic/maps/%s_day.png" % art_id):
+					catalog_errors.append("%s: потеряна постройка %s" % [chapter_id, art_id])
+				else:
+					structures[art_id] = true
+			if village.presentation_id != String(world.get("location_id", "")) or village.shelters.size() != buildings.size():
 				catalog_errors.append("%s: карта не связана с локацией или потеряла убежища" % chapter_id)
 			for i in range(mini(buildings.size(), village.shelters.size())):
 				var building: Variant = buildings[i]

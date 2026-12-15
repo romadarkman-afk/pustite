@@ -40,9 +40,12 @@ var _opening_scene := false
 var _inline_hint: Button
 var _lesson: PanelContainer
 var _lesson_step := 0
+var _lesson_done: Dictionary[int, bool] = {}
 var _lesson_focus: Array[Panel] = []
 var _lesson_pause: StringName
 var _refuse: Button
+var _risk: Label
+var _progress_bar: Control
 var _touched := false          ## игрок что-то сделал у двери: повторный стук больше не нужен
 var _focused_visitor := -1
 var _portrait_light: Dictionary[int, Tween] = {}
@@ -163,14 +166,14 @@ func _build_host() -> void:
 	_inspection_left = 2 + Game.inspection_bonus
 	Sfx.set_heartbeat_pace(1.0 + 0.04 * float(mini(seat.knockers().size() - 1, 3)))
 	# до первого решения — одна строка и значки; пояснения под «Подробнее»
-	var head := W.icon_line("knock", L.t("door.host_short"), &"Body", 32)
+	var tools := W.hbox(6)
 	# свеча (TASK-073): тап меняет огонь, ярче видно примету, но тварь за дверью давит сильнее
 	_candle_btn = CandleToggle.new()
 	_candle_btn.name = "Candle"
 	_candle_btn.tooltip_text = L.t("door.candle_hint")
 	_candle_btn.level = m.candle
 	_candle_btn.pressed.connect(func() -> void: emit_intent(Intent.CANDLE, {}))
-	_head_with_tools(head, [_candle_btn, W.more(self, _host_info)])
+	tools.add_child(_candle_btn)
 	var cap := m.config.capacity - 1
 	_seats = W.hbox(6)
 	_seats.name = "Seats"
@@ -179,7 +182,6 @@ func _build_host() -> void:
 	if m.player().is_upyr:
 		_seats.add_child(W.gap(10))
 		_seats.add_child(Glyph.make("fang", 40, ThemeFactory.BLOOD))
-	_box.add_child(_seats)
 	# оберег дома (TASK-074): протяжка или тап показывают его состояние из правил матча
 	_tal = TalismanReveal.new()
 	_tal.name = "Talisman"
@@ -189,7 +191,15 @@ func _build_host() -> void:
 	_tal.revealed.connect(func(_lvl: int) -> void:
 		_touched = true
 		_lesson_progress(3))
-	_box.add_child(_tal)
+	_tal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tools.add_child(_tal)
+	tools.add_child(_seats)
+	var info := W.more(self, _host_info)
+	info.tooltip_text = info.text
+	info.text = "?"
+	info.custom_minimum_size = Vector2.ONE * ThemeFactory.TOUCH
+	tools.add_child(info)
+	_box.add_child(tools)
 	if not dilemma.is_empty():
 		_box.add_child(dilemma_card(m, dilemma))
 
@@ -208,13 +218,18 @@ func _build_host() -> void:
 		var row := W.hbox(9)
 		var portrait := Control.new()
 		portrait.name = "Portrait_%d" % g.id
-		portrait.custom_minimum_size = Vector2(104, 113)
+		var fit_portrait := func() -> void:
+			if single:
+				portrait.custom_minimum_size = Vector2(0, clampf(size.y * 0.32, 180.0, 400.0))
+			else:
+				var width := clampf(size.x * 0.32, 96.0, 196.0)
+				portrait.custom_minimum_size = Vector2(width, width * 1.08)
+		resized.connect(fit_portrait)
+		fit_portrait.call()
 		if single:
-			var fit_portrait := func() -> void:
-				portrait.custom_minimum_size = Vector2(0, clampf(size.y * 0.205, 126.0, 244.0))
-			resized.connect(fit_portrait)
-			fit_portrait.call()
 			portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		portrait.clip_contents = true
 		portrait.mouse_filter = Control.MOUSE_FILTER_STOP     # глазок: тап по портрету осматривает (TASK-072)
 		var peep_id := g.id
@@ -249,8 +264,6 @@ func _build_host() -> void:
 			if is_instance_valid(on_field):
 				figure.sprite_id = on_field.sprite_id
 				figure.set_identity_color(on_field.identity_id)
-		figure.scale = Vector2.ONE * (1.40 / look.height)
-		figure.position = Vector2(52, 130)
 		figure.modulate = Color(0.72, 0.78, 0.88)
 		figure.door_portrait = true
 		figure.door_tell = m.door_sign_for(g, seat)
@@ -259,15 +272,10 @@ func _build_host() -> void:
 		portrait.add_child(figure)
 		_visitor_figures[g.id] = figure
 		portrait.add_child(_peep_vignette())
+		var pose := _frame_portrait.bind(g.id)
+		portrait.resized.connect(pose)
+		pose.call_deferred()
 		if single:
-			var set_pose := func() -> void:
-				var framing := portrait.size.y
-				var factor := framing * (1.74 if _inspected.has(g.id) else 1.45)
-				var span := VillagerFigure.FIG_TOP * look.height
-				figure.scale = Vector2.ONE * (factor / span)
-				figure.position = Vector2(portrait.size.x * 0.44, framing * 0.09 + factor)
-			portrait.resized.connect(set_pose)
-			set_pose.call_deferred()
 			col.add_child(portrait)
 		else:
 			row.add_child(portrait)
@@ -320,6 +328,7 @@ func _build_host() -> void:
 		if int(record.day) == m.day and _visitor_figures.has(int(record.villager)):
 			show_inspection(int(record.villager), StringName(record.tell))
 
+	_add_risk()
 	_go = W.button(L.t("door.pick_before_open"))
 	_go.add_theme_color_override("font_disabled_color", Color("eee1c9"))
 	_go.disabled = true
@@ -382,11 +391,18 @@ func _begin_lesson() -> void:
 		return
 	_lesson_pause = StringName("door_guide_%d" % get_instance_id())
 	Game.hold(_lesson_pause)
-	_lesson_step = 1 if _asked else 0
+	hide_hint()
+	if _asked:
+		_lesson_done[0] = true
+	if not _inspected.is_empty():
+		_lesson_done[1] = true
+	_lesson_step = 0
 	_show_lesson_step()
 
 
 func _show_lesson_step() -> void:
+	while _lesson_step < 5 and _lesson_done.has(_lesson_step):
+		_lesson_step += 1
 	if is_instance_valid(_lesson):
 		_lesson.hide()
 		_lesson.queue_free()
@@ -413,12 +429,38 @@ func _show_lesson_step() -> void:
 		Save.mark_hint("guide_skip")
 		_end_lesson()
 	_lesson = guide_strip(_box, text, next if _lesson_step < 5 else Callable(), skip)
+	_progress_bar = Control.new()
+	_progress_bar.custom_minimum_size.y = 17
+	_progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_progress_bar.draw.connect(_draw_progress.bind(_progress_bar))
+	var column := _lesson.get_child(0)
+	column.add_child(_progress_bar)
+	column.move_child(_progress_bar, 0)
+
+
+func _draw_progress(bar: Control) -> void:
+	var span := bar.size.x / 6.0
+	for i in 6:
+		var center := Vector2((i + 0.5) * span, 8.0)
+		var ink := ThemeFactory.LAMP if i == _lesson_step else Color("836242")
+		if _lesson_done.has(i):
+			var tick := PackedVector2Array([center + Vector2(-7,0), center + Vector2(-2,5), center + Vector2(7,-5)])
+			bar.draw_polyline(tick, Color("b4d2a4"), 3.0, true)
+		else:
+			bar.draw_circle(center, 5.0, ink, i == _lesson_step, -1.0 if i == _lesson_step else 1.8, true)
+		if i < 5:
+			bar.draw_line(center + Vector2(13,0), center + Vector2(span - 13,0), Color("62492e"), 1.5)
 
 
 func _lesson_progress(step: int) -> void:
-	if is_instance_valid(_lesson) and _lesson_step == step:
+	if not is_instance_valid(_lesson):
+		return
+	_lesson_done[step] = true
+	if _lesson_step == step:
 		_lesson_step += 1
 		_show_lesson_step()
+	else:
+		_progress_bar.queue_redraw()
 
 
 func _end_lesson() -> void:
@@ -591,6 +633,7 @@ func _toggle(gid: int, cap: int) -> void:
 		_rows[k].theme_type_variation = &"RowOn" if _selected.has(k) else &"Row"
 		_rows[k].text = L.t("door.admitting") if _selected.has(k) else L.t("door.admit")
 	_go.disabled = _selected.is_empty()
+	_refresh_risk()
 	_go.text = L.t("door.pick_before_open") if _selected.is_empty() else L.t("door.open_selected", {"n": _selected.size()})
 	if not _selected.is_empty():
 		hide_hint()
@@ -604,8 +647,33 @@ func _toggle(gid: int, cap: int) -> void:
 
 
 ## Свеча (TASK-073): Nav уже записал уровень в Match. Здесь кнопка, подпись, фон и приметы тех, кого ещё не осматривали.
+func _add_risk() -> void:
+	if m.player().is_upyr or m.opening_night_protects(m.player()):
+		return
+	_risk = W.label("", &"Hint")
+	_risk.name = "DoorRisk"
+	_risk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	footer.add_child(_risk)
+	_refresh_risk()
+
+
+func _refresh_risk() -> void:
+	if not is_instance_valid(_risk):
+		return
+	# Обе границы считаем по видимым условиям. Настоящее давление выдало бы роль гостя.
+	var street := m.outside_death_chance()
+	var base := roundi(m.alone_death_chance(seat.house, street) * 100)
+	var pressure := Match.CANDLE_PRESS * m.candle_for(seat) if role == Match.DoorRole.HOST else 0.0
+	var other := roundi(m.alone_death_chance(seat.house, street, pressure) * 100)
+	var risk := str(base) if base == other else "%d–%d" % [mini(base, other), maxi(base, other)]
+	_risk.text = L.t("door.risk_alone", {"risk": risk})
+	if not _selected.is_empty():
+		_risk.text += " · " + L.t("door.risk_guest")
+
+
 func show_candle(level: int) -> void:
 	_touched = true
+	_refresh_risk()
 	if is_instance_valid(_candle_btn):
 		_candle_btn.level = level
 	for g: Villager in seat.knockers():
@@ -727,24 +795,33 @@ func _peep_vignette() -> Control:
 	return vg
 
 
-## Приближение лица и виньетка после осмотра: смотришь через глазок.
+func _frame_portrait(gid: int) -> void:
+	_pose_visitor(1.0 if _inspected.has(gid) else 0.0, gid)
+
+
+func _pose_visitor(zoom: float, gid: int) -> void:
+	var figure: VillagerFigure = _visitor_figures.get(gid)
+	var portrait: Control = _portraits.get(gid)
+	if not is_instance_valid(figure) or not is_instance_valid(portrait) or portrait.size.y < 1:
+		return
+	var height := portrait.size.y * lerpf(1.94, 2.56, zoom)
+	figure.scale = Vector2.ONE * (height / (VillagerFigure.FIG_TOP * figure.look.height))
+	figure.position = Vector2(portrait.size.x * 0.49, height + portrait.size.y * 0.025)
+
+
 func _peep_fx(gid: int) -> void:
 	var figure: VillagerFigure = _visitor_figures.get(gid)
 	var portrait: Control = _portraits.get(gid)
 	if not is_instance_valid(figure) or not is_instance_valid(portrait):
 		return
-	var zoom := figure.scale * 1.22
-	var lowered := figure.position + Vector2(0, 30)
 	var vg := portrait.get_node_or_null("Vignette") as Control
 	if Juice.instant:
-		figure.scale = zoom
-		figure.position = lowered
+		_frame_portrait(gid)
 		if vg != null:
 			vg.modulate.a = 1.0
 		return
-	var tw := Juice.tween().set_parallel(true)
-	tw.tween_property(figure, "scale", zoom, 0.35)
-	tw.tween_property(figure, "position", lowered, 0.35)
+	var tw := portrait.create_tween().set_parallel(true)
+	tw.tween_method(_pose_visitor.bind(gid), 0.0, 1.0, 0.35)
 	if vg != null:
 		tw.tween_property(vg, "modulate:a", 1.0, 0.35)
 
@@ -804,7 +881,7 @@ func show_inspection(gid: int, tell: StringName) -> void:
 		note.text = findings if note.text.is_empty() else note.text + "\n" + findings
 		note.visible = true
 		if details.size() > visible_count:
-			var more := W.button(L.t("door.visitor_help"), &"Ghost", 46)
+			var more := W.button(L.t("day.diary"), &"Ghost", 46)
 			more.name = "ObservationDetails_%d" % gid
 			var records: Array = []
 			for line: String in details.slice(visible_count):
@@ -948,6 +1025,7 @@ func show_guest_result(admitted: bool) -> void:
 
 # ---------------------------------------------------------------
 func _build_alone() -> void:
+	_add_risk()
 	var head := W.icon_line("alone", L.t("door.alone_short"), &"Tale", 52)
 	_head_with_tools(head, [W.more(self, func() -> Array: return [
 		["door", L.t("door.alone", {"house": m.house_name(seat.house)})],

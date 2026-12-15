@@ -48,7 +48,7 @@
       "act": 1, "map": "ferry", "players": 9, "monsters": 2, "shelters": 3, "capacity": 3, "nights": 4,
       "goal": "people_win", "extra": ["keep_couple", "no_wrong_exile"], "guests": ["soldier", "widow", "merchant"],
       "world": {
-        "season": "autumn", "chapter_number": 3, "location_id": "old_ferry", "location_title": "Старый Перевоз", "ground_override": true,
+        "season": "summer", "chapter_number": 3, "location_id": "old_ferry", "location_title": "Старый Перевоз", "ground_override": true,
         "title_key": "camp.a1c3.title", "synopsis_key": "camp.a1c3.desc", "base_map": "ferry",
         "weather_profile": "river_storm", "ambient_color_night": "#16212B", "light_color_warm": "#FFA65A",
         "visuals": {
@@ -174,7 +174,7 @@
         "structures": [
           {"id": "infirmary", "name_ru": "Монастырский лазарет", "name_en": "Monastery infirmary", "name_de": "Klosterlazarett", "name_fr": "Infirmerie du monastère", "name_es": "Enfermería del monasterio", "name_pt": "Enfermaria do mosteiro", "name_tr": "Manastır reviri", "name_hi": "मठ का चिकित्सालय", "name_vi": "Trạm xá tu viện", "name_zh": "修道院医务室", "art": "infirmary_hut", "art_w": 1.35, "art_door": [0.52, 0.62, 0.21, 0.34]},
           {"id": "refectory", "name_ru": "Монастырская трапезная", "name_en": "Monastery refectory", "name_de": "Klosterrefektorium", "name_fr": "Réfectoire du monastère", "name_es": "Comedor del monasterio", "name_pt": "Refeitório do mosteiro", "name_tr": "Manastır yemekhanesi", "name_hi": "मठ का भोजनालय", "name_vi": "Nhà ăn tu viện", "name_zh": "修道院食堂", "art": "monks_refectory", "art_w": 1.50, "art_door": [0.42, 0.56, 0.16, 0.34]},
-          {"id": "bathhouse", "name_ru": "Монастырская баня", "name_en": "Monastery bathhouse", "name_de": "Klosterbad", "name_fr": "Bains du monastère", "name_es": "Baños del monasterio", "name_pt": "Banhos do mosteiro", "name_tr": "Manastır hamamı", "name_hi": "मठ का स्नानागार", "name_vi": "Nhà tắm tu viện", "name_zh": "修道院浴室", "art": "winter_bathhouse", "art_w": 1.45, "art_door": [0.40, 0.56, 0.20, 0.31]}
+          {"id": "monastery_bathhouse", "name_ru": "Монастырская баня", "name_en": "Monastery bathhouse", "name_de": "Klosterbad", "name_fr": "Bains du monastère", "name_es": "Baños del monasterio", "name_pt": "Banhos do mosteiro", "name_tr": "Manastır hamamı", "name_hi": "मठ का स्नानागार", "name_vi": "Nhà tắm tu viện", "name_zh": "修道院浴室", "art": "winter_bathhouse", "art_w": 1.45, "art_door": [0.40, 0.56, 0.20, 0.31]}
         ]
       }
     },

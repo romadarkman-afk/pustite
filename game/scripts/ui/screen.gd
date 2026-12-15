@@ -341,12 +341,19 @@ func on_clock_expired() -> void:
 
 ## Переопределяется: экран сам обработал «Назад» (например, закрыл шторку).
 func handle_back() -> bool:
-	for c: Node in get_children():
+	var layers := get_children()
+	layers.reverse()
+	for c: Node in layers:
+		if c.is_queued_for_deletion():
+			continue
 		if c is SlidePlayer:
 			(c as SlidePlayer).skip()
 			return true
 		if c is ScenePlayer:
-			(c as ScenePlayer).skip()
+			if (c as ScenePlayer)._in_choice:
+				(c as ScenePlayer).request_menu()
+			else:
+				(c as ScenePlayer).skip()
 			return true
 		if c is ClueBook:
 			(c as ClueBook).close()
@@ -516,7 +523,8 @@ func _chrome() -> void:
 		field_hud_panel.add_child(field_hud_stack)
 		var scroll_view := Control.new()
 		scroll_view.name = "FieldHUDScrollView"
-		scroll_view.custom_minimum_size.y = 72.0
+		scroll_view.custom_minimum_size.y = FIELD_HUD_MIN
+		scroll_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		scroll_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll_view.clip_contents = true
 		scroll_view.add_child(scroll)
@@ -526,10 +534,14 @@ func _chrome() -> void:
 		field_hud_stack.add_child(footer)
 		add_child(field_hud_panel)
 		field_hud_panel.minimum_size_changed.connect(_layout_field_hud)
+		body.minimum_size_changed.connect(_layout_field_hud)
 		field_hud_panel.resized.connect(Nav._queue_field_layout)
 		field_hud_panel.resized.connect(_reposition_hint.call_deferred)
 		resized.connect(_layout_field_hud)
 		_layout_field_hud()
+
+
+const FIELD_HUD_MIN := 72.0
 
 
 func _layout_field_hud() -> void:
@@ -543,7 +555,11 @@ func _layout_field_hud() -> void:
 	field_hud_panel.offset_right = -12.0
 	field_hud_panel.offset_bottom = -12.0
 	var wanted_height := field_hud_panel.get_combined_minimum_size().y
-	var height := minf(wanted_height, maxf(1.0, size.y * 0.36))
+	# Дать содержимому фактическую высоту до лимита панели. Длинные
+	# списки прокручиваются отдельно от закреплённых кнопок.
+	var content_height := body.get_combined_minimum_size().y
+	var available := maxf(0.0, size.y * 0.30 - wanted_height)
+	var height := wanted_height + clampf(content_height - FIELD_HUD_MIN, 0.0, available)
 	field_hud_panel.offset_top = -height - 12.0
 
 
@@ -585,7 +601,7 @@ func fit_illustration(art: Control, min_height: float, max_share: float, aspect_
 	art.custom_minimum_size.y = floorf(clampf(available, floor_height, maxf(floor_height, limit)))
 
 
-func guide_strip(parent: Container, line: String, next: Callable, skip: Callable) -> PanelContainer:
+func guide_strip(parent: Container, line: String, next: Callable, skip: Callable, action: Button = null) -> PanelContainer:
 	var card := W.panel(&"Card")
 	card.name = "ChapterGuide"
 	var column := W.vbox(6)
@@ -597,6 +613,8 @@ func guide_strip(parent: Container, line: String, next: Callable, skip: Callable
 	var dismiss := W.wrap(W.button(L.t("guide.skip"), &"Ghost", ThemeFactory.COMPACT_TOUCH))
 	dismiss.pressed.connect(skip)
 	actions.append(dismiss)
+	if action != null:
+		actions.append(action)
 	if next.is_valid():
 		var forward := W.button(L.t("ui.next"), &"RowOn", ThemeFactory.COMPACT_TOUCH)
 		forward.name = "GuideNext"
@@ -624,14 +642,16 @@ func guide_outline(target: Control) -> Panel:
 	return outline
 
 
-func show_chapter_strip(stage: String, message: String, targets: Array) -> void:
+func show_chapter_strip(stage: String, message: String, targets: Array, action: Button = null) -> void:
 	clear_chapter_strip()
 	if not Nav.chapter_guides() or Save.hint_seen("guide_" + stage):
+		if action != null:
+			action.queue_free()
 		return
 	_chapter_strip = guide_strip(body, L.t(message), Callable(), func() -> void:
 		Save.mark_hint("guide_skip")
 		Game.release(&"hint")
-		clear_chapter_strip())
+		clear_chapter_strip(), action)
 	for target: Control in targets:
 		if target != null and (not target is Button or not (target as Button).disabled):
 			_chapter_outline.append(guide_outline(target))

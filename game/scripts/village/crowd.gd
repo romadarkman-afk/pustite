@@ -1031,7 +1031,7 @@ func _layout_name_plaques() -> void:
 		if hidden != f.occluded:
 			f.occluded = hidden
 			f.tag.queue_redraw()
-		var show_name := body_on_field and (view.show_all_markers or view.show_going or f.is_player or f == focus)
+		var show_name := body_on_field and (view.show_all_markers or view.show_going or f.is_player or f.highlight or f == focus)
 		if f.map_show_name != show_name:
 			f.map_show_name = show_name
 			f.tag.queue_redraw()

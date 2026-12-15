@@ -9,7 +9,8 @@ extends Control
 const PAD := Vector2(12, 8)
 const ARROW := 12.0
 
-const FONT_SIZE := 16
+const FONT_SIZE := 18
+const WRAP := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 
 var text: String = ""
 var card_rect: Rect2 = Rect2()
@@ -38,11 +39,14 @@ func place(target: Rect2, width: float, below: bool, bounds := Rect2()) -> void:
 	if bounds.size.x <= 0.0 or bounds.size.y <= 0.0:
 		bounds = Rect2(Vector2.ZERO, host.size)
 	var side := minf(12.0, maxf(4.0, (bounds.size.x - 120.0) * 0.5))
-	var card_w := minf(width, maxf(0.0, bounds.size.x - side * 2.0))
-	if card_w <= 0.0:
+	var fs := ThemeFactory.fs(FONT_SIZE)
+	var available := minf(width, bounds.size.x - side * 2.0)
+	if available <= PAD.x * 2.0:
 		return
+	var natural := _font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, -1, WRAP)
+	var card_w := minf(available, maxf(88.0, ceilf(natural.x) + 2.0 * PAD.x))
 	var inner := card_w - PAD.x * 2.0
-	_text_size = _font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, inner, ThemeFactory.fs(FONT_SIZE))
+	_text_size = _font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, inner, fs, -1, WRAP)
 	var h := ceilf(_text_size.y) + PAD.y * 2.0
 	var total_h := h + ARROW
 	var safe_top := bounds.position.y + 8.0
@@ -61,11 +65,14 @@ func place(target: Rect2, width: float, below: bool, bounds := Rect2()) -> void:
 		clampf(target.get_center().y, bounds.position.y + 8.0, bounds.end.y - 8.0)
 	)
 	var x := clampf(target_point.x - card_w * 0.5, bounds.position.x + side, maxf(bounds.position.x + side, bounds.end.x - card_w - side))
+	var above_y := target.position.y - 5.0 - total_h
+	var below_y := target.end.y + 5.0
+	var space_above := above_y - safe_top
+	var space_below := safe_bottom - below_y - total_h
 	var place_below := below
-	var y := (target_point.y + ARROW) if place_below else (target_point.y - ARROW - total_h)
-	if place_below and y + total_h > safe_bottom:
-		place_below = false
-		y = target_point.y - ARROW - total_h
+	if (space_below if below else space_above) < 0:
+		place_below = space_below > space_above
+	var y := below_y if place_below else above_y
 	var max_y := maxf(safe_top, safe_bottom - total_h)
 	y = clampf(y, safe_top, max_y)
 	position = Vector2(x, y)
@@ -92,10 +99,11 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if card_rect.size.x <= 0.0:
 		return
-	PhotoArt.panel(self, card_rect, &"leather", Color(1.12, 1.01, 0.90, 0.94))
+	Art.shape(self, Art.rrect(card_rect, 8.0), Color(0.05, 0.08, 0.11, 0.87),
+		Color(ThemeFactory.LAMP_D, 0.74), 1.25)
 	draw_multiline_string(_font, card_rect.position + PAD + Vector2(0, _font.get_ascent(ThemeFactory.fs(FONT_SIZE))), text,
-		HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - PAD.x * 2.0, ThemeFactory.fs(FONT_SIZE), -1, ThemeFactory.BONE)
-	var bob := sin(_t * 4.0) * 2.5
+		HORIZONTAL_ALIGNMENT_LEFT, card_rect.size.x - PAD.x * 2.0, ThemeFactory.fs(FONT_SIZE), -1, ThemeFactory.BONE, WRAP)
+	var bob := (sin(_t * 4.0) + 1.0) * (1.5 if _arrow_up else -1.5)
 	var c := ThemeFactory.LAMP
 	if _arrow_up:
 		var top := card_rect.position.y

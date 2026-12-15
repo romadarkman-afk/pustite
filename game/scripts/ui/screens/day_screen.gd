@@ -19,6 +19,7 @@ var _contact_hint: Label
 var _guide_contact: Control
 var _guide_target: VillagerFigure
 var _guide_contact_copy: Label
+var _ready_button: Button
 
 const ACTION_HEIGHT := ThemeFactory.TOUCH
 
@@ -73,13 +74,14 @@ func build() -> void:
 	footer.add_theme_constant_override("separation", 4)
 	body.add_theme_constant_override("separation", 8)
 	if _title_label != null:
-		_title_label.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
+		_title_label.add_theme_font_size_override("font_size", ThemeFactory.fs(18))
 	if _clock != null:
-		_clock.add_theme_font_size_override("font_size", ThemeFactory.fs(17))
+		_clock.add_theme_font_size_override("font_size", ThemeFactory.fs(19))
 	var back := find_child("BackToMenu", true, false) as Button
 	if back != null:
 		back.custom_minimum_size.y = ACTION_HEIGHT
-		back.add_theme_font_size_override("font_size", ThemeFactory.fs(12))
+		back.add_theme_font_size_override("font_size", ThemeFactory.fs(16))
+		back.custom_minimum_size.x = maxf(back.custom_minimum_size.x, W.button_need(back))
 	enable_field_taps()
 	if field_spacer != null:
 		_supply_row = W.hbox(4)
@@ -166,10 +168,10 @@ func build() -> void:
 	more.name = "DayActions"
 	more.pressed.connect(_open_day_actions)
 	rb.append(more)
-	var ready_btn := W.button(L.t("day.ready"), &"RowOn", ACTION_HEIGHT)
-	ready_btn.name = "Ready"
-	ready_btn.pressed.connect(_ready_flow)
-	rb.append(ready_btn)
+	_ready_button = W.button(L.t("day.ready"), &"RowOn", ACTION_HEIGHT)
+	_ready_button.name = "Ready"
+	_ready_button.pressed.connect(_ready_flow)
+	rb.append(_ready_button)
 	footer.add_child(_action_grid(rb, 2, "DayActionsRow"))
 
 
@@ -222,7 +224,7 @@ func _action_grid(buttons: Array[Button], columns: int, node_name: String) -> Gr
 	for button: Button in buttons:
 		button.custom_minimum_size = Vector2(0, ACTION_HEIGHT)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
+		button.add_theme_font_size_override("font_size", ThemeFactory.fs(18))
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		button.tooltip_text = button.text
@@ -231,11 +233,13 @@ func _action_grid(buttons: Array[Button], columns: int, node_name: String) -> Gr
 
 
 func _ready_flow() -> void:
-	if Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact:
+	if Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact and not Save.hint_seen("guide_skip"):
 		var residents := m.alive_bots()
 		if not residents.is_empty():
 			_personal_talk(residents[0])
 			return
+	if Nav.chapter_guides() and Save.hint_seen("guide_journal"):
+		Save.mark_hint("guide_ready")
 	commit(Intent.END_DAY)
 
 
@@ -252,6 +256,7 @@ func contact_done() -> void:
 func setup_first_contact() -> void:
 	if not is_inside_tree() or self != Nav.host.current or not Nav.chapter_guides() or not m.player().alive:
 		return
+	hide_hint()
 	if Save.hint_seen("guide_contact") or Game.first_contact:
 		_show_work_lesson()
 		return
@@ -259,7 +264,10 @@ func setup_first_contact() -> void:
 
 
 func _show_work_lesson() -> void:
-	if Game.m.jobs.is_empty() or Save.hint_seen("guide_supplies") or not Nav.chapter_guides():
+	if not Nav.chapter_guides():
+		return
+	if Save.hint_seen("guide_supplies") or not _has_supply_work():
+		_show_diary_lesson()
 		return
 	var index := m.job_index(&"lamp")
 	var start_with_lamp := index >= 0 and m.job_available(index)
@@ -268,13 +276,33 @@ func _show_work_lesson() -> void:
 	show_chapter_strip("supplies", "guide.lamp.short" if start_with_lamp else "guide.work.short", [supply_info_button])
 
 
+func _has_supply_work() -> bool:
+	for i in m.jobs.size():
+		if m.job_available(i) and not m.resource_kind_key(m.jobs[i].kind).is_empty():
+			return true
+	return false
+
+
+func _show_diary_lesson() -> void:
+	if Save.hint_seen("guide_journal"):
+		show_chapter_strip("ready", "guide.shelter.short", [_ready_button])
+		return
+	if _compact_field_hud:
+		var direct := W.button(L.t("day.diary"), &"RowOn", ACTION_HEIGHT)
+		direct.name = "GuideDiary"
+		direct.pressed.connect(open_diary)
+		show_chapter_strip("journal", "guide.journal.short", [], direct)
+	else:
+		show_chapter_strip("journal", "guide.journal.short", [diary_button])
+
+
 func work_lesson_done() -> void:
 	if Nav.chapter_guides() and Save.hint_seen("guide_contact") and not Save.hint_seen("guide_supplies"):
 		Save.mark_hint("guide_supplies")
 		Nav.village.jobs_layer.suggested_job = -1
 		Nav.village.jobs_layer.invalidate_markers()
 		clear_chapter_strip()
-		show_chapter_strip("journal", "guide.journal.short", [journal_button, diary_button])
+		_show_diary_lesson()
 
 
 func _show_contact_task() -> void:
@@ -503,7 +531,6 @@ func _refresh_diary_badge() -> void:
 
 
 func open_journal() -> void:
-	_reading_lesson_done()
 	Sfx.play(&"page", 1.0, -4.0, &"UI")
 	JournalSheet.open(self, m.chat)
 
@@ -517,10 +544,11 @@ func open_diary() -> DiarySheet:
 
 
 func _reading_lesson_done() -> void:
-	if not Nav.chapter_guides() or not Save.hint_seen("guide_supplies") or Save.hint_seen("guide_journal"):
+	if not Nav.chapter_guides() or Save.hint_seen("guide_journal") or not Save.hint_seen("guide_contact"):
 		return
 	Save.mark_hint("guide_journal")
-	clear_chapter_strip()
+	if Save.hint_seen("guide_supplies") or not _has_supply_work():
+		_show_diary_lesson()
 
 
 ## Экстренный сбор: удар в колокол днём. Спросить, точно ли — он один на партию.

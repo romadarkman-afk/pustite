@@ -855,7 +855,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 		Intent.AGAIN:
 			if data.has("difficulty"):
 				Save.set_difficulty(data.difficulty)
-			start_match()
+			start_match(Game.chapter.is_empty() and Game.daily.is_empty())
 		Intent.SET_DIFFICULTY:
 			Save.set_difficulty(data.d)
 			if sender is MenuScreen:
@@ -1349,11 +1349,18 @@ func _on_back() -> void:
 		Save.mark_howto()
 		show_menu()
 	elif Game.active():
-		Game.hold(&"dialog")
-		var i: int = await ActionSheet.ask(s, L.t("quit.ask"), PackedStringArray([L.t("quit.stay"), L.t("quit.leave")]))
-		Game.release(&"dialog")
-		if i == 1:
-			show_menu()
+		await confirm_menu(s)
+
+
+func confirm_menu(s: Screen) -> void:
+	if not is_instance_valid(s) or s != host.current or s.has_node("ActionSheet"):
+		return
+	var caption := L.t("quit.ask") if Game.active() else L.t("quit.leave") + "?"
+	if Game.has_day_checkpoint():
+		caption += "\n" + L.t("menu.resume_day")
+	var i := await ActionSheet.ask(s, caption, PackedStringArray([L.t("quit.stay"), L.t("quit.leave")]))
+	if i == 1 and is_instance_valid(s) and s == host.current:
+		show_menu()
 
 
 ## Язык сменился: посёлок берёт названия домов и жителей своей страны, тема — шрифты под письменность.

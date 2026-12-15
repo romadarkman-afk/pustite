@@ -1699,19 +1699,18 @@ static func _foot_shadow() -> Texture2D:
 
 
 ## Тень, кольцо «Вы» и надгробие — на земле, в общем порядке по глубине.
+const MEMORIAL := preload("res://assets/village/realistic/prop_graves.png")
+
+
 func _draw() -> void:
 	if state == State.GONE:
 		return
 	var shadow_alpha := lerpf(0.15, 0.25, night)
 	draw_texture_rect(_foot_shadow(), Rect2(-23, -5, 46, 15), false, Color(1, 1, 1, shadow_alpha))
 	if state == State.DEAD:
-		# надгробие: пухлый камень с крестом и травой
-		var k := Art.INK
-		Art.shape(self, Art.rrect(Rect2(-13, -30, 26, 30), 12), Color("9a9aa8"), k, 2.6)
-		draw_line(Vector2(0, -24), Vector2(0, -8), Color(k, 0.7), 2.6, true)
-		draw_line(Vector2(-6, -18), Vector2(6, -18), Color(k, 0.7), 2.6, true)
-		for gx in [-12.0, -6.0, 7.0, 12.0]:
-			draw_line(Vector2(gx, 0), Vector2(gx - 2, -6), Color("6aa04e"), 1.8, true)
+		# Центральный камень из группы у кладбища.
+		var tint := Color.WHITE.lerp(Color("8393af"), night)
+		draw_texture_rect_region(MEMORIAL, Rect2(-11, -34, 22, 36), Rect2(151, 0, 150, 247), tint)
 	if highlight and state != State.DEAD:
 		var p := 0.5 + 0.5 * sin(_t * 4.0)
 		var ring := _ellipse(Vector2(0, 2), Vector2(24.0 + 4.0 * p, 8.0 + 1.5 * p), 26)
