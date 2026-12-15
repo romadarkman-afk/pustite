@@ -256,7 +256,6 @@ const REAL_SWAY := 1.0         ## таз уходит вбок над опорн
 const REAL_LEAN := 0.04        ## наклон верха вперёд на ходу, рад
 const REAL_ARM_SWING := Vector2(6.0, 2.4) ## ход кисти у фигур на процедурном риге
 const WALK_SPEED := 70.0    ## единиц посёлка в секунду: шаг взрослого, 1 единица около 2 см
-const SOLDIER_RUN_MIN_SPEED := 34.0 ## солдатский цикл шага включается только при быстром перемещении
 
 
 func setup(name: String, l: LookDef, player: bool) -> void:
@@ -1255,6 +1254,7 @@ func _face_route(offset: Vector2) -> void:
 	var previous_face := _face
 	_view = new_view
 	_face = side
+	body.scale = Vector2(_face, 1.0)
 	_gait_frame = -1
 	var next_texture := _active_texture()
 	var image_changed := previous_texture != next_texture or previous_face != side
@@ -1348,14 +1348,22 @@ func die() -> void:
 		return
 	if _tw != null:
 		_tw.kill()
+	_route_active = false
+	_route_speed = 0.0
+	_turn_from_texture = null
+	_walk_weight = 0.0
+	_gait_frame = -1
+	set_working(false)
 	state = State.DEAD
+	body.queue_redraw()
 	if Juice.instant:
 		body.visible = false
 		_redraw()
 		return
-	_tw = create_tween().set_parallel(true)
-	_tw.tween_property(body, "scale", Vector2(_face * 1.25, 0.05), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tw.tween_property(body, "modulate:a", 0.0, 0.55)
+	_tw = create_tween()
+	_tw.tween_property(body, "rotation", -0.10 * _face, 0.12).set_trans(Tween.TRANS_SINE)
+	_tw.tween_property(body, "rotation", 1.42 * _face, 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_tw.parallel().tween_property(body, "modulate:a", 0.0, 0.34).set_delay(0.20)
 	_tw.chain().tween_callback(func() -> void:
 		body.visible = false
 		_redraw())
@@ -1462,6 +1470,7 @@ func restore_alive(target: Vector2) -> void:
 	if body != null:
 		body.visible = true
 		body.modulate.a = 1.0
+		body.rotation = 0.0
 		body.position = Vector2.ZERO
 		body.scale = Vector2(_face, 1.0)
 		body.queue_redraw()
@@ -1519,8 +1528,7 @@ func _process(delta: float) -> void:
 		_walk = fmod(_walk + travelled / _gait_span, 1.0)
 		if previous_foot != floori(_walk * 2.0) and get_parent() is Crowd:
 			(get_parent() as Crowd).play_footfall(self)
-		var suitable_speed: bool = sprite_id != GUEST_SPRITES.soldier or _route_speed >= SOLDIER_RUN_MIN_SPEED
-		if suitable_speed and _has_gait(sprite_id, _view):
+		if _has_gait(sprite_id, _view):
 			next_frame = floori(_walk * GAIT_FRAMES)
 	if next_frame != _gait_frame:
 		_gait_frame = next_frame
@@ -1580,9 +1588,8 @@ func _process(delta: float) -> void:
 				_anim_step(delta)
 			elif fidget != "":
 				_anim_step(delta)
-			var s := sin(_t * 1.7 + _phase)
-			var breath_size := 0.0055
-			body.scale = Vector2(_face, 1.0 + breath_size * s)
+			# Дыхание уже рассчитано для грудной клетки в _rig_step.
+			body.scale = Vector2(_face, 1.0)
 			var chill_speed := 2.4
 			var sway_size := 0.22 if cold else 0.10
 			body.position = Vector2(sin(_t * chill_speed + _phase) * sway_size, 0.0)
@@ -1944,7 +1951,9 @@ static func _is_realistic_sprite(tex: Texture2D) -> bool:
 ## Во время бега тело берётся из покадрового атласа. Верх выбранного костюма
 ## накладывается отдельной областью исходного спрайта, без деформации всей фигуры.
 func _draw_hat_gait_frame(gait: Texture2D, costume: Texture2D, h: float, w: float, alpha: float = 1.0) -> void:
-	_draw_gait_frame(gait, h, w, alpha)
+	# Запас под шапку относится только к головному убору.
+	var frame_height := FIG_TOP * (look.height if look != null else 1.0) * 0.97
+	_draw_gait_frame(gait, frame_height, frame_height * gait.get_width() / gait.get_height(), alpha)
 	if costume == null:
 		return
 	var source_size := costume.get_size()
@@ -2006,7 +2015,9 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 		return
 	var info := _rig_info_cur
 	var legs_k := float(info.get("legs", 0.0))
-	var walking := _walk_weight
+	# При остановке после покадровой ходьбы не накладываем остаток
+	# процедурного шага на стоящую фигуру.
+	var walking := 0.0 if _has_gait(sprite_id, _view) and not door_portrait else _walk_weight
 	var idle := 1.0 - walking
 	var phase := _walk * TAU
 	var left := FolkMotion.foot(_walk, _gait_span)
