@@ -29,7 +29,8 @@
         "title_key": "camp.a1c2.title", "synopsis_key": "camp.a1c2.desc", "base_map": "default",
         "weather_profile": "peat_smoke", "ambient_color_night": "#171C26", "light_color_warm": "#FF9A42",
         "visuals": {
-          "ground_day": "res://assets/village/ground_a1c2_burnt.png", "ground_night": "res://assets/village/ground_a1c2_burnt.png",
+          "ground_day": "res://assets/village/ground_pochinok.png", "ground_night": "res://assets/village/ground_pochinok.png",
+          "water_mask": "res://assets/village/water_pochinok.svg",
           "sky_day": "res://assets/village/sky_day.jpg", "sky_dusk": "res://assets/village/sky_dusk.jpg", "sky_night": "res://assets/village/sky_night.jpg",
           "treeline_day": "res://assets/village/treeline_day.png", "treeline_night": "res://assets/village/treeline_night.png"
         },

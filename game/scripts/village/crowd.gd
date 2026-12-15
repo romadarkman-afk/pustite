@@ -211,7 +211,7 @@ func _any_spot(out: Array[Vector2], widths: Array[float], i: int, w: float, obs:
 	var best := Vector2.INF
 	var best_d := INF
 	var y := c.y - r.y
-	while y <= minf(c.y + r.y, VillageView.BAND.end.y - 30.0):
+	while y <= minf(c.y + r.y, view.def.camera_band.end.y - 30.0):
 		var x := VillageView.SAFE_X.x + w * 0.5
 		while x <= VillageView.SAFE_X.y - w * 0.5:
 			var p := Vector2(x, y)
@@ -284,11 +284,11 @@ func _roomiest_spot(out: Array[Vector2], widths: Array[float], i: int, obs: Arra
 	var best_gap := -1.0
 	var best_bad := INF
 	var best_real := INF
-	var top_limit := VillageView.BAND.position.y + VillagerFigure.FIG_TOP * 1.1 + 4.0
+	var top_limit := view.def.camera_band.position.y + VillagerFigure.FIG_TOP * 1.1 + 4.0
 	for stretch: float in [1.0, 1.4, 1.8]:
 		var r := view.def.square_radii * Vector2(1.1, 1.3) * stretch
 		var y := maxf(c.y - r.y, top_limit)
-		while y <= minf(c.y + r.y, VillageView.BAND.end.y - 30.0):
+		while y <= minf(c.y + r.y, view.def.camera_band.end.y - 30.0):
 			var x := VillageView.SAFE_X.x + 30.0
 			while x <= VillageView.SAFE_X.y - 30.0:
 				var p := Vector2(x, y)
@@ -314,8 +314,8 @@ func _roomiest_spot(out: Array[Vector2], widths: Array[float], i: int, obs: Arra
 func _collision_free_spot(out: Array[Vector2], widths: Array[float], i: int, width: float, obs: Array[Rect2], walls: Array[Rect2]) -> Vector2:
 	var center := view.def.square_center
 	var radii := view.def.square_radii * Vector2(1.35, 1.45)
-	var top := VillageView.BAND.position.y + VillagerFigure.FIG_TOP * VillagerFigure.LOOK_HEIGHT_MAX + 8.0
-	var bottom := VillageView.BAND.end.y - 30.0
+	var top := view.def.camera_band.position.y + VillagerFigure.FIG_TOP * VillagerFigure.LOOK_HEIGHT_MAX + 8.0
+	var bottom := view.def.camera_band.end.y - 30.0
 	var best := Vector2.INF
 	var best_cost := INF
 	for y in range(roundi(top), roundi(bottom) + 1, 10):
@@ -352,6 +352,10 @@ func _spot_ok(p: Vector2, w: float, obs: Array[Rect2], walls: Array[Rect2]) -> b
 func layout_day(widths: Array[float], heights: Array[float] = []) -> Array[Vector2]:
 	_layout_heights = heights
 	var walls := _walk_walls()
+	if not view.def.gathering_spots.is_empty():
+		var gathering := _gathering_layout(widths, walls)
+		if gathering.size() == widths.size():
+			return gathering
 	if view.def.presentation_id == "monastery_infirmary_yard" and widths.size() <= 9:
 		var infirmary_yard := _layout_infirmary_yard(widths, walls)
 		if not infirmary_yard.is_empty():
@@ -362,6 +366,39 @@ func layout_day(widths: Array[float], heights: Array[float] = []) -> Array[Vecto
 		if p.y < back_y - 0.5:        # кто-то попал в запасной третий ряд — пробуем ряды пошире
 			return _layout_day(widths, true, walls)
 	return strict
+
+
+func _gathering_layout(widths: Array[float], walls: Array[Rect2]) -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	var reserved := obstacles(false)
+	for job in view.def.jobs:
+		reserved.append(Rect2(JobLayer.station_anchor(job) - Vector2(22, 38), Vector2(44, 44)))
+	var slots := view.def.gathering_spots
+	for i in widths.size():
+		var ideal := slots[i % slots.size()]
+		var best := Vector2.INF
+		# Сдвигаем только занятую позицию, сохраняя остальные группы.
+		for radius in range(0, 241, 12):
+			for step in (1 if radius == 0 else 16):
+				var p := ideal + Vector2.RIGHT.rotated(TAU * step / 16.0) * radius
+				if p.x < 72 or p.x > 648 or p.y < view.def.square_center.y - 180 or p.y > view.def.camera_band.end.y - 40:
+					continue
+				var shape := _body_box(p, i == 0, _h(i)).grow(6.0)
+				if not _free(shape, reserved) or _hidden(p, true) or _point_in_walls(p, walls):
+					continue
+				if _conflicts(p, widths[i], result, widths, i) > 0:
+					continue
+				best = p
+				break
+			if best.is_finite():
+				break
+		if not best.is_finite():
+			return []
+		result.append(best)
+		reserved.append(_body_box(best, i == 0, _h(i)).grow(10.0))
+	return result
+
+
 func _layout_infirmary_yard(widths: Array[float], walls: Array[Rect2]) -> Array[Vector2]:
 	# Свободные места вокруг трёх дорожек, а не два ряда перед камерой.
 	var authored := [Vector2(195, 340), Vector2(285, 320), Vector2(480, 335),
@@ -487,8 +524,8 @@ func _layout_day(widths: Array[float], wide: bool, walls: Array[Rect2]) -> Array
 ## Последний предохранитель: если дома заняли привычные ряды, ищем точку внутри видимого поля.
 ## Житель не должен пропасть в фасаде из-за неудачной раскладки.
 func _visible_fallback_spot(center: Vector2, width: float, walls: Array[Rect2], obs: Array[Rect2]) -> Vector2:
-	var top := VillageView.BAND.position.y + VillagerFigure.FIG_TOP * VillagerFigure.LOOK_HEIGHT_MAX + 8.0
-	var bottom := VillageView.BAND.end.y - 30.0
+	var top := view.def.camera_band.position.y + VillagerFigure.FIG_TOP * VillagerFigure.LOOK_HEIGHT_MAX + 8.0
+	var bottom := view.def.camera_band.end.y - 30.0
 	var best := Vector2.INF
 	var best_cost := INF
 	for y in range(roundi(top), roundi(bottom), 8):
@@ -549,7 +586,7 @@ func _door_rows(house: int, n: int, per_row: int, avoid: Array[Rect2]) -> Array[
 	var front := h.pos.y > c.y
 	var out: Array[Vector2] = []
 	var row := 0
-	var band := VillageView.BAND
+	var band := view.def.camera_band
 	while out.size() < n and row < 8:
 		var xs: Array[float] = []
 		for col in range(per_row):

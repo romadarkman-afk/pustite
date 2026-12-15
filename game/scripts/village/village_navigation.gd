@@ -65,7 +65,7 @@ func setup(view: VillageView) -> void:
 	_graph = null
 	_water = view.water_image()
 	_water_rect = view.def.ground_rect
-	_bounds = LIMITS.intersection(view.def.ground_rect.grow(-3.0))
+	_bounds = view.def.walk_bounds.intersection(view.def.ground_rect.grow(-3.0))
 	if view.def.rails_y >= 0.0:
 		_bounds.end.y = minf(_bounds.end.y, view.def.rails_y - 8.0)
 	var house_id := 0

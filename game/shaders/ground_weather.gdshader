@@ -1,4 +1,5 @@
 shader_type canvas_item;
+#include "res://shaders/terrain_uv.gdshaderinc"
 // Вода, сырость и снег на земле. Булыжник на протоптанной площади остаётся виден.
 
 uniform sampler2D snow_tex : repeat_enable, filter_linear_mipmap;
@@ -9,6 +10,7 @@ uniform float river_strength = 0.0;
 uniform float rain = 0.0;
 uniform float wind = 0.0;
 uniform vec2 flow_direction = vec2(0.12, 1.0);
+uniform vec2 draw_size = vec2(880.0, 1218.0);
 uniform vec2 area_size = vec2(816.0, 609.0);
 uniform vec4 square_area = vec4(420.0, 350.0, 235.0, 92.0);
 uniform float tile_px = 420.0;
@@ -31,18 +33,20 @@ float hash21(vec2 p) {
 }
 
 void fragment() {
-	vec2 pos = UV * area_size;
+	vec2 pos = UV * draw_size - vec2(32.0, 0.0);
+	vec2 local_uv = pos / area_size;
+	vec2 ground_uv = terrain_uv(local_uv);
 
-	vec3 g = texture(ground_tex, UV).rgb;
+	vec3 g = texture(ground_tex, ground_uv).rgb;
 	float lum = dot(g, vec3(0.3, 0.59, 0.11));
-	float water_masked = texture(water_mask, UV).r;
+	float water_masked = texture(water_mask, ground_uv).r;
 	float ground_only = 1.0 - smoothstep(0.34, 0.62, water_masked);
 	float field = texture(mask_tex, pos / 270.0).r * 0.55
 		+ texture(mask_tex, pos / 79.0 + vec2(0.37, 0.52)).r * 0.31
 		+ texture(mask_tex, pos / 28.0).r * 0.14;
 	float edge_of_square = length((pos - square_area.xy) / max(square_area.zw, vec2(1.0)));
 	float drift = smoothstep(0.36 - cover * 0.04, 0.73 - cover * 0.09, field);
-	float open_ground = smoothstep(0.14, 0.39, UV.y);
+	float open_ground = smoothstep(0.14, 0.39, local_uv.y);
 	float clear_square = mix(0.40, 1.0, smoothstep(0.50, 1.50, edge_of_square));
 	float accumulation = 0.18 + 0.68 * drift;
 	float a_snow = clamp(cover * accumulation * clear_square * open_ground * ground_only, 0.0, 0.79);
@@ -123,7 +127,7 @@ void fragment() {
 			out_a = min(1.0, out_a + light);
 		}
 	}
-	float far_depth = 1.0 - smoothstep(0.22, 0.96, UV.y);
+	float far_depth = 1.0 - smoothstep(0.22, 0.96, local_uv.y);
 	float atmospheric_fog = fog_amount * (0.06 + 0.48 * pow(far_depth, 1.25));
 	col = mix(col, fog_tint.rgb, atmospheric_fog);
 	COLOR = vec4(col, out_a);

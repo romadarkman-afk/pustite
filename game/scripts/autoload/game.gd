@@ -99,11 +99,15 @@ func start(cfg: GameConfig, daily_date: String = "", chapter_data: Dictionary = 
 	m = Match.new()
 	director = Director.new()
 	daily = daily_date
-	if varied_solo_map and daily_date.is_empty() and chapter_data.is_empty():
-		var map_id := Campaign.solo_map(Save.solo_last_map)
-		m.village = load(Campaign.MAPS[map_id]) as VillageDef
-		Save.solo_last_map = map_id
-		Save.flush()
+	if daily_date.is_empty() and chapter_data.is_empty():
+		var map_id := Campaign.solo_map(Save.solo_last_map) if varied_solo_map else "default"
+		if map_id == "default" and Weather.enabled and Weather.current_season() == Weather.Season.WINTER:
+			m.village = load("res://config/village_winter_yard.tres") as VillageDef
+		else:
+			m.village = load(Campaign.MAPS[map_id]) as VillageDef
+		if varied_solo_map:
+			Save.solo_last_map = map_id
+			Save.flush()
 	if daily != "":
 		m.rule = Challenge.rule_for(daily)
 	if not chapter.is_empty():

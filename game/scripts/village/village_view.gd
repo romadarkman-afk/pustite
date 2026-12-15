@@ -18,7 +18,6 @@ const SELECTED_OCCLUSION_ALPHA := 0.72    ## фасад остаётся вид�
 const OCCLUSION_ALPHA := 0.80             ## непрозрачность обычного фасада с жителем за ним
 static var _shadow_outline_cache: Dictionary = {}
 static var _water_cache: Dictionary = {}   ## земля -> Image маски воды или null
-static var _ground_extension_cache: Dictionary = {} ## нижняя кромка земли для продолжения карты под интерфейсом
 
 signal night_changed(value: float)
 
@@ -390,21 +389,25 @@ func frame_to(rect: Rect2, vp_w: float, dur: float, zoom: float = 1.0, focus_x: 
 		_branches.queue_redraw()
 	var camera_rect := rect
 	camera_rect.size.y = maxf(1.0, rect.size.y - maxf(0.0, covered_bottom))
-	var fit_scale := maxf(0.01, camera_rect.size.y / BAND.size.y)
+	var band := def.camera_band if def != null else BAND
+	var fit_scale := maxf(0.01, camera_rect.size.y / band.size.y)
 	var scale_floor := minf(0.5, fit_scale)
 	var base := minf(vp_w / (LOGICAL.x * SIDE_VISIBLE), fit_scale)
 	var s := clampf(base * zoom, scale_floor, fit_scale)
-	var sky_share := SKY_SHARE
+	if reserve_speech_space:
+		var day_scale := minf(vp_w / 530.0, camera_rect.size.y / 680.0)
+		s = minf(fit_scale, maxf(s, day_scale))
+	var sky_share := 0.34 if reserve_speech_space else SKY_SHARE
 	if reserve_speech_space and is_instance_valid(follow):
 		var height: float = follow.look.height if follow.look != null else 1.0
 		var head := follow.position.y - VillagerFigure.FIG_TOP * height
-		var extra_y := camera_rect.size.y - BAND.size.y * s
+		var extra_y := camera_rect.size.y - band.size.y * s
 		if extra_y > 0.0:
-			var share_for_head := (BUBBLE_HEADROOM - (head - BAND.position.y) * s) / extra_y
-			sky_share = clampf(share_for_head, SKY_SHARE, 0.43)
+			var share_for_head := (BUBBLE_HEADROOM - (head - band.position.y) * s) / extra_y
+			sky_share = clampf(share_for_head, sky_share, 0.43)
 	if zoom > 1.0:
 		# приближенная камера не показывает пустоту за краями посёлка: посёлок (с запасом 18 ед. с каждой стороны) не уже экрана
-		s = maxf(s, minf(camera_rect.size.y / BAND.size.y, vp_w / (LOGICAL.x + 36.0)))
+		s = maxf(s, minf(camera_rect.size.y / band.size.y, vp_w / (LOGICAL.x + 36.0)))
 	_vp_w = vp_w
 	_ground_cover_scale = minf(scale.x if scale.x > 0.01 else s, s)
 	_surface.queue_redraw()
@@ -422,8 +425,8 @@ func frame_to(rect: Rect2, vp_w: float, dur: float, zoom: float = 1.0, focus_x: 
 		cam_x = LOGICAL.x * 0.5
 	_apply_parallax()
 	# Полоса с домами остаётся в поле, лишняя высота делится между небом и передним планом.
-	var extra := maxf(0.0, camera_rect.size.y - BAND.size.y * s)
-	var target := Vector2(vp_w * 0.5 - cam_x * s, camera_rect.position.y + extra * sky_share - BAND.position.y * s)
+	var extra := maxf(0.0, camera_rect.size.y - band.size.y * s)
+	var target := Vector2(vp_w * 0.5 - cam_x * s, camera_rect.position.y + extra * sky_share - band.position.y * s)
 	if _tw_frame != null:
 		_tw_frame.kill()
 	if dur <= 0.0:
@@ -482,24 +485,6 @@ func ground_draw_bottom_local() -> float:
 	return maxf(def.ground_rect.end.y, to_local(Vector2(0.0, get_viewport_rect().end.y)).y)
 
 
-func _ground_extension_strips(tex: Texture2D, world_height: float) -> Array[Texture2D]:
-	var strips: Array[Texture2D] = []
-	if tex == null or world_height <= 0.0:
-		return strips
-	var key := "%d:%d" % [tex.get_instance_id(), roundi(world_height)]
-	if _ground_extension_cache.has(key):
-		return _ground_extension_cache[key]
-	var source := tex.get_image()
-	if source == null or source.is_empty():
-		return strips
-	var strip_height := clampi(roundi(world_height / maxf(def.ground_rect.size.y, 1.0) * source.get_height()), 1, source.get_height())
-	var strip := source.get_region(Rect2i(0, source.get_height() - strip_height, source.get_width(), strip_height))
-	var reflected := strip.duplicate() as Image
-	reflected.flip_y()
-	strips.append(ImageTexture.create_from_image(reflected))
-	strips.append(ImageTexture.create_from_image(strip))
-	_ground_extension_cache[key] = strips
-	return strips
 
 
 ## Центр кадра не уводит камеру за края посёлка.
@@ -851,7 +836,8 @@ func lights_total() -> int:
 
 
 func band_global_rect() -> Rect2:
-	return Rect2(to_global(BAND.position), BAND.size * scale)
+	var band := def.camera_band if def != null else BAND
+	return Rect2(to_global(band.position), band.size * scale)
 
 
 func _process(delta: float) -> void:
@@ -1389,6 +1375,8 @@ func _load_art() -> void:
 	var mask_base := ART_DIR + "water_" + def.ground
 	var suffix := "_photo.png" if _photo_ground else ("_painted.png" if _ground_is_composite else "_real.png")
 	var mask_path := mask_base + suffix
+	if def.ground == "ground_winter_yard":
+		mask_path = mask_base + "_photo.svg"
 	water_mask_path = mask_path if ResourceLoader.exists(mask_path) else (mask_base + ".png" if ResourceLoader.exists(mask_base + ".png") else "")
 	var chapter_water_mask := String(chapter_visuals.get("water_mask", ""))
 	if not chapter_water_mask.is_empty() and ResourceLoader.exists(chapter_water_mask):
@@ -1419,6 +1407,8 @@ func _load_art() -> void:
 
 
 static func ground_photo_path(ground: String) -> String:
+	if ground == "ground_winter_yard":
+		return ART_DIR + "ground_winter_yard.png"
 	if ground == "ground_monastery" and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_monastery_day.png") and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_monastery_night.png"):
 		return ""
 	if ground == "ground_station" and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_station_day.png") and ResourceLoader.exists(REALISTIC_ART_DIR + "ground_station_night.png"):
@@ -1429,6 +1419,8 @@ static func ground_photo_path(ground: String) -> String:
 ## Дома слева от площади смотрят дверью вправо, к площади: картинку отражаем.
 ## Гараж тоже отражён: так он уходит влево от двери и не закрывает поленницу.
 func _flip(h: HouseDef) -> bool:
+	if h.art.begins_with("a1c2_"):
+		return h.pos.x > def.square_center.x + 80.0
 	return h.pos.x < def.square_center.x - 20.0 or h.kind == HouseDef.Kind.GARAGE
 
 
@@ -1635,7 +1627,7 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 	if state != 2 and lit > 0.0 and night_tex != null:
 		_blit(ci, night_tex, r, flip, Color(1, 1, 1, lit * (1.0 if state == 1 else 0.85)))
 	if snow_cover > 0.02:
-		_draw_roof_snow(ci, r, flip, String(a[0]).trim_prefix("maps/"), n)
+		_draw_roof_snow(ci, r, flip, String(a[0]), n)
 	if h.kind == HouseDef.Kind.BARN:
 		_draw_barn_shutter(ci, r, flip, n)
 	var dr := door_rect(h)
@@ -1648,41 +1640,28 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 ## Текстурированное снежное покрытие лежит только на верхних скатах спрайта.
 ## Текстура земли даёт естественную зернистость, а прозрачность зависит от накопления снега.
 func _draw_roof_snow(ci: CanvasItem, r: Rect2, flip: bool, art_key: String, n: float) -> void:
-	var profile: Array = ROOF_SNOW_PROFILES.get(art_key, [])
+	var profile: Array = ROOF_SNOW_PROFILES.get(art_key.trim_prefix("maps/"), [])
 	if profile.is_empty():
 		return
 	if _snow_roof_texture == null:
 		_snow_roof_texture = load(SNOW_ROOF_TEXTURE) as Texture2D
 	if _snow_roof_texture == null:
 		return
-	var amount := clampf(snow_cover * 0.84, 0.0, 0.82)
+	(ci as VillageProp).snow_pass(_snow_roof_texture)
+	var amount := clampf(snow_cover, 0.0, 0.92)
 	var snow_tint := Color(0.94, 0.97, 1.0, amount).lerp(Color(0.68, 0.77, 0.94, amount), n * 0.45)
 	for surface: Array in profile:
 		if surface.size() < 3:
 			continue
 		var points := PackedVector2Array()
 		var uvs := PackedVector2Array()
-		var low := Vector2.ONE
-		var high := Vector2.ZERO
-		for uv: Vector2 in surface:
-			low.x = minf(low.x, uv.x)
-			low.y = minf(low.y, uv.y)
-			high.x = maxf(high.x, uv.x)
-			high.y = maxf(high.y, uv.y)
 		for uv: Vector2 in surface:
 			var mirrored_x := 1.0 - uv.x if flip else uv.x
 			# VillageProp уже сдвигает свой холст через draw_set_transform(-position).
 			# Оставляем мировые координаты дома, как в _blit и остальных слоях.
 			points.append(r.position + Vector2(mirrored_x * r.size.x, uv.y * r.size.y))
-			uvs.append(Vector2((uv.x - low.x) / maxf(high.x - low.x, 0.001),
-				(uv.y - low.y) / maxf(high.y - low.y, 0.001)))
-		# Древесина и форма скатов остаются видны сквозь снежный слой.
-		var base := snow_tint
-		base.a *= 0.48
-		ci.draw_colored_polygon(points, base)
-		var textured := snow_tint
-		textured.a *= 0.38
-		ci.draw_polygon(points, PackedColorArray([textured]), uvs, _snow_roof_texture)
+			uvs.append(uv + Vector2(2, 0))
+		ci.draw_polygon(points, PackedColorArray([snow_tint]), uvs, _tex[art_key + "_day"])
 
 
 ## Дверь, оставленная открытой после изгнания: створка покачивается, от порыва ветра распахивается шире.
@@ -2031,6 +2010,15 @@ func _paint_fence(ci: CanvasItem, row: Vector2) -> void:
 	var flip := row.x >= def.square_center.x
 	_cast_shadow(ci, tex, r, flip, Vector2(row.x, row.y - r.size.y * 0.1), n, 0.8)
 	_blit(ci, tex, r, flip, _night_mod(n))
+	if snow_cover > 0.02:
+		if _snow_roof_texture == null:
+			_snow_roof_texture = load(SNOW_ROOF_TEXTURE) as Texture2D
+		(ci as VillageProp).snow_pass(_snow_roof_texture)
+		var left := 5.0 if flip else 4.0
+		var right := 4.0 if flip else 5.0
+		var tint := Color(_night_mod(n), snow_cover)
+		ci.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]),
+			PackedColorArray([tint]), PackedVector2Array([Vector2(left, 0), Vector2(right, 0), Vector2(right, 1), Vector2(left, 1)]), tex)
 
 
 ## Окна загораются по одному: у каждого дома свой порог «ночи». Убежища — раньше.
@@ -2468,26 +2456,17 @@ class GroundSurface extends Node2D:
 		_shader.set_shader_parameter("fog_tint", tint)
 
 	func _draw_surface(tex: Texture2D, bounds: Rect2, cover: Rect2, grade: Color, draw_bottom: float) -> void:
-		draw_texture_rect(tex, bounds, false, grade)
-		var pixels := tex.get_size()
-		var extra := bounds.position.x - cover.position.x
-		if extra > 0.1:
-			var left := Rect2(cover.position, Vector2(extra + 1.0, bounds.size.y))
-			var right := Rect2(Vector2(bounds.end.x - 1.0, bounds.position.y), left.size)
-			draw_texture_rect_region(tex, left, Rect2(0.0, 0.0, 1.0, pixels.y), grade, false, false)
-			draw_texture_rect_region(tex, right, Rect2(pixels.x - 1.0, 0.0, 1.0, pixels.y), grade, false, false)
-		var extension := draw_bottom - bounds.end.y
-		if extension > 1.0:
-			var tile_world := minf(112.0, bounds.size.y * 0.20)
-			var strips := view._ground_extension_strips(tex, tile_world)
-			if strips.size() == 2:
-				var y := bounds.end.y - 0.5
-				var tile := 0
-				while y < draw_bottom:
-					var height := minf(tile_world, draw_bottom - y + 0.5)
-					draw_texture_rect(strips[tile % 2], Rect2(cover.position.x, y, cover.size.x, height), false, grade)
-					y += height
-					tile += 1
+		# Единые UV по всей поверхности сохраняют привязку берега к маске.
+		var left := minf(cover.position.x, bounds.position.x - 32.0)
+		var right := maxf(cover.end.x, bounds.end.x + 32.0)
+		var bottom := maxf(draw_bottom, bounds.end.y) + 32.0
+		var quad := PackedVector2Array([Vector2(left, bounds.position.y), Vector2(right, bounds.position.y),
+			Vector2(right, bottom), Vector2(left, bottom)])
+		var uv := PackedVector2Array()
+		for p in quad:
+			uv.append((p - bounds.position) / bounds.size)
+		draw_polygon(quad, PackedColorArray([grade]), uv, tex)
+
 class Backdrop extends Node2D:
 	const ZOOM_LIMIT := 2.5
 	const SKY_W := 1150.0

@@ -91,6 +91,10 @@ func bound_ground() -> Texture2D:
 
 
 func _set_landscape_size() -> void:
+	# Маска воды остаётся в координатах земли при расширении слоя осадков.
+	_rect.position = area_rect.position - Vector2(32, 0)
+	_rect.size = area_rect.size + Vector2(64, area_rect.size.y)
+	_mat.set_shader_parameter("draw_size", _rect.size)
 	var center := view.def.square_center - area_rect.position
 	var radii := view.def.square_radii
 	_mat.set_shader_parameter("area_size", area_rect.size)
@@ -157,7 +161,7 @@ func update_state(s: Dictionary, night: float) -> void:
 			wet = clampf(float(s.get("power", 0.0)) * 1.6, 0.0, 1.0)
 		elif active:
 			wet = clampf(float(s.get("fog", 0.0)) * 0.35, 0.0, 0.5) + (0.35 if int(s.get("season", 0)) == Weather.Season.SPRING else 0.0)
-		_mat.set_shader_parameter("cover", cover)
+		_mat.set_shader_parameter("cover", 0.0 if view.def.ground == "ground_winter_yard" else cover)
 		_mat.set_shader_parameter("wet", wet)
 		_mat.set_shader_parameter("rain", float(s.get("power", 0.0)) if rain else 0.0)
 		_mat.set_shader_parameter("wind", float(s.get("wind", 0.0)) if active else 0.0)

@@ -10,6 +10,9 @@ extends Resource
 @export var well: Vector2 = Vector2(360, 372)
 @export var square_center: Vector2 = Vector2(360, 380)
 @export var square_radii: Vector2 = Vector2(235, 92)
+@export var gathering_spots := PackedVector2Array()
+@export var walk_bounds := Rect2(20, 152, 680, 435)
+@export var camera_band := Rect2(0, 120, 720, 400)
 @export var river: bool = true
 ## Земля: картинки assets/village/<ground>_day.jpg и _night.jpg и куда они ложатся на поле.
 @export var ground: String = "ground"

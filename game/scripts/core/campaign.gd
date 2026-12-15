@@ -290,8 +290,45 @@ static func village_for_chapter(id: String) -> VillageDef:
 	if not landmark.is_empty():
 		out.props.append(landmark.duplicate(true))
 	out.presentation_id = String(world.get("location_id", id))
+	if id == "a1c2":
+		_layout_pochinok(out)
 	out.lamp_color = Color.from_string(String(world.get("light_color_warm", "#FFBD69")), base.lamp_color)
 	return out
+
+
+static func _layout_pochinok(yard: VillageDef) -> void:
+	yard.ground_rect = Rect2(-44, -15, 840, 980)
+	yard.camera_band = Rect2(0, 54, 720, 704)
+	yard.walk_bounds = Rect2(22, 217, 678, 534)
+	yard.square_center = Vector2(360, 488)
+	yard.square_radii = Vector2(274, 152)
+	yard.decor.clear()
+	# Слева пасека, справа смолокурня. Овин стоит в глубине за развилкой.
+	var doors := [Vector2(242, 352), Vector2(513, 333), Vector2(412, 192),
+		Vector2(227, 727), Vector2(555, 721)]
+	for i in yard.shelters.size():
+		var house := yard.shelters[i]
+		house.pos = doors[i]
+		# У всех пяти листов соотношение сторон 3:2, вход нарисован справа.
+		var aperture := 92.0 if i != 2 else 88.0
+		house.art_w = aperture * 1.5 / (house.art_door.size.y * house.size.x)
+	yard.well = Vector2(285, 468)
+	yard.lamps = PackedVector2Array([Vector2(271, 383), Vector2(540, 418), Vector2(481, 685)])
+	yard.fences = PackedVector2Array([Vector2(212, 755), Vector2(547, 761)])
+	yard.props = [{"id": "prop_stump_axe", "pos": Vector2(558, 515), "w": 46.0},
+		{"id": "prop_bench", "pos": Vector2(82, 398), "w": 68.0}]
+	yard.box_spots = PackedVector2Array([Vector2(115, 498), Vector2(430, 578), Vector2(640, 456)])
+	yard.gathering_spots = PackedVector2Array([Vector2(355, 633), Vector2(426, 398),
+		Vector2(182, 483), Vector2(467, 562), Vector2(345, 342), Vector2(235, 555),
+		Vector2(501, 463), Vector2(385, 497)])
+	var jobs: Array[JobDef] = []
+	var points := {JobDef.Kind.WATER: Vector2(316, 496), JobDef.Kind.WOOD: Vector2(576, 548),
+		JobDef.Kind.LAMP: Vector2(559, 439), JobDef.Kind.FISH: Vector2(53, 460)}
+	for source in yard.jobs:
+		var job := source.duplicate() as JobDef
+		job.pos = points.get(job.kind, source.pos)
+		jobs.append(job)
+	yard.jobs = jobs
 
 
 static func _chapter_catalog() -> Dictionary:

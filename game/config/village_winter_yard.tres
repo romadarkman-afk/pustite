@@ -1,0 +1,103 @@
+[gd_resource type="Resource" script_class="VillageDef" load_steps=15 format=3]
+
+[ext_resource type="Script" path="res://scripts/village/village_def.gd" id="1_village"]
+[ext_resource type="Script" path="res://scripts/village/house_def.gd" id="2_house"]
+[ext_resource type="Script" path="res://scripts/village/job_def.gd" id="3_job"]
+
+[sub_resource type="Resource" id="house_0"]
+script = ExtResource("2_house")
+title = "Дом у реки"
+kind = 0
+pos = Vector2(205, 334)
+size = Vector2(136, 92)
+
+[sub_resource type="Resource" id="house_1"]
+script = ExtResource("2_house")
+title = "Сарай"
+kind = 1
+pos = Vector2(533, 326)
+size = Vector2(170, 100)
+
+[sub_resource type="Resource" id="house_2"]
+script = ExtResource("2_house")
+title = "Церковь"
+kind = 2
+pos = Vector2(353, 241)
+size = Vector2(114, 104)
+
+[sub_resource type="Resource" id="house_3"]
+script = ExtResource("2_house")
+title = "Погреб"
+kind = 3
+pos = Vector2(179, 676)
+size = Vector2(142, 58)
+
+[sub_resource type="Resource" id="house_4"]
+script = ExtResource("2_house")
+title = "Гараж"
+kind = 4
+pos = Vector2(637, 710)
+size = Vector2(188, 72)
+
+[sub_resource type="Resource" id="job_water"]
+script = ExtResource("3_job")
+id = &"water"
+title = "Натаскать воды"
+place = "у колодца"
+done_line = "Воды до утра хватит."
+kind = 0
+pos = Vector2(335, 495)
+portions = 3
+work_sec = 3.0
+
+[sub_resource type="Resource" id="job_wood"]
+script = ExtResource("3_job")
+id = &"wood"
+title = "Нарубить дров"
+place = "у поленницы"
+done_line = "Дров на всю ночь."
+kind = 1
+pos = Vector2(491, 512)
+portions = 2
+work_sec = 3.5
+
+[sub_resource type="Resource" id="job_lamp"]
+script = ExtResource("3_job")
+id = &"lamp"
+title = "Заправить фонари"
+place = "у фонаря"
+done_line = "Фонари заправлены."
+kind = 2
+pos = Vector2(539, 422)
+portions = 2
+work_sec = 3.0
+
+[sub_resource type="Resource" id="job_fish"]
+script = ExtResource("3_job")
+id = &"fish"
+title = "Наловить рыбы"
+place = "у реки"
+done_line = "Рыба на ужин есть."
+kind = 4
+pos = Vector2(66, 367)
+portions = 2
+work_sec = 3.5
+
+[resource]
+script = ExtResource("1_village")
+shelters = Array[ExtResource("2_house")]([SubResource("house_0"), SubResource("house_1"), SubResource("house_2"), SubResource("house_3"), SubResource("house_4")])
+ground = "ground_winter_yard"
+ground_rect = Rect2(-52, -25, 830, 1038)
+camera_band = Rect2(0, 60, 720, 690)
+walk_bounds = Rect2(20, 230, 680, 512)
+gathering_spots = PackedVector2Array(354, 620, 458, 458, 202, 470, 343, 357, 270, 552, 514, 533, 406, 333, 398, 490, 153, 408, 424, 610, 610, 444, 101, 493)
+lamps = PackedVector2Array(252, 390, 520, 401, 283, 689)
+well = Vector2(300, 460)
+props = Array[Dictionary]([{"id": "prop_cart", "pos": Vector2(446, 710), "w": 78.0}, {"id": "prop_bench", "pos": Vector2(135, 386), "w": 61.0}])
+fences = PackedVector2Array(196, 751, 615, 762)
+box_spots = PackedVector2Array(185, 509, 624, 476, 330, 694)
+color_grade = Color(1, 0.94, 0.83, 1)
+square_center = Vector2(360, 486)
+square_radii = Vector2(274, 150)
+river = true
+jobs = Array[ExtResource("3_job")]([SubResource("job_water"), SubResource("job_wood"), SubResource("job_lamp"), SubResource("job_fish")])

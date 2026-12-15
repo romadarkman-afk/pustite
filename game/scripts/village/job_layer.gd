@@ -898,8 +898,6 @@ func _paint_station(canvas: CanvasItem, i: int) -> void:
 	var job := _site_jobs[i]
 	var state := _site_states[i]
 	var key := key_for(job.kind)
-	match job.kind:
-		JobDef.Kind.TALISMAN: key = "ward"
 	var atlas := PhotoArt.resource_station_atlas()
 	var use_atlas := atlas != null
 	if job.kind == JobDef.Kind.TALISMAN and state < 2:
