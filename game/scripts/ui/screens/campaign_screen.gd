@@ -47,6 +47,15 @@ func build() -> void:
 	_map_caption.visible = _map.visible
 	body.add_child(_map_caption)
 	_map_caption.minimum_size_changed.connect(_fit_map)
+	var cur := Campaign.current()
+	if _selected_act == 0:
+		var summary := W.vbox(5)
+		summary.name = "CurrentChapter"
+		var title_line := W.label(L.t("camp.%s.title" % cur), &"Speaker")
+		title_line.add_theme_font_size_override("font_size", ThemeFactory.fs(23))
+		summary.add_child(title_line)
+		summary.add_child(W.label(L.t("camp.%s.desc" % cur), &"Small"))
+		body.add_child(summary)
 	for act: Dictionary in Campaign.ACTS:
 		var aid := int(act.id)
 		var first := body.get_child_count()
@@ -85,13 +94,14 @@ func build() -> void:
 		reset.pressed.connect(_ask_reset)
 		body.add_child(reset)
 
-	var cur := Campaign.current()
-	var go := W.button(L.t("camp.continue", {"title": L.t("camp.%s.title" % cur)}) if not Campaign.is_new() else L.t("camp.start"))
+	var go := W.wrap(W.button(L.t("camp.continue", {"title": L.t("camp.%s.title" % cur)}) if not Campaign.is_new() else L.t("camp.start"), &"Primary", 82))
+	go.add_theme_font_size_override("font_size", ThemeFactory.fs(24))
 	go.name = "Continue"
 	go.pressed.connect(func() -> void: _play(cur))
 	go.visible = _selected_act == 0
 	footer.add_child(go)
-	var back := W.button(L.t("ui.back"), &"Ghost")
+	var back := W.wrap(W.button(L.t("ui.back"), &"Secondary", 68))
+	back.add_theme_font_size_override("font_size", ThemeFactory.fs(20))
 	back.pressed.connect(func() -> void:
 		if not handle_back():
 			emit_intent(Intent.BACK))
@@ -125,28 +135,57 @@ func _chapter_row(id: String, n: int) -> Control:
 		text += "  " + Campaign.stars_text(stars)
 	var box := W.panel(&"Sheet")
 	box.name = "ChapterCard_" + id
-	var row := W.hbox(12)
-	var chapter_texture := Campaign.art(id)
-	if open and chapter_texture != null:
+	var row := W.vbox(8)
+	var chapter_texture: Texture2D
+	if open:
+		chapter_texture = Campaign.art(id)
+	elif _selected_act == int(Campaign.chapter(id).act):
+		# До открытия показываем только местность, без кадров сюжетных сцен.
+		chapter_texture = CampaignMap.approach(id)
+	if chapter_texture != null:
+		var vista := Control.new()
+		vista.custom_minimum_size = Vector2(0, 210 if open else 143)
+		vista.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vista.clip_contents = true
+		row.add_child(vista)
 		var art := TextureRect.new()
-		art.name = "ChapterArt_" + id
+		art.name = ("ChapterArt_" if open else "Landscape_") + id
 		art.texture = chapter_texture
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.custom_minimum_size = Vector2(115, 86)
-		art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(art)
+		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		vista.add_child(art)
+		if not open:
+			art.modulate = Color(0.86, 0.89, 0.96)
+		else:
+			var play := Button.new()
+			play.accessibility_name = text
+			play.flat = true
+			play.focus_mode = Control.FOCUS_NONE
+			for state: String in ["normal", "hover", "pressed"]:
+				play.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+			play.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			play.pressed.connect(func() -> void: _play(id))
+			vista.add_child(play)
 	var copy := W.vbox(5)
 	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var b := W.wrap(W.button(text, &"RowOn" if open and stars == 0 else &"Row"))
 	b.name = "Chapter_" + id
+	b.add_theme_font_size_override("font_size", ThemeFactory.fs(21))
+	if not open:
+		b.icon = PhotoArt.icon("lock")
+		b.add_theme_constant_override("icon_max_width", 32)
+		b.add_theme_color_override("icon_disabled_color", Color("efd6ab"))
+		b.add_theme_color_override("font_disabled_color", Color("d2c4ac"))
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.disabled = not open
 	b.pressed.connect(func() -> void: _play(id))
 	copy.add_child(b)
 	# описание — подписью под кнопкой: длинная строка на любом языке переносится как обычный текст
-	copy.add_child(W.label(L.t("camp.%s.desc" % id) if open else L.t("camp.locked"), &"Small"))
+	var caption := W.label(L.t("camp.%s.desc" % id) if open else L.t("camp.locked"), &"Small")
+	caption.add_theme_font_size_override("font_size", ThemeFactory.fs(18))
+	copy.add_child(caption)
 	if stars > 0:
 		var again := W.wrap(W.button(L.t("camp.replay"), &"Ghost"))
 		again.name = "Replay_" + id
