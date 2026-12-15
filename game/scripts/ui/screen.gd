@@ -34,10 +34,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT \
 		or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
-		_hold_gen += 1
-		_field_press = Vector2.INF
-		_pan_last = Vector2.INF
-		_field_touch_id = -1
+		_cancel_field_press(_field_touch_id)
 
 
 func _focus_first_control() -> void:
@@ -187,13 +184,18 @@ func enable_field_taps() -> void:
 
 ## Долгое нажатие на месте — FIELD_HOLD (жест жителю), короткое — FIELD_TAP.
 const HOLD_SEC := 0.5
-var _hold_gen := 0
+var _field_hold: Tween
 
 
 func _on_field_tap_input(e: InputEvent) -> void:
+	# Android посылает за касанием синтетический клик, ПК делает обратное.
+	if e.device == InputEvent.DEVICE_ID_EMULATION or is_locked():
+		return
 	if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var mb := e as InputEventMouseButton
-		if mb.pressed:
+		if mb.canceled:
+			_cancel_field_press(MOUSE_FIELD_POINTER)
+		elif mb.pressed:
 			_begin_field_press(mb.position, MOUSE_FIELD_POINTER)
 		else:
 			_finish_field_press(mb.position, MOUSE_FIELD_POINTER)
@@ -202,11 +204,11 @@ func _on_field_tap_input(e: InputEvent) -> void:
 		_move_field_pointer(at, MOUSE_FIELD_POINTER)
 	elif e is InputEventScreenTouch:
 		var touch := e as InputEventScreenTouch
-		if touch.pressed:
+		if touch.canceled:
+			_cancel_field_press(touch.index)
+		elif touch.pressed:
 			if _field_touch_id == -1:
 				_begin_field_press(touch.position, touch.index)
-		elif touch.canceled:
-			_cancel_field_press(touch.index)
 		else:
 			_finish_field_press(touch.position, touch.index)
 	elif e is InputEventScreenDrag:
@@ -215,22 +217,23 @@ func _on_field_tap_input(e: InputEvent) -> void:
 
 
 func _begin_field_press(at: Vector2, pointer_id: int) -> void:
-	_hold_gen += 1
+	if _field_touch_id != -1 or is_locked():
+		return
 	_field_touch_id = pointer_id
 	_field_press = at
 	_pan_last = at
-	_wait_hold(_hold_gen, at)
+	_field_hold = create_tween()
+	_field_hold.tween_interval(HOLD_SEC)
+	_field_hold.tween_callback(_field_held.bind(at))
 
 
 func _finish_field_press(at: Vector2, pointer_id: int) -> void:
 	if pointer_id != _field_touch_id:
 		return
-	_pan_last = Vector2.INF
-	_field_touch_id = -1
-	if _field_press != Vector2.INF and at.distance_to(_field_press) < 24.0:
-		emit_intent(Intent.FIELD_TAP, {"pos": field_spacer.get_global_rect().position + at})
-	_field_press = Vector2.INF
-	_hold_gen += 1
+	var tapped := _field_press != Vector2.INF and at.distance_to(_field_press) < TouchScroll.DRAG_START
+	_cancel_field_press(pointer_id)
+	if tapped and field_spacer.is_visible_in_tree() and Rect2(Vector2.ZERO, field_spacer.size).has_point(at):
+		emit_intent(Intent.FIELD_TAP, {"pos": field_spacer.get_global_transform_with_canvas() * at})
 
 
 func _cancel_field_press(pointer_id: int) -> void:
@@ -239,31 +242,40 @@ func _cancel_field_press(pointer_id: int) -> void:
 	_field_touch_id = -1
 	_field_press = Vector2.INF
 	_pan_last = Vector2.INF
-	_hold_gen += 1
+	_stop_field_hold()
+
+
+func _stop_field_hold() -> void:
+	if _field_hold != null:
+		_field_hold.kill()
+		_field_hold = null
 
 
 func _move_field_pointer(at: Vector2, pointer_id: int) -> void:
 	if _pan_last == Vector2.INF or pointer_id != _field_touch_id:
 		return
 	if _field_press != Vector2.INF:
-		if at.distance_to(_field_press) < 24.0:
+		var shift := at - _field_press
+		if shift.length() < TouchScroll.DRAG_START:
 			return
-		_hold_gen += 1        # движение завершает долгое нажатие
-		_field_press = Vector2.INF  # отпускание после перетаскивания не открывает меню
-		_pan_last = at        # первые 24 пикселя мёртвая зона, карта едет со следующего движения
-		return
+		if absf(shift.y) > absf(shift.x):
+			_cancel_field_press(pointer_id)
+			return
+		_stop_field_hold()
+		_pan_last = _field_press + shift.normalized() * TouchScroll.DRAG_START
+		_field_press = Vector2.INF
 	var dx := at.x - _pan_last.x
 	_pan_last = at
 	if dx != 0.0:
 		emit_intent(Intent.FIELD_PAN, {"dx": dx})
 
 
-func _wait_hold(gen: int, at: Vector2) -> void:
-	await get_tree().create_timer(HOLD_SEC).timeout
-	if gen != _hold_gen or _field_press == Vector2.INF or not is_instance_valid(field_spacer):
+func _field_held(at: Vector2) -> void:
+	_field_hold = null
+	if _field_press == Vector2.INF or not is_instance_valid(field_spacer) or not field_spacer.is_visible_in_tree():
 		return
-	_field_press = Vector2.INF      # отпускание после жеста — уже не тап
-	emit_intent(Intent.FIELD_HOLD, {"pos": field_spacer.get_global_rect().position + at})
+	_cancel_field_press(_field_touch_id)
+	emit_intent(Intent.FIELD_HOLD, {"pos": field_spacer.get_global_transform_with_canvas() * at})
 
 
 ## Переопределяется: какая доля экрана обязана остаться под текст и кнопки в теле экрана.
@@ -390,6 +402,7 @@ func commit(action: StringName, data: Dictionary = {}) -> void:
 ## Блокирует экран после финального решения: двойной тап и мультитач
 ## больше не могут отправить второе намерение.
 func lock() -> void:
+	_cancel_field_press(_field_touch_id)
 	_locked = true
 
 

@@ -649,15 +649,21 @@ func _avoid() -> Array[Rect2]:
 func figure_at(global_pos: Vector2) -> int:
 	var best := -1
 	var best_d := INF
+	var priority := -1
 	for vid: int in figures:
 		var f: VillagerFigure = figures[vid]
 		if not f.visible or f.shelter_position == VillagerFigure.ShelterPosition.INSIDE \
 			or f.state == VillagerFigure.State.DEAD or f.state == VillagerFigure.State.GONE:
 			continue
+		if f.hit_label(global_pos):
+			return vid
 		var r := f.hit_rect_global()
-		if r.has_point(global_pos):
-			var d := r.get_center().distance_to(global_pos)
-			if d < best_d:
+		var badge := f.hit_badge(global_pos)
+		if badge or r.has_point(global_pos):
+			var rank := 2 if badge else (1 if f.body_rect_global().has_point(global_pos) else 0)
+			var d := r.get_center().distance_squared_to(global_pos)
+			if rank > priority or (rank == priority and d < best_d):
+				priority = rank
 				best_d = d
 				best = vid
 	return best# =============================================================# Ходьба и дела# =============================================================

@@ -1036,7 +1036,7 @@ func label_rect_local() -> Rect2:
 
 func body_rect_local() -> Rect2:
 	var height := rendered_height()
-	var extra := 26.0 if highlight else 0.0
+	var extra := 26.0 if highlight and is_player else 0.0
 	# Отметки переходят на свободную сторону, у поля оставляем одинаковый запас.
 	var left := MARK_X + 12.0 if marks_left and has_marks() else 23.0
 	var right := MARK_X + 12.0 if not marks_left and has_marks() else 23.0
@@ -1074,10 +1074,31 @@ func _highlight_tip() -> Vector2:
 
 ## Зона касания в координатах экрана: не меньше 84×108 px (≈ 48 dp), даже если фигурка мелкая.
 func hit_rect_global() -> Rect2:
-	var c := get_global_transform_with_canvas() * Vector2(4, -42)
-	var sc := get_global_transform_with_canvas().get_scale().x
-	var half := Vector2(maxf(42.0, 30.0 * sc), maxf(54.0, 50.0 * sc))
+	var height := rendered_height()
+	var canvas := get_global_transform_with_canvas()
+	var c := canvas * Vector2(0, -height * 0.5)
+	var sc := canvas.get_scale().abs()
+	var half := Vector2(maxf(42.0, 30.0 * sc.x), maxf(54.0, (height * 0.5 + 6.0) * sc.y))
 	return Rect2(c - half, half * 2.0)
+
+
+func hit_label(global_pos: Vector2) -> bool:
+	return map_show_name and tag != null and tag.is_visible_in_tree() and label_rect_global().has_point(global_pos)
+
+
+func hit_badge(global_pos: Vector2) -> bool:
+	if not has_marks() or tag == null or not tag.is_visible_in_tree():
+		return false
+	var point := tag.get_global_transform_with_canvas().affine_inverse() * global_pos
+	var x := -MARK_X if marks_left else MARK_X
+	if absf(point.x - x) > 12:
+		return false
+	if eye_level > 0 and absf(point.y + 66) <= 12:
+		return true
+	for i in mini(2, badges.size()):
+		if absf(point.y + 47 - i * 25) <= 12:
+			return true
+	return false
 
 
 func set_marks(level: int, b: PackedStringArray, has_pact: bool) -> void:
@@ -1125,6 +1146,8 @@ func head_global() -> Vector2:
 
 ## Палец на голове или на значках справа от неё (выше плеч), а не у ног.
 func over_marks(global_pos: Vector2) -> bool:
+	if hit_badge(global_pos):
+		return true
 	var shoulders := (get_global_transform_with_canvas() * Vector2(0, -rendered_height() * 0.62)).y
 	return global_pos.y < shoulders
 
