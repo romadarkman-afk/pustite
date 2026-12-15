@@ -145,6 +145,7 @@ func _ready() -> void:
 	_toast_panel.add_child(_toast)
 	_toast_panel.modulate.a = 0.0
 	ui.add_child(_toast_panel)
+	ui.resized.connect(_refresh_visible_toast, CONNECT_DEFERRED)
 	_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_toast_panel.offset_top = -260
 	_toast_panel.offset_bottom = -200
@@ -1164,7 +1165,7 @@ func _on_job_finished(vid: int, ji: int, counted: bool, real: bool) -> void:
 			if host.current is DayScreen and not Game.m.resource_kind_key(Game.m.jobs[ji].kind).is_empty():
 				(host.current as DayScreen).work_lesson_done()
 	else:
-		village.crowd.leave_job(vid)
+		village.crowd.leave_job(vid, counted)
 
 
 func _on_player_job() -> void:
@@ -1419,6 +1420,7 @@ func _show_next_toast() -> void:
 	_toast_current_order = int(message.order)
 	_toast_current_deadline_ms = Time.get_ticks_msec() + roundi(float(message.hold) * 1000.0)
 	_position_toast()
+	_refresh_visible_toast.call_deferred()
 	_toast_panel.modulate.a = 0.0
 	_toast_motion = Juice.tween()
 	_toast_motion.tween_property(_toast_panel, "modulate:a", 1.0, 0.2)
@@ -1462,6 +1464,11 @@ func _on_toast_finished() -> void:
 
 
 ## Сообщения рабочего дня держим над нижней панелью, а не поверх кнопок и журнала.
+func _refresh_visible_toast() -> void:
+	if _toast_current_order >= 0:
+		_position_toast()
+
+
 func _position_toast() -> void:
 	if not is_instance_valid(_toast_panel) or not is_instance_valid(ui):
 		return
@@ -1474,6 +1481,13 @@ func _position_toast() -> void:
 			var field_start := canvas_to_ui * field_global.position
 			var field_end := canvas_to_ui * field_global.end
 			var safe := Rect2(field_start, field_end - field_start).abs().grow(-8.0)
+			safe = safe.intersection(Rect2(Vector2.ZERO, ui.size).grow(-8.0))
+			if safe.size.x < minf(200.0, ui.size.x * 0.65) or safe.size.y < 90.0:
+				# При первом показе сцены размеры карты ещё могут быть нулевыми.
+				_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+				_toast_panel.size = Vector2(clampf(ui.size.x - 40, 190, 380), 86)
+				_toast_panel.position = (ui.size - _toast_panel.size) * 0.5
+				return
 			var hud := screen.field_hud_panel.get_global_rect()
 			var hud_top := canvas_to_ui * Vector2(hud.position.x, hud.position.y)
 			safe.end.y = minf(safe.end.y, hud_top.y - 8.0)
@@ -1488,7 +1502,7 @@ func _position_toast() -> void:
 			var text_height := text_font.get_multiline_string_size(_toast.text,
 				HORIZONTAL_ALIGNMENT_CENTER, text_width, text_size, -1,
 				TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE).y
-			var max_height := maxf(1.0, minf(126.0, safe.size.y))
+			var max_height := maxf(62.0, minf(162.0, safe.size.y))
 			var min_height := minf(62.0, max_height)
 			var height := clampf(maxf(min_height, text_height + 22.0), min_height, max_height)
 			_toast_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)

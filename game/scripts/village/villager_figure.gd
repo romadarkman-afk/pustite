@@ -47,6 +47,8 @@ var _point_dir: float = 0.0
 var _last_face: String = ""
 var working := false        ## занят делом: работает в охотку
 var tool: String = ""       ## чем работает: bucket, axe, oar, can, chalk
+var parcel := -1
+const CATCH_BASKET := preload("res://assets/village/realistic/jobs/fish.png")
 var cold := false           ## ночью у двери: ёжится и дрожит
 var turn: float = 0.0       ## куда повёрнута голова: −1 влево … 1 вправо (к тому, кто говорит)
 var _walk: float = 0.0
@@ -1178,6 +1180,7 @@ func walk_to(target: Vector2, finished: Callable = Callable()) -> bool:
 
 ## Отменяет текущий маршрут, сохраняя фигуру на достигнутом месте.
 func stop_route() -> void:
+	parcel = -1
 	if not _route_active or state in [State.DEAD, State.GONE]:
 		return
 	if _tw != null and _tw.is_valid():
@@ -1197,6 +1200,7 @@ func stop_route() -> void:
 
 
 func _move_path(path: PackedVector2Array, duration: float, delay: float, finished: Callable) -> bool:
+	parcel = -1
 	if state == State.DEAD or state == State.GONE or shelter_position == ShelterPosition.INSIDE:
 		return false
 	if _tw != null:
@@ -1284,6 +1288,7 @@ func _face_route(offset: Vector2) -> void:
 
 
 func _finish_motion(callback: Callable) -> void:
+	parcel = -1
 	_route_active = false
 	_route_speed = 0.0
 	_settle_idle()
@@ -1739,7 +1744,7 @@ func _draw_tag() -> void:
 		return
 	if state != State.DEAD:
 		_draw_marks()
-	if highlight and state != State.DEAD:
+	if highlight and is_player and state != State.DEAD:
 		var tip := _highlight_tip()
 		tag.draw_colored_polygon(PackedVector2Array([tip + Vector2(-9.0, -12.0), tip + Vector2(9.0, -12.0), tip]), ThemeFactory.LAMP)
 	if not map_show_name:
@@ -1752,7 +1757,7 @@ func _draw_tag() -> void:
 	if label_shift_screen() > 10.0:
 		tag.draw_line(Vector2.ZERO, label_anchor, Color(Art.INK, 0.88), 3.2, true)
 		tag.draw_line(Vector2.ZERO, label_anchor, Color(ThemeFactory.LAMP_D, 0.96), 1.35, true)
-	var col := ThemeFactory.LAMP if is_player else Color(1, 1, 1, 0.95 if state != State.DEAD else 0.45)
+	var col := ThemeFactory.LAMP if is_player or highlight else Color(1, 1, 1, 0.95 if state != State.DEAD else 0.45)
 	var plaque_shade := Color(0.83, 0.84, 0.86, 0.70) if state == State.DEAD else Color.WHITE
 	if is_player:
 		plaque_shade = Color(1.3, 1.12, 0.92)
@@ -1950,9 +1955,27 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 		_refresh_fx()
 	_select_items(bake_lamp, pose)
 	_place_items(pose)
+	if parcel >= 0 and state == State.RUN and not door_portrait:
+		_draw_parcel(h, w)
 	body.draw_set_transform(Vector2.ZERO)
 	if pose.get("emote", false):
 		_emote_mark(face, Vector2(-w * 0.32, -h + 2.0))
+
+
+func _draw_parcel(h: float, w: float) -> void:
+	var swing := sin(_walk * TAU) * _walk_weight
+	var side := _view == FolkMotion.View.SIDE
+	var wrist := Vector2(w * (0.08 + swing * 0.11 if side else 0.30), -h * (0.455 + absf(swing) * 0.02))
+	match parcel:
+		JobDef.Kind.WATER:
+			var bucket := item_texture("tool", "bucket")
+			if bucket != null:
+				var size := bucket.get_size() * (h * 0.2 / bucket.get_height())
+				body.draw_texture_rect(bucket, Rect2(wrist - Vector2(size.x * 0.5, 1.0), size), false)
+		JobDef.Kind.FISH:
+			body.draw_texture_rect(CATCH_BASKET, Rect2(wrist - Vector2(0.1, 0.05) * h, Vector2(0.22, 0.164) * h), false)
+		JobDef.Kind.WOOD:
+			PhotoArt.draw_icon(body, "wood", wrist - Vector2(0, h * 0.07), h * 0.30)
 
 
 static func _is_realistic_sprite(tex: Texture2D) -> bool:

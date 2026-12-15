@@ -143,7 +143,7 @@ func build() -> void:
 	if _compact_field_hud and m.player().alive:
 		_journal_row.hide()
 	_update_journal()
-	if not Nav.chapter_guides() and Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact:
+	if m.chapter_id != "a1c2" and not Nav.chapter_guides() and Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact:
 		_contact_hint = W.label(SocialContent.narrative_ui("first_goal"), &"Hint")
 		body.add_child(_contact_hint)
 
@@ -187,9 +187,10 @@ func _offer_fog_contact() -> void:
 			continue
 		_fog_contact = W.wrap(W.button(L.t("guide.talk", {"name": visitor.name}), &"RowOn", ACTION_HEIGHT))
 		_fog_contact.name = "FogWitness"
+		_fog_contact.text += "\n" + L.t("fog.listen")
+		_fog_contact.add_theme_font_size_override("font_size", ThemeFactory.fs(17))
 		_fog_contact.pressed.connect(_approach_witness.bind(visitor))
 		body.add_child(_fog_contact)
-		Nav.toast.call_deferred(L.t("fog.listen"), 4.5)
 		return
 
 
@@ -271,7 +272,7 @@ func _action_grid(buttons: Array[Button], columns: int, node_name: String) -> Gr
 
 
 func _ready_flow() -> void:
-	if Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact and not Save.hint_seen("guide_skip"):
+	if m.chapter_id != "a1c2" and Save.stats.get("games", 0) == 0 and m.day == 1 and not Game.first_contact and not Save.hint_seen("guide_skip"):
 		var residents := m.alive_bots()
 		if not residents.is_empty():
 			_personal_talk(residents[0])

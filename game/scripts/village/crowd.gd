@@ -759,14 +759,64 @@ func send_to_job(vid: int, ji: int) -> void:
 		at_job.erase(vid)
 		Game.bot_job_arrived(vid, ji, false)
 ## Дело закончено: бот возвращается на своё место у колодца.
-func leave_job(vid: int) -> void:
+func leave_job(vid: int, counted: bool = false) -> void:
+	var ji: int = at_job.get(vid, -1)
 	at_job.erase(vid)
 	if not figures.has(vid):
 		return
 	var f: VillagerFigure = figures[vid]
 	f.set_working(false)
 	if vid != 0 and ring.has(vid):
+		if counted and not Juice.instant and day_life and ji >= 0 and ji < day_jobs.size():
+			var kind := day_jobs[ji].kind
+			if kind in [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.FISH] and _deliver(vid, f, kind):
+				return
 		f.walk_to(ring[vid])
+
+
+func _deliver(vid: int, f: VillagerFigure, kind: JobDef.Kind) -> bool:
+	var m := Game.m
+	if m == null or m.phase != Match.Phase.DAY or m.village != view.def:
+		return false
+	var available := float(m.config.day_seconds) - Game.day_t
+	for task: Director.JobTask in Game.tasks:
+		if task.vid == vid and not task.started:
+			available = minf(available, task.start - Game.day_t)
+	if available < 5.0:
+		return false
+	var best := minf(300.0, VillagerFigure.WALK_SPEED * (available - 2.0))
+	var destination := Vector2.INF
+	var house := -1
+	for i in range(view.open_count):
+		if view.dead_house(i):
+			continue
+		var point := navigation().entry(i)
+		if not point.is_finite() or not _visit_clear(point, f):
+			continue
+		var distance := f.position.distance_to(point)
+		if distance >= best:
+			continue
+		var route := walk_route(f.position, point)
+		if route.is_empty() or point.distance_to(route[-1]) > 2.0:
+			continue
+		var length := f._path_length(route)
+		if length < best:
+			best = length
+			destination = point
+			house = i
+	if house < 0:
+		return false
+	var dropped := func() -> void:
+		_visit_targets.erase(vid)
+		if not day_life or at_job.has(vid) or not ring.has(vid):
+			return
+		view.pulse_threshold(house)
+		f.walk_to(ring[vid])
+	if not f.walk_to(destination, dropped):
+		return false
+	f.parcel = kind
+	_visit_targets[vid] = destination
+	return true
 func stop_all_work() -> void:
 	at_job.clear()
 	for f: VillagerFigure in figures.values():
@@ -1368,7 +1418,7 @@ func _schedule_visits(delta: float) -> void:
 		return
 	_visit_clock = 1.5
 	for id: int in _visit_targets.keys():
-		if not figures.has(id) or not figures[id].strolling:
+		if not figures.has(id) or (not figures[id].strolling and figures[id].parcel < 0):
 			_visit_targets.erase(id)
 	if strollers() >= 2:
 		return
