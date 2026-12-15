@@ -17,6 +17,10 @@ var day_life := false           ## днём жители переминаютс�
 var _whisper_in := 4.0
 var _fidget_clock := 2.0
 var _life_rng := RandomNumberGenerator.new()
+var _visit_day := -1
+var _visit_clock := 0.0
+var _visits: Dictionary[int, int] = {}
+var _visit_targets: Dictionary[int, Vector2] = {}
 var _label_layout_clock := 0.0
 var _indoors: Dictionary[int, int] = {}
 var place_grade := Color.WHITE
@@ -30,6 +34,9 @@ var fx_wet := 0.0
 func _ready() -> void:
 	y_sort_enabled = true
 func clear() -> void:
+	_visit_day = -1
+	_visits.clear()
+	_visit_targets.clear()
 	for f: VillagerFigure in figures.values():
 		f.queue_free()
 	figures.clear()
@@ -903,6 +910,12 @@ func stage_boarding(m: Match, animated: bool) -> void:
 			figures[resident.id].enter_shelter(threshold, animated, open_door if animated else Callable())
 func sync(m: Match, phase: Match.Phase) -> void:
 	stop_all_work()
+	if day_life and phase != Match.Phase.DAY:
+		for actor: VillagerFigure in figures.values():
+			if actor.strolling:
+				actor.stop_route()
+				actor.strolling = false
+		_visit_targets.clear()
 	# Дневной тап может оставить длинный маршрут. При смене фазы останавливаем
 	# его до показа нового экрана; ночной бег затем запускается заново по run-плану.
 	if phase != Match.Phase.DAY and m.player().alive and figures.has(m.player().id):
@@ -1317,6 +1330,7 @@ func _actor_behind_prop(figure: VillagerFigure, blockers: Array[Rect2]) -> bool:
 func life_step(delta: float) -> void:
 	if not day_life:
 		return
+	_schedule_visits(delta)
 	_schedule_fidget(delta)
 	_whisper_in -= delta
 	if _whisper_in > 0.0:
@@ -1335,6 +1349,100 @@ func life_step(delta: float) -> void:
 					whispers += 1
 				b.look_at_x(a.position.x, 1.6)
 				return
+
+# Утром идут к близким, к вечеру проверяют вход в выбранное убежище.
+# Расписание не расходует случайные числа партии и уступает работе.
+func _schedule_visits(delta: float) -> void:
+	if Juice.instant or view == null or Nav.village != view or Game.m == null or Game.held():
+		return
+	var m := Game.m
+	if m.phase != Match.Phase.DAY:
+		return
+	if _visit_day != m.day:
+		_visit_day = m.day
+		_visits.clear()
+		_visit_targets.clear()
+		_visit_clock = 3.0
+	_visit_clock -= delta
+	if _visit_clock > 0:
+		return
+	_visit_clock = 1.5
+	for id: int in _visit_targets.keys():
+		if not figures.has(id) or not figures[id].strolling:
+			_visit_targets.erase(id)
+	if strollers() >= 2:
+		return
+	var duration := float(m.config.day_seconds)
+	var left := duration - Game.day_t
+	if left < 12.0:
+		return
+	var slot := 1 if Game.day_t < duration * 0.55 else 2
+	for v: Villager in m.alive_bots():
+		var f := figures.get(v.id) as VillagerFigure
+		if f == null or not f.is_free() or f.highlight or at_job.has(v.id) or _visits.get(v.id, 0) >= slot:
+			continue
+		if Game.day_t < posmod(v.id * 7 + m.day * 3, 18):
+			continue
+		var window := left
+		for task: Director.JobTask in Game.tasks:
+			if task.vid == v.id and not task.done:
+				window = minf(window, task.start - Game.day_t)
+		if window < 8.0:
+			continue
+		var partner := v.grief_for if v.grief_days > 0 else v.partner_id
+		var other := figures.get(partner) as VillagerFigure
+		var grieving := v.grief_days > 0 and other != null and other.state == VillagerFigure.State.DEAD
+		var social := slot == 1 and other != null and other.is_free() and not other.is_player
+		var focal := Vector2.INF
+		if grieving or social:
+			focal = other.position
+		elif v.announced_house >= 0 and v.announced_house < view.open_count and not view.dead_house(v.announced_house):
+			focal = navigation().entry(v.announced_house)
+		elif slot == 1:
+			focal = view.def.well
+		if not focal.is_finite():
+			continue
+		var rest := 4.0 if grieving else 2.5
+		var reach := minf(340.0, (window - rest - 2.0) * VillagerFigure.WALK_SPEED * 0.5)
+		if f.position.distance_to(focal) > reach + 65.0:
+			continue
+		for offset: Vector2 in [Vector2(-58, 12), Vector2(58, 14), Vector2(0, 60)]:
+			var spot := focal + offset
+			if not _visit_clear(spot, f):
+				continue
+			var arrival := _visit_arrived.bind(f, focal, other if social else null, grieving, rest)
+			if f.stroll(spot - f.position, rest, arrival, reach):
+				_visits[v.id] = slot
+				_visit_targets[v.id] = spot
+				_visit_clock = 3.0
+				return
+
+
+func _visit_clear(point: Vector2, visitor: VillagerFigure) -> bool:
+	if visitor.position.distance_to(point) < 38 or not navigation().is_walkable(point) or _hidden(point, true):
+		return false
+	for p: Vector2 in _visit_targets.values():
+		if point.distance_to(p) < 54:
+			return false
+	for f: VillagerFigure in figures.values():
+		if f != visitor and f.visible and absf(point.x - f.position.x) < 48 and absf(point.y - f.position.y) < 80:
+			return false
+	return true
+
+
+func _visit_arrived(f: VillagerFigure, focal: Vector2, other: VillagerFigure, grieving: bool, rest: float) -> void:
+	if not day_life:
+		return
+	if is_instance_valid(other) and other.is_free() and other.position.distance_to(f.position) < 95:
+		f.whisper_to(other.position.x, rest)
+		other.look_at_x(f.position.x, rest)
+		whispers += 1
+	else:
+		f.look_at_x(focal.x, rest)
+		if grieving:
+			f.set_emotion("grief", rest)
+
+
 func _schedule_fidget(delta: float) -> void:
 	_fidget_clock -= delta
 	if _fidget_clock > 0.0:

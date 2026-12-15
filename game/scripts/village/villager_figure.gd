@@ -127,6 +127,7 @@ var strolling := false          ## вышел прогуляться на нес
 var stroll_count := 0
 var _home := Vector2.INF
 var _stroll_move := false
+var _stroll_generation := 0
 var _lean := 0.0               ## отшатнулся (обвинили) или наклонился к соседу (шепчет)
 var _lean_t := 0.0
 
@@ -936,27 +937,34 @@ func start_fidget(f: String = "") -> void:
 
 
 ## Прогулка: несколько шагов в сторону, пауза и обратно на своё место. Только по свободному ходу без домов и стен.
-func stroll(offset: Vector2, pause: float) -> bool:
+func stroll(offset: Vector2, pause: float, arrived: Callable = Callable(), max_walk: float = 0.0) -> bool:
 	if not is_free() or Juice.instant:
 		return false
 	var target := position + offset
 	var path := _path_to(target)
-	if path.size() != 1 or path[0].distance_to(target) > 2.0:
+	if path.is_empty() or path[-1].distance_to(target) > 2.0:
+		return false
+	if (max_walk <= 0.0 and path.size() != 1) or (max_walk > 0.0 and _path_length(path) > max_walk):
 		return false
 	_home = position
+	_stroll_generation += 1
 	strolling = true
 	stroll_count += 1
 	_stroll_move = true
-	var started := walk_to(target, _stroll_rest.bind(pause))
+	var started := _move_path(path, _path_length(path) / WALK_SPEED, 0.0, _stroll_rest.bind(pause, arrived, _stroll_generation))
 	_stroll_move = false
 	strolling = started
 	return started
 
 
-func _stroll_rest(pause: float) -> void:
-	if not strolling or not is_inside_tree():
+func _stroll_rest(pause: float, arrived: Callable, generation: int) -> void:
+	if generation != _stroll_generation or not strolling or not is_inside_tree():
 		return
+	if arrived.is_valid():
+		arrived.call()
 	await get_tree().create_timer(pause).timeout
+	if generation != _stroll_generation:
+		return
 	if not strolling or not is_inside_tree() or state != State.IDLE:
 		strolling = false
 		return
