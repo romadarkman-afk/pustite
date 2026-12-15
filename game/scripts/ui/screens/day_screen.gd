@@ -20,6 +20,8 @@ var _guide_contact: Control
 var _guide_target: VillagerFigure
 var _guide_contact_copy: Label
 var _ready_button: Button
+var _fog_warning_sent := false
+var _fog_contact: Button
 
 const ACTION_HEIGHT := ThemeFactory.TOUCH
 
@@ -173,6 +175,42 @@ func build() -> void:
 	_ready_button.pressed.connect(_ready_flow)
 	rb.append(_ready_button)
 	footer.add_child(_action_grid(rb, 2, "DayActionsRow"))
+	if m.chapter_id == "a1c2" and director != null:
+		_offer_fog_contact()
+
+
+func _offer_fog_contact() -> void:
+	if m.day != 1 or not director.fog_contacts().is_empty():
+		return
+	for visitor: Villager in m.alive_bots():
+		if visitor.guest_id not in ["soldier", "widow"] or visitor.personal_day == m.day:
+			continue
+		_fog_contact = W.wrap(W.button(L.t("guide.talk", {"name": visitor.name}), &"RowOn", ACTION_HEIGHT))
+		_fog_contact.name = "FogWitness"
+		_fog_contact.pressed.connect(_approach_witness.bind(visitor))
+		body.add_child(_fog_contact)
+		Nav.toast.call_deferred(L.t("fog.listen"), 4.5)
+		return
+
+
+func _approach_witness(visitor: Villager) -> void:
+	if not visitor.alive or is_locked():
+		return
+	_guide_target = Nav.village.crowd.figures.get(visitor.id)
+	if is_instance_valid(_guide_target):
+		_guide_target.set_highlight(true)
+		Nav.village.focus_map_marker(-1, visitor.id)
+	_meet_guide(visitor)
+
+
+func set_clock(seconds: int) -> void:
+	super.set_clock(seconds)
+	if _fog_warning_sent or seconds > 20 or seconds <= 0 or m == null or m.day < 2:
+		return
+	if m.chapter_id == "a1c2" and m.player().alive and m.phase == Match.Phase.DAY and m.force_event == Match.Event.FOG:
+		_fog_warning_sent = true
+		Sfx.play(&"wind_gust", 0.9, -9.0)
+		Nav.toast(L.t("fog.warning"), 5.0)
 
 
 func _open_day_actions() -> void:
@@ -244,6 +282,15 @@ func _ready_flow() -> void:
 
 
 func contact_done() -> void:
+	if is_instance_valid(_fog_contact):
+		_fog_contact.hide()
+		_fog_contact.queue_free()
+		_fog_contact = null
+		_clear_contact_guide()
+		if not director.fog_contacts().is_empty():
+			Nav.toast(L.t("fog.teach"), 4.5)
+		else:
+			_offer_fog_contact()
 	if is_instance_valid(_contact_hint):
 		_contact_hint.text = SocialContent.narrative_ui("bonus_earned")
 	if not Nav.chapter_guides() or Save.hint_seen("guide_contact"):
@@ -698,6 +745,10 @@ func _mourning_actions(v: Villager) -> void:
 
 
 func _personal_talk(v: Villager) -> void:
+	if self != Nav.host.current or not v.alive:
+		return
+	if is_instance_valid(_fog_contact) and is_instance_valid(_guide_target):
+		_guide_target.set_highlight(false)
 	var text := v.name + "\n" + SocialContent.person_title(v) + "\n\n"
 	if v.personal_day == m.day:
 		text += SocialContent.narrative_ui("later")

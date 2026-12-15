@@ -236,6 +236,17 @@ func _build(m: Match, d: Director) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(list)
 	box.add_child(_scroll)
+	if m.chapter_id == "a1c2" and d != null and m.player().alive:
+		var fog_card := W.panel(&"Page")
+		fog_card.name = "FogContacts"
+		var notes := W.vbox(6)
+		fog_card.add_child(notes)
+		notes.add_child(W.label(L.t("camp.a1c2.title"), &"Hint"))
+		var contacts := d.fog_contacts()
+		if not contacts.is_empty():
+			notes.add_child(W.label(L.t("fog.witnesses") + " · " + L.t("list.sep").join(contacts), &"Body"))
+		notes.add_child(W.label(L.t("fog.teach"), &"Small"))
+		list.add_child(fog_card)
 	var story := story_lines(m)
 	if not story.is_empty():
 		var history_card := W.panel(&"Page")

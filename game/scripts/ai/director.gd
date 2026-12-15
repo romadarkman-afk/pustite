@@ -1212,6 +1212,14 @@ func confront(a: Dictionary, b: Dictionary) -> Array[ChatLine]:
 # Туман (TASK-016): вопрос о том, что знаете только вы двое
 # =============================================================
 ## Был ли у игрока днём разговор с этим жителем: выслушал историю или дал/получил слово.
+func fog_contacts() -> PackedStringArray:
+	var names := PackedStringArray()
+	for v: Villager in m.alive_bots():
+		if not shared_memory(v).is_empty():
+			names.append(v.name)
+	return names
+
+
 func shared_memory(v: Villager) -> String:
 	if v == null:
 		return ""

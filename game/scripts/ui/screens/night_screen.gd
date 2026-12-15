@@ -58,6 +58,10 @@ func build() -> void:
 	_status = head.get_child(1)
 	head.add_child(W.more(self, _info))
 	body.add_child(head)
+	if not m.player().is_upyr and not m.opening_night_protects(m.player()):
+		var danger := W.label(L.t("recap.street_p", {"p": roundi(m.outside_death_chance() * 100)}), &"Hint")
+		danger.name = "StreetRisk"
+		body.add_child(danger)
 	_event_label()
 	_forest_label()
 	Dread.run(self)
