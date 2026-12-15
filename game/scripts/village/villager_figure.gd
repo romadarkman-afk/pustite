@@ -94,6 +94,10 @@ var _active_wrist_uv := Vector2(0.88, 0.5)
 var _rig_grip := Vector2.ZERO
 var _lamp_grip := Vector2.ZERO
 var _work_side := 1.0
+var _chop_side := 1.0
+var _wrist_correction := Vector2.ZERO
+var _split_age := 1.0
+const BARK := preload("res://assets/village/realistic/prop_stump_axe.png")
 var _rig_dimensions := Vector2(52.0, 85.0)
 var _arm_offset := Vector2.ZERO
 var _work_item: Sprite2D
@@ -1351,6 +1355,21 @@ func set_working(on: bool, t: String = "") -> void:
 		working = on
 		tool = t if on else ""
 		_work = 0.0
+		if tool == "axe":
+			_chop_side = _face
+			_split_age = 1.0
+			var crowd := get_parent() as Crowd
+			if crowd != null:
+				var nearest := INF
+				for site: JobDef in crowd.day_jobs:
+					if site.kind == JobDef.Kind.WOOD and position.distance_to(site.pos) < nearest:
+						nearest = position.distance_to(site.pos)
+						_chop_side = -1.0 if position.x > site.pos.x else 1.0
+		if is_inside_tree() and get_parent() is Crowd:
+			var owner_view := (get_parent() as Crowd).view
+			if owner_view != null and owner_view.jobs_layer != null:
+				owner_view.jobs_layer.invalidate_markers()
+		queue_redraw()
 		if working and is_player:
 			_view = FolkMotion.View.FRONT
 			lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
@@ -1623,6 +1642,9 @@ func _process(delta: float) -> void:
 			if working:
 				# Запросы перерисовки объединяются движком до игрового кадра.
 				_work = fmod(_work + delta * 0.9, 1.0)
+				if tool == "axe":
+					_split_age += delta
+					queue_redraw()
 				_anim_step(delta)
 				body.scale = Vector2(_face, 1.0)
 				body.position = Vector2.ZERO
@@ -1745,11 +1767,45 @@ static func _foot_shadow() -> Texture2D:
 const MEMORIAL := preload("res://assets/village/realistic/prop_graves.png")
 
 
+func strike_point() -> Vector2:
+	# Фиксированная точка рубки. Сторона зависит от того, в какой руке фонарь.
+	var reach := absf(_rig_grip.x) + 9.0 + _rig_dimensions.y * 0.18
+	var top := clampf(-_rig_grip.y - 3.5 - _rig_dimensions.y * 0.18, 19.0, 38.0)
+	return Vector2(_chop_side * reach, -top)
+
+
+func split_log() -> void:
+	_split_age = 0.0
+	queue_redraw()
+
+
+func _draw_chopping_block() -> void:
+	var hit := strike_point()
+	var base := Vector2(hit.x, 1.0)
+	var length := clampf(-hit.y * 0.48, 9.0, 16.0)
+	var top := hit + Vector2(0, length)
+	draw_colored_polygon(Art.ellipse(base, Vector2(14, 3.6), 16), Color(0.04, 0.02, 0.01, 0.48))
+	draw_texture_rect_region(BARK, Rect2(top - Vector2(10, 0), Vector2(20, base.y - top.y)), Rect2(33, 132, 218, 125))
+	draw_colored_polygon(Art.ellipse(top, Vector2(10, 2.9), 20), Color("926842"))
+	draw_colored_polygon(Art.ellipse(top, Vector2(8.7, 2.2), 20), Color("b18c64"))
+	var fall := smoothstep(0.0, 0.36, _split_age) if _split_age < 0.58 else 0.0
+	for side: int in [-1, 1]:
+		var foot := top + Vector2(side * (2.9 + fall * 6.0), fall * fall * (base.y - top.y - 2.5))
+		draw_set_transform(foot, side * fall * 1.50)
+		draw_texture_rect_region(BARK, Rect2(-2.9, -length, 5.8, length), Rect2(116 + side * 42, 139, 60, 113))
+		draw_colored_polygon(Art.ellipse(Vector2(0, -length), Vector2(2.95, 1.2), 10), Color("d2a773"))
+		if fall > 0.02:
+			draw_line(Vector2(-side * 2.4, -length), Vector2(-side * 2.4, 0), Color("cd9c63"), 1.1)
+	draw_set_transform(Vector2.ZERO)
+
+
 func _draw() -> void:
 	if state == State.GONE:
 		return
 	var shadow_alpha := lerpf(0.15, 0.25, night)
 	draw_texture_rect(_foot_shadow(), Rect2(-23, -5, 46, 15), false, Color(1, 1, 1, shadow_alpha))
+	if working and tool == "axe" and _rig_dimensions.y > 0 and state == State.IDLE:
+		_draw_chopping_block()
 	if state == State.DEAD:
 		# Центральный камень из группы у кладбища.
 		var tint := Color.WHITE.lerp(Color("8393af"), night)
@@ -2147,9 +2203,9 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 		var motion := FolkMotion.working_hand(tool, _work)
 		var body_work := FolkMotion.working_body(tool, _work)
 		_arm_offset = Vector2(motion.x * _work_side, motion.y)
-		sway += body_work.x
+		sway += body_work.x * _work_side
 		drop += body_work.y
-		bend += body_work.z
+		bend += body_work.z * _work_side
 	elif pose.get("point", false):
 		_arm_offset = Vector2(13.0, -10.0)
 	else:
@@ -2184,6 +2240,16 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	_rig_mat.set_shader_parameter("foot_travel", Vector4(lstep.x, lstep.y, rstep.x, rstep.y))
 	_rig_mat.set_shader_parameter("body_anim", Vector4(drop, sway, breath * 1.0, bend))
 	_rig_body_motion = Vector4(drop, sway, breath, bend)
+	_wrist_correction = Vector2.ZERO
+	if working and tool == "axe" and _work_item.texture != null:
+		var wrist := _posed_wrist(FolkMotion.working_hand(tool, _work))
+		var local_hit := strike_point() * Vector2(_chop_side * _work_side, 1)
+		var reach := local_hit - wrist
+		var sprite_size := _work_item.texture.get_size()
+		var blade := (Vector2(0.94, 0.24) - Vector2(WORK_PROP_GRIPS["axe"])) * sprite_size
+		var radius := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / sprite_size.y
+		_wrist_correction = (reach - reach.normalized() * radius).limit_length(7.0) * _strike_weight()
+		_arm_offset += _wrist_correction
 	_rig_mat.set_shader_parameter("wrist_travel", _arm_offset)
 	var head_turn := clampf(turn + idle_glance, -0.8, 0.8) * _face
 	var head_tilt := head_turn * 0.030 if _view != FolkMotion.View.REAR and walking < 0.1 else 0.0
@@ -2205,6 +2271,10 @@ func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
 	_brooch.visible = _brooch.texture != null
 
 
+func _strike_weight() -> float:
+	return smoothstep(0.66, FolkMotion.WOOD_IMPACT, _work) * (1.0 - smoothstep(0.91, 1.0, _work))
+
+
 func _place_items(pose: Dictionary) -> void:
 	if _work_item.visible:
 		var motion := FolkMotion.working_hand(tool, float(pose.get("work", 0.0)))
@@ -2212,7 +2282,19 @@ func _place_items(pose: Dictionary) -> void:
 		var hip := float(_rig_info_cur.get("hip", 0.53))
 		var ramp := float(_rig_info_cur.get("ramp", 0.04))
 		var upper := 1.0 - smoothstep(hip - ramp, hip + ramp, _active_wrist_uv.y)
-		_set_item_geometry(_work_item, wrist, float(WORK_PROP_HEIGHTS[tool]), WORK_PROP_GRIPS[tool], motion.z * _work_side + upper * _rig_body_motion.w)
+		var angle := motion.z * _work_side + upper * _rig_body_motion.w
+		var grip: Vector2 = WORK_PROP_GRIPS[tool]
+		_work_item.flip_h = tool == "axe" and _work_side < 0
+		if tool == "axe":
+			_face = _chop_side * _work_side
+			body.scale.x = _face
+			if _work_item.flip_h:
+				grip.x = 1.0 - grip.x
+			var edge := Vector2(0.94 if _work_side > 0 else 0.06, 0.24)
+			var blade := (edge - grip) * _work_item.texture.get_size()
+			var to_log := strike_point() * Vector2(_face, 1) - wrist
+			angle = lerp_angle(angle, blade.angle_to(to_log), _strike_weight())
+		_set_item_geometry(_work_item, wrist, float(WORK_PROP_HEIGHTS[tool]), grip, angle)
 	if _player_lamp.visible:
 		var sway := 0.08 * sin(_walk * TAU) * _walk_weight
 		var handle := _lamp_grip + _rig_chest * 0.65
@@ -2240,7 +2322,7 @@ func _posed_wrist(motion: Vector3) -> Vector2:
 	p.y -= _rig_body_motion.z * clampf(1.0 - y / maxf(hip, 0.01), 0.0, 1.0)
 	p.y += _rig_body_motion.x * contact
 	p += Vector2(motion.x * _work_side, motion.y)
-	return p
+	return p + _wrist_correction
 
 
 func _set_item_geometry(sprite: Sprite2D, at: Vector2, height: float, grip: Vector2, angle: float) -> void:

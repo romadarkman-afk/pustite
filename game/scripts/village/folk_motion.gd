@@ -46,13 +46,16 @@ static func foot(cycle: float, span: float) -> Vector2:
 
 
 ## x/y — сдвиг кисти относительно обычного хвата, z — угол инструмента.
+const WOOD_IMPACT := 0.88
+
+
 static func working_hand(tool: String, phase: float) -> Vector3:
 	var cycle := fposmod(phase, 1.0)
 	var wave := sin(TAU * cycle)
 	match tool:
 		"axe":
-			var arc := smoothstep(0.0, 0.62, cycle) * (1.0 - smoothstep(0.62, 0.89, cycle))
-			return Vector3(2.0 + 7.0 * (1.0 - arc), -13.5 * arc + 3.5 * (1.0 - arc), lerpf(0.76, -1.05, arc))
+			var arc := smoothstep(0.08, 0.62, cycle) * (1.0 - smoothstep(0.65, WOOD_IMPACT, cycle))
+			return Vector3(9.0 - 7.0 * arc, 3.5 - 17.0 * arc, lerpf(1.69, -0.75, arc))
 		"bucket":
 			var lift := 0.5 - 0.5 * cos(TAU * cycle)
 			return Vector3(2.0 + 4.0 * lift, 6.0 - 11.0 * lift, -0.18 + 0.38 * lift)
@@ -73,7 +76,7 @@ static func working_body(tool: String, phase: float) -> Vector3:
 	match tool:
 		"axe":
 			var load := smoothstep(0.0, 0.54, cycle) * (1.0 - smoothstep(0.64, 0.9, cycle))
-			var impact := exp(-pow((cycle - 0.89) / 0.035, 2.0))
+			var impact := exp(-pow((cycle - WOOD_IMPACT) / 0.035, 2.0))
 			return Vector3(-5.5 * load + 5.2 * impact, 2.8 * impact, 0.14 * load - 0.07 * impact)
 		"bucket":
 			var lower := 0.5 - 0.5 * cos(TAU * cycle)

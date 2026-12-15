@@ -734,12 +734,12 @@ func job_spot(ji: int, vid: int) -> Vector2:
 	var base := job.pos
 	if job.kind == JobDef.Kind.WOOD:
 		# Работник стоит у колоды, но оставляет место для замаха и контакта топора.
-		base += Vector2(28.0, 0.0)
+		base += Vector2(39.0, 0.0)
 	var k := 0
 	for other: int in at_job:
 		if other != vid and at_job[other] == ji:
 			k += 1
-	var offs := [0.0, -50.0, 50.0, -100.0]
+	var offs := [0.0, -78.0, 52.0, -130.0] if job.kind == JobDef.Kind.WOOD else [0.0, -50.0, 50.0, -100.0]
 	return walk_clamp(base + Vector2(offs[k % offs.size()], 0))
 ## Бот идёт к делу и, дойдя, работает.
 func send_to_job(vid: int, ji: int) -> void:

@@ -315,8 +315,7 @@ static func _layout_pochinok(yard: VillageDef) -> void:
 	yard.well = Vector2(285, 468)
 	yard.lamps = PackedVector2Array([Vector2(271, 383), Vector2(540, 418), Vector2(481, 685)])
 	yard.fences = PackedVector2Array([Vector2(212, 755), Vector2(547, 761)])
-	yard.props = [{"id": "prop_stump_axe", "pos": Vector2(558, 515), "w": 46.0},
-		{"id": "prop_bench", "pos": Vector2(82, 398), "w": 68.0}]
+	yard.props = [{"id": "prop_bench", "pos": Vector2(82, 398), "w": 68.0}]
 	yard.box_spots = PackedVector2Array([Vector2(115, 498), Vector2(430, 578), Vector2(640, 456)])
 	yard.gathering_spots = PackedVector2Array([Vector2(355, 633), Vector2(426, 398),
 		Vector2(182, 483), Vector2(467, 562), Vector2(345, 342), Vector2(235, 555),

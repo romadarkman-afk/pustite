@@ -194,6 +194,10 @@ func _layout_markers() -> void:
 				if figure.is_visible_in_tree() and figure.at_field_edge_or_inside():
 					var body_rect := figure.body_rect_global()
 					_actor_obstacles.append(body_rect.grow(2.0))
+					if figure.working and figure.tool == "axe":
+						var strike := figure.get_global_transform_with_canvas() * figure.strike_point()
+						var pad := figure.get_global_transform_with_canvas().get_scale().abs() * Vector2(19, 32)
+						_actor_obstacles.append(Rect2(strike - pad, 2.0 * pad))
 					if figure.map_show_name:
 						_actor_obstacles.append(figure.label_rect_global().grow(1.0))
 			for npc: Npc in view.crowd.npcs.values():
@@ -206,6 +210,11 @@ func _layout_markers() -> void:
 				if npc.label_visible and field.intersects(name_rect):
 					_actor_obstacles.append(name_rect.grow(1.0))
 		hard_obstacles = _actor_obstacles.duplicate()
+		for site: JobDef in m.jobs:
+			if site.kind == JobDef.Kind.WOOD:
+				var wood := transform * station_anchor(site)
+				var extent := transform.get_scale().abs() * Vector2(23, station_height(site))
+				hard_obstacles.append(Rect2(wood - extent, Vector2(extent.x * 2, extent.y)))
 		if Nav.bubbles != null:
 			for bubble: Bubbles.Bubble in Nav.bubbles.alive():
 				if field.intersects(bubble.rect):
@@ -516,7 +525,7 @@ func _step_wood_work(delta: float) -> void:
 		var phase := fposmod(figure._work, 1.0)
 		if _wood_phase.has(id):
 			var previous: float = _wood_phase[id]
-			if _crossed_work_phase(previous, phase, 0.88):
+			if _crossed_work_phase(previous, phase, FolkMotion.WOOD_IMPACT):
 				_spawn_wood_chips(figure)
 		_wood_phase[id] = phase
 	for id: Variant in _wood_phase.keys():
@@ -560,9 +569,9 @@ func _spawn_wood_chips(figure: VillagerFigure) -> void:
 			best_distance = distance
 	if target_index < 0:
 		return
-	var target: JobDef = m.jobs[target_index]
 	_wood_site_pulses[target_index] = 0.0
-	var origin := to_local(view.to_global(target.pos + Vector2(-4.0, -3.0)))
+	figure.split_log()
+	var origin := to_local(figure.to_global(figure.strike_point()))
 	for _i in range(4):
 		var angle := _wood_rng.randf_range(-2.85, -0.3)
 		var speed := _wood_rng.randf_range(24.0, 52.0)
@@ -610,7 +619,7 @@ func _step_work_sounds() -> void:
 
 func _work_sound_cue(tool: String) -> Dictionary:
 	match tool:
-		"axe": return {"phase": 0.88, "sound": "hammer", "vol": -16.0}
+		"axe": return {"phase": FolkMotion.WOOD_IMPACT, "sound": "hammer", "vol": -16.0}
 		"bucket": return {"phase": 0.46, "sound": "water_drip", "vol": -20.0}
 		"can": return {"phase": 0.44, "sound": "candle_wick", "vol": -21.0}
 		"oar": return {"phase": 0.25, "sound": "water_drip", "vol": -20.0}
@@ -640,6 +649,8 @@ func _work_sound_position(figure: VillagerFigure, tool: String) -> Vector2:
 		return Vector2.INF
 	if tool == "oar":
 		return fishing_water_point(nearest)
+	if tool == "axe":
+		return view.to_local(figure.to_global(figure.strike_point()))
 	return nearest.pos
 
 
