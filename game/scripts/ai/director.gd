@@ -235,7 +235,7 @@ func plan_jobs(day_sec: float) -> Array[JobTask]:
 				t = maxf(float(next_start[bot.id]), spread_time)
 			if t > max_start:
 				continue
-			var ji := _pick_job(load)
+			var ji := _pick_job(load, bot)
 			if ji < 0:
 				break
 			load[ji] += 1
@@ -260,15 +260,39 @@ func plan_jobs(day_sec: float) -> Array[JobTask]:
 	return out
 
 
-func _pick_job(load: Array[int]) -> int:
+func _preferred_work(bot: Villager) -> int:
+	if m.feelings.get_f(bot.id, Feelings.F.DESPAIR) >= 0.6:
+		return JobDef.Kind.FISH
+	if m.feelings.get_f(bot.id, Feelings.F.EXHAUSTION) >= 0.6:
+		return JobDef.Kind.WOOD
+	if m.feelings.get_f(bot.id, Feelings.F.FEAR) >= 0.6:
+		return JobDef.Kind.LAMP
+	match bot.guest_id:
+		"soldier": return JobDef.Kind.WOOD
+		"widow": return JobDef.Kind.LAMP
+	if bot.anchor_id == 0:
+		return JobDef.Kind.FISH
+	var identity := bot.story_id if bot.story_id >= 0 else bot.id
+	return [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.LAMP, JobDef.Kind.FISH][posmod(identity, 4)]
+
+
+func _pick_job(load: Array[int], bot: Villager) -> int:
+	var preferred := _preferred_work(bot)
+	var weights := PackedInt32Array()
 	var total := 0
 	for i in range(m.jobs.size()):
-		total += maxi(0, m.jobs[i].portions - load[i])
+		var job := m.jobs[i]
+		var available := maxi(0, job.portions - load[i])
+		var priority := 3 if job.kind == preferred else 1
+		if job.kind == JobDef.Kind.TALISMAN and job.house >= 0 and job.house == bot.announced_house:
+			priority = 4
+		weights.append(available * priority)
+		total += available * priority
 	if total <= 0:
 		return -1
 	var r := rng.randi_range(1, total)
 	for i in range(m.jobs.size()):
-		r -= maxi(0, m.jobs[i].portions - load[i])
+		r -= weights[i]
 		if r <= 0:
 			return i
 	return -1

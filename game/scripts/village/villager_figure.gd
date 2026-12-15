@@ -962,7 +962,12 @@ func _stroll_rest(pause: float, arrived: Callable, generation: int) -> void:
 		return
 	if arrived.is_valid():
 		arrived.call()
-	await get_tree().create_timer(pause).timeout
+	var waiting := create_tween()
+	waiting.tween_interval(pause)
+	waiting.tween_callback(_return_from_stroll.bind(generation))
+
+
+func _return_from_stroll(generation: int) -> void:
 	if generation != _stroll_generation:
 		return
 	if not strolling or not is_inside_tree() or state != State.IDLE:
@@ -1346,7 +1351,9 @@ func scare(seconds: float = 1.2) -> void:
 	if Juice.instant:
 		_settle_idle()
 		return
-	get_tree().create_timer(seconds).timeout.connect(func() -> void:
+	var recovery := create_tween()
+	recovery.tween_interval(seconds)
+	recovery.tween_callback(func() -> void:
 		if state == State.SCARED:
 			_settle_idle())
 
