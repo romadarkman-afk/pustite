@@ -648,7 +648,7 @@ func _work_sound_position(figure: VillagerFigure, tool: String) -> Vector2:
 	if nearest == null or nearest_distance > 100.0:
 		return Vector2.INF
 	if tool == "oar":
-		return fishing_water_point(nearest)
+		return figure.fishing_water if figure.fishing_water.is_finite() else fishing_water_point(nearest)
 	if tool == "axe":
 		return view.to_local(figure.to_global(figure.strike_point()))
 	return nearest.pos
@@ -718,33 +718,54 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## Во время ловли вода отвечает на движения весла: рябь появляется прямо в реке.
+## Поплавок и рябь используют ту же точку, к которой протянута леска.
 func _draw_fishing_activity() -> void:
-	var fish_job: JobDef
-	for job: JobDef in m.jobs:
-		if job.kind == JobDef.Kind.FISH:
-			fish_job = job
-			break
-	if fish_job == null:
+	if view == null or view.crowd == null:
 		return
-	var fisher := false
+	var canvas_from_world := get_global_transform().affine_inverse() * view.get_global_transform()
 	for figure: VillagerFigure in view.crowd.figures.values():
-		if figure.working and figure.tool == "oar" and figure.position.distance_to(fish_job.pos) < 82.0:
-			fisher = true
+		if not figure.working or figure.tool != "oar" or not figure.fishing_water.is_finite():
+			continue
+		var point := canvas_from_world * figure.fishing_water
+		var pulse := fposmod(figure._work - 0.25, 1.0)
+		var alpha := 0.56 * (1.0 - pulse)
+		for ring in 2:
+			var radius := 3.0 + pulse * 13.0 + ring * 4.0
+			draw_colored_polygon(Art.ellipse(point, Vector2(radius, radius * 0.37), 20), Color(0.58, 0.75, 0.83, alpha * 0.12))
+			var outline := Art.ellipse(point, Vector2(radius, radius * 0.37), 20)
+			outline.append(outline[0])
+			draw_polyline(outline, Color(0.67, 0.82, 0.88, alpha * (0.91 - ring * 0.26)), 1.1, true)
+		draw_line(point + Vector2(0.5, 1), point + Vector2(-0.5, -4.5), Color("b46546"), 2.0, true)
+		draw_circle(point + Vector2(-0.5, -3.2), 1.2, Color("e6c594"), true, -1.0, true)
+
+
+func fishing_cast(figure: VillagerFigure) -> Vector2:
+	var jobs := view.crowd.day_jobs
+	var closest: JobDef
+	var distance := 150.0
+	for job: JobDef in jobs:
+		if job.kind == JobDef.Kind.FISH and job.pos.distance_to(figure.position) < distance:
+			closest = job
+			distance = job.pos.distance_to(figure.position)
+	if closest == null:
+		return Vector2.INF
+	var shore := fishing_water_point(closest)
+	if not shore.is_finite():
+		return shore
+	var outward := figure.position.direction_to(shore)
+	var best := shore
+	for offset: float in [10.0, 20.0, 28.0]:
+		var water := shore + outward * offset
+		if not view.water_at(water):
 			break
-	if not fisher:
-		return
-	var water := fishing_water_point(fish_job)
-	if not water.is_finite():
-		return
-	var canvas_point := get_global_transform_with_canvas().affine_inverse() * (view.get_global_transform_with_canvas() * water)
-	var pulse := fposmod(_t * 0.72, 1.0)
-	var alpha := 0.74 * (1.0 - pulse)
-	var blue := Color(0.65, 0.82, 0.92, alpha)
-	for ring in 3:
-		var radius := 5.0 + pulse * 17.0 + ring * 7.0
-		draw_arc(canvas_point, radius, 0.0, TAU, 40, Color(blue, alpha * (1.0 - ring * 0.18)), 1.6, true)
-	draw_circle(canvas_point + Vector2(0, -1.5), 2.0, Color(0.82, 0.91, 0.97, alpha * 0.8))
+		best = water
+	for other: VillagerFigure in view.crowd.figures.values():
+		if other != figure and other.working and other.fishing_water.distance_to(best) < 13:
+			for shift: float in [-16, 16, -27, 27]:
+				var candidate := best + outward.orthogonal() * shift
+				if view.water_at(candidate):
+					return candidate
+	return best
 
 
 ## Точка ловли ищется по водной маске карты и остаётся у ближайшего берега.
@@ -948,7 +969,7 @@ static func station_height(job: JobDef) -> float:
 		JobDef.Kind.WATER: return 42.0
 		JobDef.Kind.WOOD: return 38.0
 		JobDef.Kind.LAMP: return 58.0
-		JobDef.Kind.FISH: return 54.0
+		JobDef.Kind.FISH: return 26.0
 		JobDef.Kind.TALISMAN: return 52.0
 		JobDef.Kind.BOX: return 58.0
 	return 54.0

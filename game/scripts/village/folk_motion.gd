@@ -63,7 +63,7 @@ static func working_hand(tool: String, phase: float) -> Vector3:
 			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
 			return Vector3(4.0 + 6.0 * pour, -4.0 - 3.0 * pour, pour * 0.88)
 		"oar":
-			return Vector3(3.0 + 5.0 * wave, -3.0 - 4.0 * cos(TAU * cycle), 0.22 - 0.48 * wave)
+			return Vector3(3.0 + 2.0 * wave, -6.0 - 4.5 * cos(TAU * cycle), 0.22 - 0.33 * wave)
 		"chalk":
 			return Vector3(5.0 + 1.4 * wave, -7.0 - 2.3 * cos(TAU * 2.0 * cycle), -0.27 + wave * 0.51)
 	return Vector3.ZERO
@@ -85,7 +85,7 @@ static func working_body(tool: String, phase: float) -> Vector3:
 			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
 			return Vector3(4.0 * pour, 1.8 * pour, 0.13 * pour)
 		"oar":
-			return Vector3(5.0 * wave, 2.0 * absf(wave), 0.09 * wave)
+			return Vector3(2.5 * wave, 0.8 * absf(wave), 0.045 * wave)
 		"chalk":
 			return Vector3(1.7 * wave, 0.0, 0.06 + 0.02 * wave)
 	return Vector3.ZERO

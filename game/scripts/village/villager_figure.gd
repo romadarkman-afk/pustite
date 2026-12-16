@@ -94,6 +94,8 @@ var _active_wrist_uv := Vector2(0.88, 0.5)
 var _rig_grip := Vector2.ZERO
 var _lamp_grip := Vector2.ZERO
 var _work_side := 1.0
+var fishing_water := Vector2.INF
+var _fishing_rod: Node2D
 var _chop_side := 1.0
 var _wrist_correction := Vector2.ZERO
 var _split_age := 1.0
@@ -295,6 +297,10 @@ func setup(name: String, l: LookDef, player: bool) -> void:
 	_work_item = Sprite2D.new()
 	_work_item.visible = false
 	body.add_child(_work_item)
+	_fishing_rod = Node2D.new()
+	_fishing_rod.hide()
+	_fishing_rod.draw.connect(_draw_fishing_rod)
+	body.add_child(_fishing_rod)
 	_player_lamp = Sprite2D.new()
 	_player_lamp.visible = false
 	body.add_child(_player_lamp)
@@ -1355,6 +1361,7 @@ func set_working(on: bool, t: String = "") -> void:
 		working = on
 		tool = t if on else ""
 		_work = 0.0
+		fishing_water = Vector2.INF
 		if tool == "axe":
 			_chop_side = _face
 			_split_age = 1.0
@@ -1366,9 +1373,14 @@ func set_working(on: bool, t: String = "") -> void:
 						nearest = position.distance_to(site.pos)
 						_chop_side = -1.0 if position.x > site.pos.x else 1.0
 		if is_inside_tree() and get_parent() is Crowd:
-			var owner_view := (get_parent() as Crowd).view
+			var workers := get_parent() as Crowd
+			var owner_view := workers.view
 			if owner_view != null and owner_view.jobs_layer != null:
-				owner_view.jobs_layer.invalidate_markers()
+				var sites := owner_view.jobs_layer
+				sites.invalidate_markers()
+				if tool == "oar":
+					fishing_water = sites.fishing_cast(self)
+		_fishing_rod.visible = working and tool == "oar" and not door_portrait
 		queue_redraw()
 		if working and is_player:
 			_view = FolkMotion.View.FRONT
@@ -1605,6 +1617,10 @@ func _process(delta: float) -> void:
 		_rig_step(delta, pose)
 	if _work_item.visible or _player_lamp.visible or _brooch.visible:
 		_place_items(pose)
+	if _fishing_rod.visible:
+		if fishing_water.is_finite() and absf(fishing_water.x - position.x) > 2.0:
+			_face = signf(fishing_water.x - position.x) * _work_side
+		_fishing_rod.queue_redraw()
 	if highlight:
 		_redraw()
 	if _emotion_t > 0.0:
@@ -2261,14 +2277,33 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 
 
 func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
-	_work_item.texture = item_texture("tool", tool) if not door_portrait and pose.has("work") else null
+	_work_item.texture = item_texture("tool", tool) if not door_portrait and pose.has("work") and tool != "oar" else null
 	_work_item.visible = _work_item.texture != null
-	_grip_overlay.visible = _work_item.visible and _rig_live and not door_portrait
+	_grip_overlay.visible = (_work_item.visible or _fishing_rod.visible) and _rig_live and not door_portrait
 	var spare_hand := not working or HERO_LANTERN.has(sprite_id)
 	_player_lamp.texture = item_texture("lantern", lantern_id) if is_player and not bake_lamp and spare_hand else null
 	_player_lamp.visible = _player_lamp.texture != null
 	_brooch.texture = item_texture("brooch", brooch_id) if is_player and (_view != FolkMotion.View.REAR or door_portrait) else null
 	_brooch.visible = _brooch.texture != null
+
+
+func _draw_fishing_rod() -> void:
+	var hand := _posed_wrist(FolkMotion.working_hand(tool, _work))
+	var height := rendered_height()
+	var water := body.to_local(get_parent().to_global(fishing_water)) if fishing_water.is_finite() else Vector2(32 * _work_side, 0)
+	var cast := water.x - hand.x
+	var direction := signf(cast) if absf(cast) > 2 else _work_side
+	var lift := sin(_work * TAU)
+	var tip := hand + Vector2(direction * height * 0.63, -height * (0.50 + 0.12 * lift))
+	var handle := hand - (tip - hand).normalized() * 8.0
+	var curve := hand.lerp(tip, 0.60) - Vector2(0, 3.5 + 2.5 * lift)
+	_fishing_rod.draw_polyline(PackedVector2Array([handle, hand, curve, tip]), Color("30261c"), 2.4, true)
+	_fishing_rod.draw_polyline(PackedVector2Array([handle - Vector2(0, 0.5), hand - Vector2(0, 0.5), curve, tip]), Color("a88553"), 1.0, true)
+	if not fishing_water.is_finite():
+		return
+	var float_top := water + Vector2(0, -2.0)
+	var slack := (tip + float_top) * 0.5 + Vector2(direction * 3.0 * lift, 1.9)
+	_fishing_rod.draw_polyline(PackedVector2Array([tip, slack, float_top]), Color(0.91, 0.86, 0.76, 0.69), 0.8, true)
 
 
 func _strike_weight() -> float:

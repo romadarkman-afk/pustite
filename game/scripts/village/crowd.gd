@@ -739,8 +739,36 @@ func job_spot(ji: int, vid: int) -> Vector2:
 	for other: int in at_job:
 		if other != vid and at_job[other] == ji:
 			k += 1
+	if job.kind == JobDef.Kind.FISH:
+		var water := view.jobs_layer.fishing_water_point(job)
+		if water.is_finite():
+			var bank := _fishing_stand(job.pos, water, ji, vid)
+			if bank.is_finite():
+				return bank
 	var offs := [0.0, -78.0, 52.0, -130.0] if job.kind == JobDef.Kind.WOOD else [0.0, -50.0, 50.0, -100.0]
 	return walk_clamp(base + Vector2(offs[k % offs.size()], 0))
+
+
+func _fishing_stand(site: Vector2, shore: Vector2, ji: int, vid: int) -> Vector2:
+	var best := Vector2.INF
+	var score := INF
+	var terrain := navigation()
+	for dx in range(-48, 49, 12):
+		for dy in range(-48, 49, 12):
+			var point := site + Vector2(dx, dy)
+			var gap := point.distance_to(shore)
+			if gap < 18.0 or gap > 70.0:
+				continue
+			var cost := point.distance_to(site) + absf(gap - 30.0) * 0.75
+			if cost >= score or not terrain.is_walkable(point) or _hidden(point, true):
+				continue
+			for other: int in at_job:
+				if other != vid and at_job[other] == ji and figures.has(other) and figures[other].position.distance_to(point) < 38:
+					cost += 80.0
+			if cost < score:
+				best = point
+				score = cost
+	return best
 ## Бот идёт к делу и, дойдя, работает.
 func send_to_job(vid: int, ji: int) -> void:
 	if not figures.has(vid):
