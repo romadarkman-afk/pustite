@@ -606,6 +606,7 @@ func play_voice_stream(stream: AudioStream, vol_db: float = 0.0) -> float:
 	_vo_p.stream = stream
 	_vo_p.volume_db = vol_db
 	_vo_p.pitch_scale = 1.0
+	_vo_p.stream_paused = false
 	_vo_p.play()
 	_voice_mix_update()
 	_note(&"озвучка")
@@ -615,6 +616,7 @@ func play_voice_stream(stream: AudioStream, vol_db: float = 0.0) -> float:
 func stop_voice_line() -> void:
 	if _vo_p != null and _vo_p.playing:
 		_vo_p.stop()
+		_vo_p.stream_paused = false
 		_voice_mix_update()
 
 
@@ -698,6 +700,14 @@ func _on_music_finished(player: AudioStreamPlayer = null) -> void:
 	history.set_value("menu", "last_song", String(next))
 	history.save(Diag.test_path("menu_music.cfg"))
 	set_music(next, 1.6)
+
+
+func capture_ambience() -> Dictionary:
+	return {"track": ambience_name, "level_db": _ambience_level_db}
+
+
+func restore_ambience(snapshot: Dictionary, fade: float = 0.8) -> void:
+	set_ambience(snapshot.track, fade, snapshot.level_db)
 
 
 ## Фон: «amb_day», «amb_night» или "" (тишина). Плавная смена за fade секунд.

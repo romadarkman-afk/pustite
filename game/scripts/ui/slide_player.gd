@@ -62,7 +62,7 @@ var _in_card := false
 var _card_t := 0.0
 var _hold_key: StringName
 var _music_before: Dictionary
-var _amb_before: StringName
+var _amb_before: Dictionary
 var _view: Control
 var _stage: Control               ## то, что двигает камера: целая заглушка или картинка внутри окна
 var _stage_root: Control          ## то, что плавно появляется и исчезает: заглушка или кадр с подложкой
@@ -120,7 +120,7 @@ func _build() -> void:
 	_hold_key = StringName("slides_%d" % get_instance_id())
 	Game.hold(_hold_key)
 	_music_before = Sfx.capture_music()
-	_amb_before = Sfx.ambience_name
+	_amb_before = Sfx.capture_ambience()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_view = Control.new()
@@ -753,7 +753,7 @@ func _finish(done_all: bool) -> void:
 	Slides.mark_seen(deck_id)
 	if _flash_tw != null:
 		_flash_tw.kill()
-	Sfx.set_ambience(_amb_before, 0.8)
+	Sfx.restore_ambience(_amb_before)
 	Sfx.restore_music(_music_before, 0.8)
 	finished.emit(done_all)
 	if Juice.instant:

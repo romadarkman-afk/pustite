@@ -63,7 +63,7 @@ var _choices: VBoxContainer
 var _skip_button: Button
 var _hold_key: StringName
 var _music_before: Dictionary
-var _amb_before: StringName
+var _amb_before: Dictionary
 
 
 const CANCELLED := "scene_cancelled"
@@ -95,7 +95,7 @@ func _build() -> void:
 	_hold_key = StringName("scene_%d" % get_instance_id())
 	Game.hold(_hold_key)
 	_music_before = Sfx.capture_music()
-	_amb_before = Sfx.ambience_name
+	_amb_before = Sfx.capture_ambience()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_view = Control.new()
@@ -261,6 +261,7 @@ func _next_frame() -> void:
 		modulate.a = 0.0
 		create_tween().tween_property(self, "modulate:a", 1.0, 0.35)
 	_next_line()
+	_run_sound()
 
 
 func cinematic_portrait(resident: Villager, light: String) -> String:
@@ -481,7 +482,7 @@ func _finish(c: String) -> void:
 	_done = true
 	Game.release(_hold_key)
 	if bool(scene.get("restore_sound", true)):
-		Sfx.set_ambience(_amb_before, 0.8)
+		Sfx.restore_ambience(_amb_before)
 		Sfx.restore_music(_music_before, 0.8)
 	finished.emit(c)
 	if Juice.instant:
@@ -562,7 +563,7 @@ func run_sound_event(ev: Dictionary) -> void:
 			if layer == "music":
 				Sfx.set_music(id, fade)
 			else:
-				Sfx.set_ambience(id, fade)
+				Sfx.set_ambience(id, fade, float(ev.get("vol", -4.0)))
 		"stop":
 			if layer == "music":
 				Sfx.set_music(&"", fade)

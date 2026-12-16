@@ -354,6 +354,8 @@ func _start_knocks() -> void:
 	if String(Game.chapter.get("id", "")) == "a1c1" and m.day == 1 and not Game.opening_done:
 		Game.opening_done = true
 		_opening_scene = true
+		var night_music := Sfx.capture_music()
+		var night_ambience := Sfx.capture_ambience()
 		var choice: String = await ScenePlayer.play(self, Scenes.river(m), m)
 		if choice == ScenePlayer.CANCELLED:
 			return
@@ -365,6 +367,8 @@ func _start_knocks() -> void:
 		var knock := await ScenePlayer.play(self, Scenes.first_knock(choice == "answer"), m)
 		if knock == ScenePlayer.CANCELLED:
 			return
+		Sfx.restore_ambience(night_ambience)
+		Sfx.restore_music(night_music)
 		_opening_scene = false
 		if Nav.chapter_guides():
 			_begin_lesson()

@@ -370,6 +370,7 @@ func show(s: Screen) -> void:
 	if perf != null:
 		perf.reset_stats()
 	_menu_horror.call("set_menu_active", s is MenuScreen)
+	Sfx.stop_voice_line()
 	# Музыкальная тема зависит от исхода партии, ночи и связей персонажей.
 	s.m = Game.m
 	Sfx.set_ambience(s.ambience(), 2.8, s.ambience_volume_db())

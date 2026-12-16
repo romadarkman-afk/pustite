@@ -171,13 +171,14 @@ static func first_knock(answered: bool) -> Dictionary:
 		 "sound": [snd_silence(0.0, 0.5), snd_start("amb", "amb_night", 0.5, 1.2)]},
 		{"art": art("door_inside_night"), "zoom": [1.01, 1.04], "light": "night",
 		 "lines": [{"text": L.t("sc.river.5"), "hold": 3.3}],
-		 "sound": [snd_play("floorboard", 0.7, -16.0), snd_play("knock", 1.4, -2.0)]},
+		 "sound": [snd_play("fire_crackle", 0.0, -26.0), snd_play("floorboard", 0.7, -16.0),
+			snd_play("knock", 1.4, -2.0)]},
 	]
 	if answered:
 		frames.append({"art": art("door_inside_night"), "light": "night",
 			"lines": [{"text": L.t("sc.river.echo")}],
 			"sound": [snd_keep(), snd_play("breath_2", 0.6, -16.0)]})
-	return {"id": "a1c1_knock", "frames": frames, "compact_subtitles": true}
+	return {"id": "a1c1_knock", "frames": frames, "compact_subtitles": true, "restore_sound": false}
 
 
 ## Сцена 3 главы «Стук»: первое утро. Три исхода первой ночи — три разных утра (TASK-013).
