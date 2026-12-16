@@ -214,20 +214,39 @@ static func first_morning(m: Match) -> Dictionary:
 			frames = [{"art": STORY_ART % "house_lamplight", "light": "dawn",
 				"lines": [{"text": L.t(empty_door)}], "sound": [snd_silence(0.0, 0.8), snd_play("creak", 0.5, -8.0)]}]
 			if who != null:
-				if who.alive:
+				if who.alive and first_night_returner(m) != who:
 					var visitor := cast_shot(who, "river_dawn", first_morning_art(who, "refuse"), "dawn",
 						[{"who": who.name, "text": L.t("sc.m1.refuse.2", {"me": who})}])
 					visitor["sound"] = [snd_start("amb", "amb_dusk", 0.0, 2.0)]
 					frames.append(visitor)
-				else:
+				elif not who.alive:
 					frames.append({"art": STORY_ART % "river_dawn", "light": "dawn", "lines": [{"text": L.t("sc.m1.refuse.3", {"who": who})}],
 						"sound": [snd_start("amb", "amb_dusk", 0.0, 2.0)]})
+	var returner := first_night_returner(m)
+	if returner != null:
+		var return_shot := cast_shot(returner, "river_dawn", "", "dawn", [
+			{"text": L.t("mo.street_ok", {"who": returner})},
+			{"who": returner.name, "text": L.t("sc.m1.bridge")},
+			{"text": L.t("mo.street_return_clue")}])
+		return_shot["sound"] = [snd_start("amb", "amb_river", 0.0, 1.4)]
+		frames.append(return_shot)
 	var result := {"id": "a1c1_morning_" + String(kind.kind), "frames": frames,
 		"person_id": who.id if who != null else -1, "target": who.id if who != null else -1, "compact_subtitles": true}
 	if who != null and who.alive:
 		result["choice"] = {"prompt": L.t("sc.m1.choice"), "options": [
 			{"id": "warm", "text": L.t("sc.m1.warm")}, {"id": "wary", "text": L.t("sc.m1.wary")}]}
 	return result
+
+
+static func first_night_returner(m: Match) -> Villager:
+	if m.chapter_id != "a1c1":
+		return null
+	for rec: Dictionary in m.history:
+		if int(rec.day) == 1:
+			for v: Villager in m.villagers:
+				if v.story_id == 2 and v.guest_id.is_empty() and int(rec.where.get(v.id, -2)) == -1 and not rec.dead.has(v.id):
+					return v
+	return null
 
 
 static func first_morning_art(who: Villager, outcome: String) -> String:
@@ -253,6 +272,8 @@ static func first_morning_reply(m: Match, sc: Dictionary, choice: String) -> Dic
 	var outdoors := outcome == "refuse"
 	var response := "sc.m1.reply_" + choice + ("_outside" if outdoors else "")
 	var lines: Array = [{"who": who.name, "text": L.t(response, {"me": who})}]
+	if outdoors and who == first_night_returner(m):
+		lines[0]["text"] = L.t("sc.m1.bridge_reply", {"me": who})
 	for record: Dictionary in m.door_inspections:
 		if int(record.day) == 1 and int(record.villager) == who.id and not bool(record.get("mimic", false)):
 			lines.append({"text": L.t("sc.m1.inspected")})
@@ -272,7 +293,9 @@ static func first_night_outcome(m: Match) -> Dictionary:
 		if g != null:
 			var noise := RandomNumberGenerator.new()
 			noise.seed = hash("close:%d:%d" % [g.id, m.case_id])
-			var close := g.is_upyr or noise.randf() < 0.25
+			var noticed := m.door_inspections.any(func(record: Dictionary) -> bool:
+				return int(record.day) == 1 and int(record.villager) == g.id and String(record.tell) != "ordinary")
+			var close := noticed or noise.randf() < 0.25
 			return {"kind": "close" if close else "admit", "who": g.id}
 	var refused := m.world.last(WorldLog.Kind.REFUSE, 0, -1, 1)
 	return {"kind": "refuse", "who": refused.target if refused != null else -1}

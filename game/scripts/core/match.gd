@@ -1424,13 +1424,19 @@ func cold_open(choices: Dictionary[int, int]) -> void:
 	# Свой генератор: ход партии от этого не меняется.
 	var pick := RandomNumberGenerator.new()
 	pick.seed = hash("cold:%d" % rng.seed)
-	if pick.randf() < 0.5:
+	if chapter_id == "a1c1":
 		for v: Villager in alive_bots():
-			if v.is_upyr:
+			if v.story_id == 2 and v.guest_id.is_empty():
 				knock.append(v)
 				break
+	if pick.randf() < 0.5:
+		if knock.is_empty() or not knock[0].is_upyr:
+			for v: Villager in alive_bots():
+				if v.is_upyr:
+					knock.append(v)
+					break
 	for v: Villager in alive_bots():
-		if not v.is_upyr and knock.size() < 2:
+		if not v.is_upyr and knock.size() < 2 and not knock.has(v):
 			knock.append(v)
 	if pick.randf() < 0.5:
 		knock.reverse()
@@ -1712,12 +1718,13 @@ func resolve_night() -> NightReport:
 	for s: Seat in seats:
 		for v: Villager in s.turned_away():
 			v.night_house = -1
-			if opening_night_protects(v):
+			var under_bridge := chapter_id == "a1c1" and day == 1 and v.story_id == 2 and v.guest_id.is_empty()
+			if opening_night_protects(v) or under_bridge:
 				r.add(NightReport.Kind.SURVIVED_STREET, v, s.house)
 				_log("night", "log.street_ok", {"who": v})
 			elif v.is_upyr:
 				r.add(NightReport.Kind.SURVIVED_STREET, v, s.house)
-				_log("night", "log.street_upyr", {"who": v, "house": house_name(s.house)})
+				_log("night", "log.street_ok", {"who": v})
 			elif rng.randf() < p_out:
 				v.alive = false
 				r.add(NightReport.Kind.KILLED_STREET, v, s.house)

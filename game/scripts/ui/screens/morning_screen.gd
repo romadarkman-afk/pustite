@@ -374,12 +374,35 @@ func _reveal(r: NightReport) -> void:
 			lines.append([_text(e), style, false, _glyph(e)])
 	if m.night_event != Match.Event.NONE:
 		lines.append([Match.event_text(m.night_event), &"Small", false, event_glyph(m.night_event)])
-	if not lines.is_empty() and not you_died():
+	if not lines.is_empty() and not you_died() and (lines[0][2] or lines[0][3] != "street"):
 		var key_event := W.panel(&"Card")
 		key_event.set_meta("entry", true)
 		key_event.add_child(W.icon_line(lines[0][3], lines[0][0], &"Body", 34))
 		body.add_child(key_event)
 		body.move_child(key_event, _details.get_index() - 1)
+	var returns := r.entries.filter(func(e: NightReport.Entry) -> bool:
+		return e.kind == NightReport.Kind.SURVIVED_STREET and e.who != null and not e.who.is_player)
+	if not you_died() and not returns.is_empty():
+		var named := Scenes.first_night_returner(m) if m.day == 1 else null
+		var returned: NightReport.Entry = returns[0]
+		for e: NightReport.Entry in returns:
+			if e.who == named:
+				returned = e
+				break
+		var banner := W.panel(&"Page")
+		banner.name = "MorningReturn"
+		var warning := W.vbox(6)
+		banner.add_child(warning)
+		var notice := L.t("mo.street_ok", {"who": returned.who})
+		warning.add_child(W.icon_line("mark_street", notice, &"Body", 36))
+		warning.add_child(W.label(L.t("diary.return_follow", {"who": returned.who}), &"Small"))
+		var notebook := W.wrap(W.button(L.t("day.diary") + " •", &"RowOn"))
+		notebook.pressed.connect(func() -> void:
+			if not is_locked():
+				DiarySheet.open(self, m, director))
+		warning.add_child(notebook)
+		body.add_child(banner)
+		body.move_child(banner, _details.get_index() - 1)
 
 	for l: Array in lines:
 		if not is_instance_valid(self):

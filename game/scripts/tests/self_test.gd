@@ -10321,6 +10321,8 @@ static func soundmaps() -> void:
 			continue
 		m.world.clear()
 		m.world.add(WorldLog.Kind.ADMIT, 1, 0, g.id, 0, [0], false, {"mimic": false})
+		if g == guest_upyr:
+			m.door_inspections.append({"day": 1, "villager": g.id, "tell": &"shadow", "mimic": false})
 		var sc := Scenes.first_morning(m)
 		kinds_seen[String(Scenes.first_night_outcome(m).kind)] = true
 		strict_scenes.append(sc)
@@ -10332,7 +10334,7 @@ static func soundmaps() -> void:
 		strict_scenes.append(Scenes.first_morning(m))                              # не открыл, стучавший погиб
 		guest_human.alive = true
 	m.world.clear()
-	ok += _expect(fails, kinds_seen.has("close"), "не получилось собрать утро «впустил упыря»: %s" % str(kinds_seen.keys()))
+	ok += _expect(fails, kinds_seen.has("close"), "наблюдение у двери не изменило сцену утра: %s" % str(kinds_seen.keys()))
 	for sc2: Dictionary in strict_scenes:
 		var frames: Array = sc2.get("frames", [])
 		ok += _expect(fails, not frames.is_empty(), "сцена %s без кадров" % sc2.get("id", "?"))

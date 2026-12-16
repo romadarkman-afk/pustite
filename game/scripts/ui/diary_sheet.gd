@@ -11,6 +11,11 @@ var _closed := false
 var _hold_key: StringName
 var _pending_signature := ""
 var _read_complete := false
+var _event_rows: Array[Dictionary] = []
+var _events_box: VBoxContainer
+var _shown_events: Array[Dictionary] = []
+var _event_page := 0
+var _events_archive := false
 
 
 static func open(parent: Control, m: Match, d: Director) -> DiarySheet:
@@ -62,6 +67,59 @@ static func signature(m: Match, d: Director) -> String:
 	for clue in m.clues.shown():
 		parts.append(str(clue))
 	return "\n".join(parts)
+
+
+## Только наблюдения, которые уже попали в утренний отчёт, улику или публичный разговор.
+static func events(m: Match) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for rec: Dictionary in m.history:
+		var night := int(rec.day)
+		var first_returner := Scenes.first_night_returner(m) if night == 1 else null
+		for v: Villager in m.villagers:
+			if v.is_player or not rec.where.has(v.id):
+				continue
+			var prefix := "%d:%d" % [night, v.id]
+			var where := int(rec.where[v.id])
+			if rec.dead.has(v.id):
+				result.append(_entry(m, prefix + ":missing", night, v.id, "skull",
+					L.t("diary.missing", {"who": v, "n": night}), L.t("diary.died", {"who": v, "n": night}), 4))
+			elif where < 0:
+				var details := L.t("diary.return_follow", {"who": v})
+				if v == first_returner:
+					details = L.t("sc.m1.bridge") + "\n" + details
+				result.append(_entry(m, prefix + ":return", night, v.id, "mark_street",
+					L.t("mo.street_ok", {"who": v}), details, 5 if v == first_returner else 3))
+			elif int(rec.said.get(v.id, -1)) >= 0 and int(rec.said[v.id]) != where:
+				result.append(_entry(m, prefix + ":alibi", night, v.id, "mark_liar",
+					L.t("diary.night", {"n": night, "where": m.house_name(where)}) + " · " + v.name,
+					L.t("diary.said", {"who": v, "house": m.house_name(int(rec.said[v.id]))}).strip_edges(), 2))
+	for line: WorldLog.Event in m.world.events:
+		if line.kind not in [WorldLog.Kind.ACCUSE, WorldLog.Kind.EXILED] or not m.world.knows(0, line):
+			continue
+		var person := m.get_villager(line.target)
+		if person == null:
+			continue
+		var author := m.get_villager(line.actor)
+		var banished := line.kind == WorldLog.Kind.EXILED
+		if not banished and author == null:
+			continue
+		var key := "%d:%d:%d:%d" % [line.day, line.kind, line.actor, line.target]
+		if result.any(func(row: Dictionary) -> bool: return String(row.id).ends_with(":" + key)):
+			continue
+		var caption := L.t("diary.exiled", {"who": person, "n": line.day}) if banished else L.t("diary.conflict", {"actor": author, "who": person})
+		result.append(_entry(m, key, line.day, person.id, "people", caption, "", 3 if banished else 1))
+	for clue: Dictionary in m.clues.shown():
+		if clue.kind in ["find", "say"]:
+			result.append(_entry(m, "clue:" + String(clue.id), int(clue.day), int(clue.who), "book", String(clue.text), "", 2))
+	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.day > b.day if a.day != b.day else a.rank > b.rank)
+	return result
+
+
+static func _entry(m: Match, key: String, day: int, who: int, glyph: String,
+		caption: String, details: String, rank: int) -> Dictionary:
+	return {"id": "%s:%s:%s" % [m.chapter_id, str(m.rng.seed), key], "day": day,
+		"who": who, "glyph": glyph, "caption": caption, "details": details, "rank": rank}
 
 
 static func story_heading() -> String:
@@ -226,7 +284,8 @@ func _build(m: Match, d: Director) -> void:
 		close()
 		ClueBook.open(parent, m, parent as Screen))
 	box.add_child(clues_b)
-	box.add_child(W.label(SocialContent.case_title(m.case_id), &"Body"))
+	var title := SocialContent.case_title(m.case_id) if m.chapter_id.is_empty() else L.t("camp.%s.title" % m.chapter_id)
+	box.add_child(W.label(title, &"Body"))
 	_scroll = TouchScroll.new()
 	_scroll.name = "DiaryScroll"
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -236,6 +295,11 @@ func _build(m: Match, d: Director) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(list)
 	box.add_child(_scroll)
+	_events_box = W.vbox(6)
+	_events_box.name = "DiaryEvents"
+	list.add_child(_events_box)
+	_event_rows = events(m)
+	_show_events()
 	if m.chapter_id == "a1c2" and d != null and m.player().alive:
 		var fog_card := W.panel(&"Page")
 		fog_card.name = "FogContacts"
@@ -285,6 +349,82 @@ func _build(m: Match, d: Director) -> void:
 	call_deferred("_watch_diary_scroll")
 
 
+func _show_events() -> void:
+	W.clear(_events_box)
+	if _event_rows.is_empty():
+		return
+	var pending := _event_rows.filter(func(event: Dictionary) -> bool: return not Save.diary_read_events.has(String(event.id)))
+	var showing_pending := not pending.is_empty() and not _events_archive
+	var rows: Array[Dictionary] = pending if showing_pending else _event_rows
+	const PAGE_SIZE := 4
+	var page_count := ceili(float(rows.size()) / PAGE_SIZE)
+	_event_page = clampi(_event_page, 0, page_count - 1)
+	var first := _event_page * PAGE_SIZE
+	_shown_events.assign(rows.slice(first, first + PAGE_SIZE))
+	_events_box.add_child(W.label(L.t("diary.updates" if showing_pending else "diary.daily_events"), &"Speaker"))
+	for event: Dictionary in _shown_events:
+		var panel := W.panel(&"Page")
+		var notes := W.vbox(5)
+		panel.add_child(notes)
+		notes.add_child(W.icon_line(event.glyph, event.caption, &"Body", 32))
+		if not String(event.details).is_empty():
+			notes.add_child(W.label(event.details, &"Small"))
+		if int(event.who) > 0:
+			var show_person := W.wrap(W.button(L.t("diary.open_person"), &"Ghost", ThemeFactory.COMPACT_TOUCH))
+			show_person.pressed.connect(_open_event_person.bind(event))
+			notes.add_child(show_person)
+		_events_box.add_child(panel)
+	if showing_pending:
+		var read := W.wrap(W.button(L.t("diary.read_updates"), &"RowOn"))
+		read.name = "ReadDiaryUpdates"
+		read.pressed.connect(func() -> void:
+			_mark_events(_shown_events)
+			_show_events()
+			_scroll.call_deferred("ensure_control_visible", _events_box.get_child(0)))
+		_events_box.add_child(read)
+	if page_count > 1:
+		var before := W.button(L.t("ui.back"), &"Ghost", ThemeFactory.COMPACT_TOUCH)
+		var after := W.button(L.t("ui.next"), &"Ghost", ThemeFactory.COMPACT_TOUCH)
+		before.disabled = _event_page == 0
+		after.disabled = _event_page >= page_count - 1
+		before.pressed.connect(_change_event_page.bind(-1))
+		after.pressed.connect(_change_event_page.bind(1))
+		_events_box.add_child(W.fit_row([before, after], 6))
+	if not pending.is_empty() and pending.size() < _event_rows.size():
+		var switch := W.wrap(W.button(L.t("diary.daily_events" if showing_pending else "diary.updates"), &"Ghost", ThemeFactory.COMPACT_TOUCH))
+		switch.pressed.connect(func() -> void:
+			_events_archive = showing_pending
+			_event_page = 0
+			_show_events()
+			_scroll.call_deferred("ensure_control_visible", _events_box.get_child(0)))
+		_events_box.add_child(switch)
+
+
+func _change_event_page(delta: int) -> void:
+	_event_page += delta
+	_show_events()
+	_scroll.call_deferred("ensure_control_visible", _events_box.get_child(0))
+
+
+func _open_event_person(event: Dictionary) -> void:
+	_mark_events([event])
+	var card: Control = cards.get(int(event.who))
+	if is_instance_valid(card):
+		_scroll.ensure_control_visible(card)
+
+
+func _mark_events(rows: Array) -> void:
+	var before := Save.diary_read_events.size()
+	for row: Dictionary in rows:
+		if not Save.diary_read_events.has(String(row.id)):
+			Save.diary_read_events.append(String(row.id))
+	if Save.diary_read_events.size() > before:
+		Save.diary_read_events = Save.diary_read_events.slice(-160)
+		Save.flush()
+	if get_parent() is DayScreen:
+		(get_parent() as DayScreen)._refresh_diary_badge()
+
+
 func _watch_diary_scroll() -> void:
 	if not is_instance_valid(_scroll):
 		return
@@ -303,6 +443,7 @@ func _check_read_complete(_value: float = -1.0) -> void:
 		_read_complete = true
 		set_process(false)
 		Game.diary_seen_signature = _pending_signature
+		_mark_events(_shown_events)
 		if Save.diary_seen_signature != _pending_signature:
 			Save.diary_seen_signature = _pending_signature
 			Save.flush()

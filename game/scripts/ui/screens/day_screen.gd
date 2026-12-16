@@ -6,6 +6,10 @@ extends Screen
 
 var journal_button: Button
 var diary_button: Button
+var _diary_shortcut: Button
+var _diary_dot: Panel
+var _announced_events: Dictionary[String, bool] = {}
+var _diary_badge_ready := false
 var _journal_row: Control
 var _compact_field_hud := false
 var supplies: SuppliesBadge
@@ -111,6 +115,23 @@ func build() -> void:
 		if labels_icon != null:
 			labels_icon.modulate = ThemeFactory.LAMP if labels_button.button_pressed else Color.WHITE
 		_supply_row.add_child(labels_button)
+		if _compact_field_hud:
+			_diary_shortcut = W.icon_button("book", L.t("day.diary"))
+			_diary_shortcut.name = "FieldDiary"
+			_diary_shortcut.pressed.connect(open_diary)
+			_diary_dot = Panel.new()
+			_diary_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_diary_dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+			_diary_dot.offset_left = -17
+			_diary_dot.offset_right = -7
+			_diary_dot.offset_top = 7
+			_diary_dot.offset_bottom = 17
+			var dot := StyleBoxFlat.new()
+			dot.bg_color = ThemeFactory.LAMP
+			dot.set_corner_radius_all(5)
+			_diary_dot.add_theme_stylebox_override("panel", dot)
+			_diary_shortcut.add_child(_diary_dot)
+			_supply_row.add_child(_diary_shortcut)
 		update_supplies()
 	var jr := W.hbox(10)
 	journal_button = W.button(L.t("day.journal"), &"Compact", ACTION_HEIGHT)
@@ -574,8 +595,23 @@ func _answer_npc_question(line: ChatLine) -> bool:
 func _refresh_diary_badge() -> void:
 	if not is_instance_valid(diary_button) or m == null:
 		return
-	var unread := DiarySheet.signature(m, director) != Save.diary_seen_signature
+	var timeline := DiarySheet.events(m)
+	var pending := timeline.filter(func(row: Dictionary) -> bool: return not Save.diary_read_events.has(String(row.id)))
+	var unread := not pending.is_empty() if not timeline.is_empty() else DiarySheet.signature(m, director) != Save.diary_seen_signature
 	diary_button.text = L.t("day.diary") + (" •" if unread else "")
+	if is_instance_valid(_diary_dot):
+		_diary_dot.visible = unread
+	var announcement := ""
+	for entry: Dictionary in pending:
+		var id := String(entry.id)
+		if _announced_events.has(id):
+			continue
+		_announced_events[id] = true
+		if _diary_badge_ready and int(entry.day) == m.day and announcement.is_empty():
+			announcement = String(entry.caption)
+	_diary_badge_ready = true
+	if not announcement.is_empty() and m.player().alive and self == Nav.host.current:
+		Nav.toast(L.t("diary.updates") + " · " + announcement, 3.2, 1)
 
 
 func open_journal() -> void:
