@@ -26,6 +26,7 @@ var _guide_contact_copy: Label
 var _ready_button: Button
 var _fog_warning_sent := false
 var _fog_contact: Button
+var _boat_action: Button
 
 const ACTION_HEIGHT := ThemeFactory.TOUCH
 
@@ -198,6 +199,43 @@ func build() -> void:
 	footer.add_child(_action_grid(rb, 2, "DayActionsRow"))
 	if m.chapter_id == "a1c2" and director != null:
 		_offer_fog_contact()
+	if m.can_examine_boat():
+		_boat_action = W.wrap(W.button(L.t("clue.inspect_boat"), &"Compact", ACTION_HEIGHT))
+		_boat_action.name = "InspectBoat"
+		_boat_action.pressed.connect(inspect_boat)
+		body.add_child(_boat_action)
+
+
+func inspect_boat() -> void:
+	if is_locked() or not m.can_examine_boat():
+		return
+	var view := Nav.village
+	var player := view.crowd.figures.get(0) as VillagerFigure
+	var bank := Campaign.boat_bank(m.chapter_id)
+	if player == null or not bank.is_finite():
+		return
+	var stand := view.crowd.navigation().nearest_ground(bank, 0.0, 29.0)
+	if not stand.is_finite():
+		Nav.toast(L.t("toast.job_unreachable"), 2.4, 2)
+		return
+	var found := func() -> void:
+		if not is_inside_tree() or self != Nav.host.current or player.position.distance_to(stand) > 4.0:
+			return
+		var text := m.examine_boat()
+		if text.is_empty():
+			return
+		if is_instance_valid(_boat_action):
+			_boat_action.hide()
+			_fit_field_spacer.call_deferred()
+		Sfx.play(&"page", 0.9, -4.0, &"UI")
+		_refresh_diary_badge()
+		var go: int = await ActionSheet.ask(self, text, PackedStringArray([L.t("day.diary")]))
+		if go == 0 and is_inside_tree() and self == Nav.host.current:
+			open_diary()
+	if player.position.distance_to(stand) <= 4.0:
+		found.call()
+	elif not Nav.walk_player(view.to_global(stand), found):
+		Nav.toast(L.t("toast.job_unreachable"), 2.4, 2)
 
 
 func _offer_fog_contact() -> void:

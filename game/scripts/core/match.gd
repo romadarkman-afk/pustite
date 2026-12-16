@@ -686,14 +686,28 @@ func begin_day() -> void:
 			resource_total_by_kind[slot] += j.portions
 	if plant_chapter != "" and day == 2:
 		clues.plant(plant_chapter)
-	# «Пустая лодка» (TASK-018): в первый день главы — находка у реки
-	if day == 1 and plant_chapter in ["a1c2", "a1c3"]:
-		clues.add("find", -1, L.t("clue.boat_oar" if plant_chapter == "a1c2" else "clue.boat_scarf"), {"mystery": "boat"})
 	# тайна мельника (TASK-022): в каждой главе акта II одна находка
 	if day == 1 and MILLER_CLUES.has(chapter_id):
 		clues.add("find", -1, L.t(MILLER_CLUES[chapter_id]), {"mystery": "miller"})
 	_set_phase(Phase.DAY)
 	post(ChatLine.system(L.t("sys.dawn1") if day == 1 else L.t("sys.dawn", {"d": day, "n": alive().size()})))
+
+
+func can_examine_boat() -> bool:
+	if phase != Phase.DAY or day > 2 or not player().alive or plant_chapter not in ["a1c2", "a1c3"]:
+		return false
+	for entry: Dictionary in clues.entries:
+		if String(entry.mystery) == "boat" and int(entry.who) == -1:
+			return false
+	return true
+
+
+func examine_boat() -> String:
+	if not can_examine_boat():
+		return ""
+	var text := L.t("clue.boat_oar" if plant_chapter == "a1c2" else "clue.boat_scarf")
+	clues.add("find", -1, text, {"mystery": "boat", "source": player().id})
+	return text
 
 
 ## Сделал дело. Засчитывается, если работа настоящая и у дела ещё есть порции.

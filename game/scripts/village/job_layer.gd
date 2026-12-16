@@ -210,6 +210,9 @@ func _layout_markers() -> void:
 				if npc.label_visible and field.intersects(name_rect):
 					_actor_obstacles.append(name_rect.grow(1.0))
 		hard_obstacles = _actor_obstacles.duplicate()
+		var boat_marker := boat_rect_global()
+		if boat_marker.has_area():
+			hard_obstacles.append(boat_marker.grow(3.0))
 		for site: JobDef in m.jobs:
 			if site.kind == JobDef.Kind.WOOD:
 				var wood := transform * station_anchor(site)
@@ -681,6 +684,7 @@ func _draw() -> void:
 	var ink := Art.INK
 	_draw_wood_chips()
 	_draw_fishing_activity()
+	_draw_boat_marker()
 	for i in range(m.jobs.size()):
 		var j: JobDef = m.jobs[i]
 		var left := m.job_left[i] if i < m.job_left.size() else 0
@@ -716,6 +720,42 @@ func _draw() -> void:
 		draw_string_outline(_font, Vector2(-w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, 5, Color(ink, al))
 		draw_string(_font, Vector2(-w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(p.col, al))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func boat_rect_global() -> Rect2:
+	if not visible or view == null or m == null or not m.can_examine_boat():
+		return Rect2()
+	var safe := view.field_rect_global().grow(-5.0)
+	if Nav.host != null and Nav.host.current is DayScreen:
+		var hud := (Nav.host.current as DayScreen).field_hud_panel
+		if is_instance_valid(hud) and hud.is_visible_in_tree() and safe.intersects(hud.get_global_rect()):
+			safe.end.y = minf(safe.end.y, hud.get_global_rect().position.y - 5)
+	var bank := Campaign.boat_bank(m.chapter_id)
+	if not bank.is_finite():
+		return Rect2()
+	var anchor := view.get_global_transform_with_canvas() * bank
+	if not safe.has_point(anchor):
+		return Rect2()
+	var size := Vector2.ONE * 46
+	for displacement: Vector2 in [Vector2(-30, -15), Vector2(-14, -43), Vector2(30, -22), Vector2(27, 24)]:
+		var shape := Rect2(anchor + displacement - size * 0.5, size)
+		if safe.encloses(shape) and not _actor_obstacles.any(func(rect: Rect2) -> bool: return rect.intersects(shape)):
+			return shape
+	return Rect2()
+
+
+func _draw_boat_marker() -> void:
+	var marker := boat_rect_global()
+	if not marker.has_area():
+		return
+	var inverse := get_global_transform_with_canvas().affine_inverse()
+	var from := inverse * marker.position
+	var rect := Rect2(from, inverse * marker.end - from)
+	var anchor := inverse * (view.get_global_transform_with_canvas() * Campaign.boat_bank(m.chapter_id))
+	draw_line(rect.get_center(), anchor, Color(ThemeFactory.LAMP, 0.71), 1.7, true)
+	draw_circle(anchor, 2.5, ThemeFactory.LAMP, true, -1.0, true)
+	PhotoArt.panel(self, rect, &"wood", Color(1.33, 1.16, 0.91))
+	PhotoArt.draw_icon(self, "keyhole", rect.get_center(), rect.size.y * 0.68, Color(1.26, 1.16, 0.96))
 
 
 ## Поплавок и рябь используют ту же точку, к которой протянута леска.

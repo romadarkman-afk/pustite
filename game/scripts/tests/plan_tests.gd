@@ -1044,8 +1044,10 @@ static func group_four(fails: PackedStringArray) -> int:
 			var md := _chapter_match(ch, 3300 + sd)
 			var m: Match = md[0]
 			var d: Director = md[1]
+			var pending_search := m.can_examine_boat()
+			var found_at_bank := not m.examine_boat().is_empty()
 			var finds := m.clues.entries.filter(func(e: Dictionary) -> bool: return String(e.mystery) == "boat" and int(e.who) < 0)
-			if finds.size() != 1:
+			if not pending_search or not found_at_bank or finds.size() != 1 or not m.examine_boat().is_empty():
 				plant_bad.append("%s/%d: находка у реки %d" % [ch, sd, finds.size()])
 			m.clues.plant(ch)
 			var cs := m.clues.contradictions()

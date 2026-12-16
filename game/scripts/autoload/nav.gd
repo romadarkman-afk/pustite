@@ -984,6 +984,9 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 			if Game.m == null:
 				return
 			var day_play: bool = sender is DayScreen and Game.m.player().alive and Game.m.phase == Match.Phase.DAY
+			if day_play and village.jobs_layer.boat_rect_global().has_point(data.pos):
+				(sender as DayScreen).inspect_boat()
+				return
 			var ji := village.jobs_layer.job_at(data.pos) if day_play else -1
 			var on_job_icon := ji >= 0 and village.jobs_layer.sign_rect_global(ji).has_point(data.pos)
 			var bubble: Bubbles.Bubble = bubbles.bubble_at(data.pos) if day_play else null
@@ -1011,6 +1014,11 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 			if vid < 0:
 				if not day_play:
 					return
+				if Game.m.can_examine_boat():
+					var bank := Campaign.boat_bank(Game.m.chapter_id)
+					if bank.is_finite() and village.to_local(data.pos).distance_to(bank) <= 30.0:
+						(sender as DayScreen).inspect_boat()
+						return
 				var house := village.house_at(data.pos)
 				if house >= 0 and not village.dead_house(house):
 					village.jobs_layer.focus_job(-1)

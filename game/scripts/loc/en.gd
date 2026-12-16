@@ -1361,6 +1361,7 @@ func data() -> Dictionary:
 		"clue.say_home": "{who.cap} says {who:he|she|you} stayed home all night and never went out.",
 		"clue.find_tracks": "Fresh tracks by the jetty match {who}'s boots. Someone walked to the boat in them at night.",
 		"clue.boat_oar": "The boat is tied with its bow toward the village, not the way it was yesterday. The oar is wet.",
+		"clue.inspect_boat": "Inspect the boat by the bank",
 		"clue.boat_scarf": "A stranger's scarf lies in the bottom of the boat. It's dry, though the boat sat on the water all night.",
 		"clue.no_conflict": "These entries don't contradict each other.",
 		"clue.conflict": "These entries contradict each other. You can ask in front of everyone.",

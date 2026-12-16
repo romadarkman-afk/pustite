@@ -53,7 +53,7 @@ func build() -> void:
 	_show_beat()
 	var you := m.player()
 	var chapter_id := String(Game.chapter.get("id", ""))
-	var campaign_continuation := not chapter_id.is_empty() and chapter_id != "a1c1"
+	var story_mode := not chapter_id.is_empty()
 	_add_illustration(_cast, 0.22)
 	var role := W.label(L.t("prologue.upyr" if you.is_upyr else "prologue.human"), &"Title")
 	role.name = "RandomRoleTitle"
@@ -61,7 +61,7 @@ func build() -> void:
 	if you.is_upyr:
 		role.add_theme_color_override("font_color", ThemeFactory.BLOOD)
 	role.modulate.a = 0.0
-	role.visible = not campaign_continuation
+	role.visible = not story_mode
 	_cast.add_child(role)
 
 	var story := W.label(
@@ -70,7 +70,7 @@ func build() -> void:
 	story.name = "RandomRoleStory"
 	story.add_theme_font_size_override("font_size", ThemeFactory.fs(15))
 	story.modulate.a = 0.0
-	story.visible = not campaign_continuation
+	story.visible = not story_mode
 	_cast.add_child(story)
 
 	var role_l := W.panel(&"Card")
@@ -81,18 +81,18 @@ func build() -> void:
 	role_copy.add_child(W.label(L.t("prologue.role_title"), &"Speaker"))
 	role_copy.add_child(W.label(role_description, &"Small"))
 	role_l.add_child(role_copy)
-	role_l.visible = not role_description.is_empty() and not campaign_continuation
+	role_l.visible = not role_description.is_empty() and not story_mode
 	_cast.add_child(role_l)
 
 	var campaign_context := W.panel(&"Card")
 	campaign_context.name = "CampaignContext"
 	var campaign_copy := W.vbox(5)
-	if campaign_continuation:
+	if story_mode:
 		campaign_copy.add_child(W.label(L.t("camp.%s.title" % chapter_id), &"Speaker"))
 		campaign_copy.add_child(W.label(L.t("camp.%s.desc" % chapter_id), &"Small"))
 	campaign_context.add_child(campaign_copy)
 	campaign_context.modulate.a = 0.0
-	campaign_context.visible = campaign_continuation
+	campaign_context.visible = story_mode
 	_cast.add_child(campaign_context)
 
 	var case_card := W.panel(&"Card")
@@ -102,6 +102,7 @@ func build() -> void:
 	case_text.add_child(W.label(SocialContent.case_hook(m.case_id), &"Small"))
 	case_card.add_child(case_text)
 	case_card.modulate.a = 0.0
+	case_card.visible = not story_mode
 	_cast.add_child(case_card)
 
 	if m.rule != "":
@@ -114,7 +115,7 @@ func build() -> void:
 	facts.name = "LobbyFacts"
 	facts.add_theme_font_size_override("font_size", ThemeFactory.fs(13))
 	facts.modulate.a = 0.0
-	facts.visible = not campaign_continuation
+	facts.visible = not story_mode
 	_cast.add_child(facts)
 	var provision_card: Control
 	if not m.provision_legacy.is_empty():

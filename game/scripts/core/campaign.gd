@@ -35,7 +35,6 @@ const DECOR_OFFSETS := [
 ]
 const CHAPTER_LANDMARKS := {
 	"a1c2": {"id": "prop_stump_axe", "pos": Vector2(286, 542), "w": 52.0},
-	"a1c3": {"id": "prop_boat", "pos": Vector2(502, 536), "w": 80.0},
 	"a2c2": {"id": "prop_crates", "pos": Vector2(292, 542), "w": 72.0},
 	"a2c3": {"id": "prop_stump_axe", "pos": Vector2(468, 544), "w": 56.0},
 	"a3c1": {"id": "prop_graves", "pos": Vector2(80, 570), "w": 60.0},
@@ -358,6 +357,14 @@ static func _layout_rail_yard(yard: VillageDef, id: String) -> void:
 	yard.jobs = jobs
 
 
+static func boat_bank(chapter_id: String) -> Vector2:
+	if chapter_id == "a1c2":
+		return Vector2(53, 448)
+	if chapter_id == "a1c3":
+		return Vector2(75, 265)
+	return Vector2.INF
+
+
 static func _layout_pochinok(yard: VillageDef) -> void:
 	yard.ground_rect = Rect2(-44, -15, 840, 980)
 	yard.camera_band = Rect2(0, 54, 720, 704)
@@ -377,7 +384,8 @@ static func _layout_pochinok(yard: VillageDef) -> void:
 	yard.well = Vector2(285, 468)
 	yard.lamps = PackedVector2Array([Vector2(271, 383), Vector2(540, 418), Vector2(481, 685)])
 	yard.fences = PackedVector2Array([Vector2(212, 755), Vector2(547, 761)])
-	yard.props = [{"id": "prop_bench", "pos": Vector2(82, 398), "w": 68.0}]
+	yard.props = [{"id": "prop_bench", "pos": Vector2(82, 398), "w": 68.0},
+		{"id": "prop_boat", "pos": Vector2(9, 447), "w": 57.0}]
 	yard.box_spots = PackedVector2Array([Vector2(115, 498), Vector2(430, 578), Vector2(640, 456)])
 	yard.gathering_spots = PackedVector2Array([Vector2(355, 633), Vector2(426, 398),
 		Vector2(182, 483), Vector2(467, 562), Vector2(345, 342), Vector2(235, 555),
