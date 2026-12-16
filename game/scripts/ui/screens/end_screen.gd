@@ -411,14 +411,16 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 func _final_night(box: Control, btn: Button) -> void:
 	btn.disabled = true
 	var choice: String = await ScenePlayer.play(self, Scenes.final_door(), m)
-	if choice == ScenePlayer.CANCELLED or not is_instance_valid(box):
+	if choice == ScenePlayer.CANCELLED or is_locked() or not is_instance_valid(box):
 		return
+	var ending := Campaign.final_ending("open" if choice == "open" else "train", m)
+	if not Save.endings.has(ending):
+		Save.record_progress(0, [], PackedStringArray([ending]), PackedStringArray())
 	var shown_final := false
 	if Save.comics_on and (not Juice.instant or SlidePlayer.instant_play):
-		var ending := Campaign.final_ending("open" if choice == "open" else "train", m)
 		shown_final = Slides.has_deck(Slides.final_deck(ending))
 		await SlidePlayer.play(self, Slides.final_deck(ending), true)      # финал показывается всегда: он конец кампании
-		if not is_instance_valid(box):
+		if is_locked() or not is_instance_valid(box):
 			return
 	if not shown_final:
 		var final_scene := await ScenePlayer.play(self, Scenes.final_shore() if choice == "open" else Scenes.final_train(), m)
@@ -431,8 +433,6 @@ func _final_night(box: Control, btn: Button) -> void:
 
 static func final_card(mm: Match, choice: String) -> PanelContainer:
 	var ending := Campaign.final_ending("open" if choice == "open" else "train", mm)
-	if not Save.endings.has(ending):
-		Save.record_progress(0, [], PackedStringArray([ending]), PackedStringArray())
 	var card := W.panel(&"Sheet")
 	card.name = "FinalEnding"
 	var b := W.vbox(8)
@@ -697,7 +697,7 @@ func _play_comics_end() -> void:
 	var ch := String(Game.chapter.get("id", ""))
 	var passed := bool(Game.chapter_result.get("passed", false))
 	var shown := await SlidePlayer.play(self, "%s_%s" % [ch, "win" if passed else "twist"])
-	if not is_inside_tree():
+	if not is_inside_tree() or is_locked():
 		return
 	var act := int(Game.chapter.get("act", 0))
 	var act_deck := ""
@@ -705,9 +705,9 @@ func _play_comics_end() -> void:
 		act_deck = Slides.act_outro_deck(act, Campaign.act_ending_id(act).get_slice("_", 1))
 		if act == 3 and Campaign.trial_lost():
 			act_deck = Slides.act_outro_deck(3, "trial")
-		if not act_deck.is_empty() and await SlidePlayer.play(self, act_deck):
-			shown = true
-			if not is_inside_tree():
+		if not act_deck.is_empty():
+			shown = await SlidePlayer.play(self, act_deck) or shown
+			if not is_inside_tree() or is_locked():
 				return
 	if not shown and not Juice.instant:
 		open_slides()

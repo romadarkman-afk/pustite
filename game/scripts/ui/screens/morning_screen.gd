@@ -214,7 +214,7 @@ func _guest_comics() -> void:
 		if gid.is_empty():
 			continue
 		await SlidePlayer.play(self, "guest_%s_%s" % [gid, "upyr" if v.is_upyr else "human"])
-		if not is_instance_valid(self):
+		if not is_inside_tree() or is_locked():
 			return
 
 

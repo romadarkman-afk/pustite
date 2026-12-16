@@ -22,6 +22,8 @@ func show_navigation() -> bool:
 
 
 func handle_back() -> bool:
+	if super.handle_back():
+		return true
 	if _selected_act == 0:
 		return false
 	_select_act(0)

@@ -358,14 +358,11 @@ func handle_back() -> bool:
 	for c: Node in layers:
 		if c.is_queued_for_deletion():
 			continue
-		if c is SlidePlayer:
-			(c as SlidePlayer).skip()
+		if c is SlidePlayer and not (c as SlidePlayer)._done:
+			(c as SlidePlayer).request_menu()
 			return true
-		if c is ScenePlayer:
-			if (c as ScenePlayer)._in_choice:
-				(c as ScenePlayer).request_menu()
-			else:
-				(c as ScenePlayer).skip()
+		if c is ScenePlayer and not (c as ScenePlayer)._done:
+			(c as ScenePlayer).request_menu()
 			return true
 		if c is ClueBook:
 			(c as ClueBook).close()

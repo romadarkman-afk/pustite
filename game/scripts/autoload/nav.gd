@@ -325,7 +325,7 @@ func start_chapter(id: String = "", force: bool = false) -> void:
 	if id == "a1c1" and not Juice.instant and Save.comics_on and (not Save.comics_skip_seen or not Slides.seen("prologue")):
 		_launching_chapter = true
 		var source := host.current
-		await SlidePlayer.play(ui, "prologue", true)
+		await SlidePlayer.play(source, "prologue", true)
 		_launching_chapter = false
 		if source != host.current:
 			return
@@ -1364,13 +1364,16 @@ func _on_back() -> void:
 		await confirm_menu(s)
 
 
-func confirm_menu(s: Screen) -> void:
-	if not is_instance_valid(s) or s != host.current or s.has_node("ActionSheet"):
+func confirm_menu(s: Screen, overlay: Control = null) -> void:
+	if not is_instance_valid(s) or s != host.current:
+		return
+	var panel := overlay if is_instance_valid(overlay) and overlay.get_parent() == s else s
+	if panel.has_node("ActionSheet"):
 		return
 	var caption := L.t("quit.ask") if Game.active() else L.t("quit.leave") + "?"
 	if Game.has_day_checkpoint():
 		caption += "\n" + L.t("menu.resume_day")
-	var i := await ActionSheet.ask(s, caption, PackedStringArray([L.t("quit.stay"), L.t("quit.leave")]))
+	var i := await ActionSheet.ask(panel, caption, PackedStringArray([L.t("quit.stay"), L.t("quit.leave")]))
 	if i == 1 and is_instance_valid(s) and s == host.current:
 		show_menu()
 

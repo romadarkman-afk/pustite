@@ -97,14 +97,16 @@ static func play(parent: Control, id: String, force: bool = false) -> bool:
 		return false
 	if not force and (not Save.comics_on or (Save.comics_skip_seen and Slides.seen(id)) or (Juice.instant and not instant_play)):
 		return false
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	if not is_instance_valid(parent) or not parent.is_inside_tree() or parent.is_queued_for_deletion():
+		return false
+	if parent is Screen and (parent as Screen).is_locked():
+		return false
 	var p := SlidePlayer.new()
 	p.deck_id = id
 	p.deck = Slides.deck(id)
-	parent.add_child.call_deferred(p)
-	await p.tree_entered
-	await parent.get_tree().process_frame
-	if not is_instance_valid(p):
-		return false
+	parent.add_child(p)
 	p._build()
 	await p.finished
 	return true
@@ -186,7 +188,7 @@ func _build() -> void:
 		var menu := W.button(L.t("ui.menu"), &"Quick")
 		menu.name = "SlideMenu"
 		menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		menu.pressed.connect(_request_menu)
+		menu.pressed.connect(request_menu)
 		top.add_child(menu)
 		var gap := Control.new()
 		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -724,14 +726,18 @@ func _process(delta: float) -> void:
 		_next_panel()
 
 
-## «Назад» и кнопка: колода закрывается, как будто её досмотрели.
-func _request_menu() -> void:
-	if _done or _menu_open:
+func request_menu() -> void:
+	if _done or not get_parent() is Screen:
+		return
+	if _menu_open:
+		var sheet := get_node_or_null("ActionSheet") as ActionSheet
+		if sheet != null:
+			sheet.close(-1)
 		return
 	_menu_open = true
 	Sfx.pause_voice_line(true)
 	var screen := get_parent() as Screen
-	await Nav.confirm_menu(screen)
+	await Nav.confirm_menu(screen, self)
 	if is_instance_valid(screen) and screen == Nav.host.current:
 		_menu_open = false
 		Sfx.pause_voice_line(_paused)
@@ -853,7 +859,8 @@ func _restore_village_tags() -> void:
 func _exit_tree() -> void:
 	_restore_village_tags()
 	if not _done:
-		Sfx.stop_voice_line()
+		if not get_parent() is Screen or not is_instance_valid(Nav.host) or Nav.host.current == get_parent():
+			Sfx.stop_voice_line()
 		_done = true
 		Game.release(_hold_key)
 		finished.emit(false)

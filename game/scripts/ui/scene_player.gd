@@ -495,11 +495,16 @@ func _finish(c: String) -> void:
 
 ## Сохраняем текущую реплику и незавершённый выбор при отмене выхода.
 func request_menu() -> void:
-	if _done or _menu_open or not get_parent() is Screen:
+	if _done or not get_parent() is Screen:
+		return
+	if _menu_open:
+		var sheet := get_node_or_null("ActionSheet") as ActionSheet
+		if sheet != null:
+			sheet.close(-1)
 		return
 	_menu_open = true
 	var screen := get_parent() as Screen
-	await Nav.confirm_menu(screen)
+	await Nav.confirm_menu(screen, self)
 	if is_instance_valid(screen) and screen == Nav.host.current:
 		_menu_open = false
 

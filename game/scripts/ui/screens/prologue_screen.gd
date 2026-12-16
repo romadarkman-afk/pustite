@@ -182,14 +182,14 @@ func _play_intros() -> void:
 		var act := int(Game.chapter.get("act", 0))
 		if id == "a1c1":
 			await SlidePlayer.play(self, "prologue")
-			if not is_inside_tree():
+			if not is_inside_tree() or is_locked():
 				return
 		if id.ends_with("c1"):
 			await SlidePlayer.play(self, "act%d_intro" % act)
-			if not is_inside_tree():
+			if not is_inside_tree() or is_locked():
 				return
 		await SlidePlayer.play(self, "%s_intro" % id)
-		if not is_inside_tree():
+		if not is_inside_tree() or is_locked():
 			return
 	if _act_prologue_due() and not _act_comics_cover():
 		await _play_act_prologue()
