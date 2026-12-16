@@ -14,6 +14,7 @@ extends Resource
 @export var walk_bounds := Rect2(20, 152, 680, 435)
 @export var camera_band := Rect2(0, 120, 720, 400)
 @export var river: bool = true
+@export var uses_water_mask := true
 ## Земля: картинки assets/village/<ground>_day.jpg и _night.jpg и куда они ложатся на поле.
 @export var ground: String = "ground"
 @export var ground_rect: Rect2 = Rect2(-88.8, 31.6, 816.0, 609.3)
@@ -33,6 +34,7 @@ extends Resource
 @export var puddle_spots: PackedVector3Array = PackedVector3Array([Vector3(250, 452, 150), Vector3(492, 470, 130)])
 ## Рельсы через всю карту (TASK-031): y верхнего рельса, < 0 — рельсов нет. Над ними перрон.
 @export var rails_y: float = -1.0
+@export var rails_in_ground := false
 ## Низкие дома (номера убежищ): в половодье их заливает (TASK-024).
 @export var low: PackedInt32Array = PackedInt32Array()
 ## Где может появиться ящик: края площади, в стороне от дел и табличек.

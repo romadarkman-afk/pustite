@@ -206,18 +206,18 @@
       "event": "rain", "goal": "people_win", "extra": ["survive", "inspect"], "guests": ["merchant", "worker"], "npc": "keeper",
       "world": {
         "season": "spring", "chapter_number": 1, "location_id": "fourteenth_verst", "location_title": "Разъезд 14-я Верста",
-        "title_key": "camp.a4c1.title", "synopsis_key": "camp.a4c1.desc", "base_map": "station",
+        "title_key": "camp.a4c1.title", "synopsis_key": "camp.a4c1.desc", "base_map": "station", "ground_override": true,
         "weather_profile": "thaw_rail_fog", "ambient_color_night": "#1E242A", "light_color_warm": "#FFC17A",
         "visuals": {
-          "ground_day": "res://assets/village/realistic/ground_station_day.png", "ground_night": "res://assets/village/realistic/ground_station_night.png",
+          "ground_day": "res://assets/village/realistic/ground_rail_verst.jpg", "ground_night": "res://assets/village/realistic/ground_rail_verst.jpg",
           "sky_day": "res://assets/village/sky_day.jpg", "sky_dusk": "res://assets/village/sky_dusk.jpg", "sky_night": "res://assets/village/sky_night.jpg",
           "treeline_day": "res://assets/village/treeline_day.png", "treeline_night": "res://assets/village/treeline_night.png"
         },
         "audio": {"music_day": "res://assets/music/day.ogg", "music_night": "res://assets/music/night.ogg", "ambience_day": "res://assets/sfx/amb_day.ogg", "ambience_night": "res://assets/sfx/amb_night.ogg"},
         "structures": [
-          {"id": "lineman_barracks", "name_ru": "Казарма путевых рабочих"}, {"id": "signalbox", "name_ru": "Стрелочная будка"},
-          {"id": "oil_cellar", "name_ru": "Керосиновый погреб"}, {"id": "telegraph_hut", "name_ru": "Телеграфная станция"},
-          {"id": "handcar_shed", "name_ru": "Сарай для дрезин"}
+          {"id": "lineman_barracks", "name_ru": "Казарма путевых рабочих", "art": "rail_lineman", "art_w": 2.4237, "art_door": [0.6287, 0.4799, 0.1061, 0.3926]}, {"id": "signalbox", "name_ru": "Стрелочная будка", "art": "rail_signalbox", "art_w": 1.3944, "art_door": [0.2994, 0.7220, 0.1143, 0.2543]},
+          {"id": "oil_cellar", "name_ru": "Керосиновый погреб", "art": "rail_oil_cellar", "art_w": 1.7500, "art_door": [0.2570, 0.3994, 0.3566, 0.5698]}, {"id": "telegraph_hut", "name_ru": "Телеграфная станция", "art": "rail_telegraph", "art_w": 1.4180, "art_door": [0.3481, 0.5165, 0.1332, 0.3374]},
+          {"id": "handcar_shed", "name_ru": "Сарай для дрезин", "art": "rail_handcar", "art_w": 1.5313, "art_door": [0.1434, 0.5058, 0.3929, 0.4653]}
         ]
       }
     },
@@ -226,18 +226,18 @@
       "event": "fog", "goal": "exile_upyr_by_3", "extra": ["no_wrong_exile", "keep_couple"], "guests": ["clerk"], "npc": "keeper",
       "world": {
         "season": "spring", "chapter_number": 2, "location_id": "freight_dead_end", "location_title": "Грузовой Тупик",
-        "title_key": "camp.a4c2.title", "synopsis_key": "camp.a4c2.desc", "base_map": "station",
+        "title_key": "camp.a4c2.title", "synopsis_key": "camp.a4c2.desc", "base_map": "station", "ground_override": true,
         "weather_profile": "coal_yard_mist", "ambient_color_night": "#161B22", "light_color_warm": "#FFA94F",
         "visuals": {
-          "ground_day": "res://assets/village/realistic/ground_station_day.png", "ground_night": "res://assets/village/realistic/ground_station_night.png",
+          "ground_day": "res://assets/village/realistic/ground_rail_freight.jpg", "ground_night": "res://assets/village/realistic/ground_rail_freight.jpg",
           "sky_day": "res://assets/village/sky_day.jpg", "sky_dusk": "res://assets/village/sky_dusk.jpg", "sky_night": "res://assets/village/sky_night.jpg",
           "treeline_day": "res://assets/village/treeline_day.png", "treeline_night": "res://assets/village/treeline_night.png"
         },
         "audio": {"music_day": "res://assets/music/day.ogg", "music_night": "res://assets/music/night.ogg", "ambience_day": "res://assets/sfx/amb_day.ogg", "ambience_night": "res://assets/sfx/amb_night.ogg"},
         "structures": [
-          {"id": "watertower", "name_ru": "Водонапорная башня"}, {"id": "goodsshed", "name_ru": "Грузовой пакгауз"},
-          {"id": "coal_bunker", "name_ru": "Угольный склад"}, {"id": "depot_workshop", "name_ru": "Ремонтная мастерская"},
-          {"id": "wagon", "name_ru": "Брошенный товарный вагон"}
+          {"id": "watertower", "name_ru": "Водонапорная башня", "art": "rail_water_tower", "art_w": 1.2966, "art_door": [0.4936, 0.8097, 0.1338, 0.1700]}, {"id": "goodsshed", "name_ru": "Грузовой пакгауз", "art": "rail_goods_shed", "art_w": 1.9296, "art_door": [0.5218, 0.4816, 0.1409, 0.3129]},
+          {"id": "coal_bunker", "name_ru": "Угольный склад", "art": "rail_coal_store", "art_w": 1.8854, "art_door": [0.2570, 0.4081, 0.3735, 0.5404]}, {"id": "depot_workshop", "name_ru": "Ремонтная мастерская", "art": "rail_workshop", "art_w": 1.8689, "art_door": [0.6556, 0.7352, 0.1213, 0.2436]},
+          {"id": "wagon", "name_ru": "Брошенный товарный вагон", "art": "rail_boxcar", "art_w": 1.7813, "art_door": [0.3760, 0.1295, 0.2866, 0.5647]}
         ]
       }
     },
@@ -247,18 +247,18 @@
       "guest_roles": "random", "npc": "keeper", "train": true,
       "world": {
         "season": "spring", "chapter_number": 3, "location_id": "midnight_platform", "location_title": "Перрон Полночь",
-        "title_key": "camp.a4c3.title", "synopsis_key": "camp.a4c3.desc", "base_map": "station",
+        "title_key": "camp.a4c3.title", "synopsis_key": "camp.a4c3.desc", "base_map": "station", "ground_override": true,
         "weather_profile": "last_freeze_train", "ambient_color_night": "#101722", "light_color_warm": "#FFE4A3",
         "visuals": {
-          "ground_day": "res://assets/village/realistic/ground_station_day.png", "ground_night": "res://assets/village/realistic/ground_station_night.png",
+          "ground_day": "res://assets/village/realistic/ground_rail_platform.jpg", "ground_night": "res://assets/village/realistic/ground_rail_platform.jpg",
           "sky_day": "res://assets/village/sky_day.jpg", "sky_dusk": "res://assets/village/sky_dusk.jpg", "sky_night": "res://assets/village/sky_night.jpg",
           "treeline_day": "res://assets/village/treeline_day.png", "treeline_night": "res://assets/village/treeline_night.png"
         },
         "audio": {"music_day": "res://assets/music/day.ogg", "music_night": "res://assets/music/night.ogg", "ambience_day": "res://assets/sfx/amb_night.ogg", "ambience_night": "res://assets/sfx/amb_night.ogg"},
         "structures": [
-          {"id": "station", "name_ru": "Деревянный вокзал"}, {"id": "waiting_hall", "name_ru": "Зал ожидания третьего класса"},
-          {"id": "luggage_room", "name_ru": "Багажное отделение"}, {"id": "stationmaster_lodge", "name_ru": "Будка смотрителя"},
-          {"id": "train_car_final", "name_ru": "Вагон № 4"}
+          {"id": "station", "name_ru": "Деревянный вокзал", "art": "rail_terminal", "art_w": 2.8814, "art_door": [0.4535, 0.5843, 0.1287, 0.3313]}, {"id": "waiting_hall", "name_ru": "Зал ожидания третьего класса", "art": "rail_waiting_hall", "art_w": 1.6338, "art_door": [0.4649, 0.6237, 0.1260, 0.3253]},
+          {"id": "luggage_room", "name_ru": "Багажное отделение", "art": "rail_luggage", "art_w": 1.9271, "art_door": [0.3745, 0.4422, 0.3107, 0.5058]}, {"id": "stationmaster_lodge", "name_ru": "Будка смотрителя", "art": "rail_lodge", "art_w": 1.6066, "art_door": [0.5230, 0.6485, 0.0900, 0.2052]},
+          {"id": "train_car_final", "name_ru": "Вагон № 4", "art": "rail_passenger_car", "art_w": 1.9141, "art_door": [0.4609, 0.2088, 0.1270, 0.4148]}
         ]
       }
     }

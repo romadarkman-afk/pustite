@@ -1381,6 +1381,8 @@ func _load_art() -> void:
 	var chapter_water_mask := String(chapter_visuals.get("water_mask", ""))
 	if not chapter_water_mask.is_empty() and ResourceLoader.exists(chapter_water_mask):
 		water_mask_path = chapter_water_mask
+	if not def.uses_water_mask:
+		water_mask_path = ""
 	if is_instance_valid(_backdrop):
 		_backdrop.visible = true
 	if is_instance_valid(_forest):
@@ -1421,6 +1423,8 @@ static func ground_photo_path(ground: String) -> String:
 func _flip(h: HouseDef) -> bool:
 	if h.art.begins_with("a1c2_"):
 		return h.pos.x > def.square_center.x + 80.0
+	if h.art.begins_with("rail_"):
+		return h.art == "rail_goods_shed" or h.art == "rail_workshop" or h.art == "rail_lineman"
 	return h.pos.x < def.square_center.x - 20.0 or h.kind == HouseDef.Kind.GARAGE
 
 
@@ -1628,7 +1632,7 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 		_blit(ci, night_tex, r, flip, Color(1, 1, 1, lit * (1.0 if state == 1 else 0.85)))
 	if snow_cover > 0.02:
 		_draw_roof_snow(ci, r, flip, String(a[0]), n)
-	if h.kind == HouseDef.Kind.BARN:
+	if h.kind == HouseDef.Kind.BARN and not h.art.begins_with("rail_"):
 		_draw_barn_shutter(ci, r, flip, n)
 	var dr := door_rect(h)
 	if state == 1:
@@ -1918,7 +1922,7 @@ func _draw_traces(n: float) -> void:
 			var sp := def.puddle_spots[i]
 			var h := sp.z * pt.get_height() / pt.get_width()
 			_blit(self, pt, Rect2(sp.x - sp.z * 0.5, sp.y - h * 0.5, sp.z, h), i % 2 == 1, Color(mod, 0.92))
-	if def.rails_y >= 0.0:
+	if def.rails_y >= 0.0 and not def.rails_in_ground:
 		_draw_rails(mod)
 	if flooded >= 0 and flooded < def.shelters.size():
 		# вода у залитого дома: тёмное пятно с отблеском, поверх земли и под людьми

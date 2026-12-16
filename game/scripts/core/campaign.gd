@@ -292,8 +292,70 @@ static func village_for_chapter(id: String) -> VillageDef:
 	out.presentation_id = String(world.get("location_id", id))
 	if id == "a1c2":
 		_layout_pochinok(out)
+	elif map_id == "station":
+		_layout_rail_yard(out, id)
 	out.lamp_color = Color.from_string(String(world.get("light_color_warm", "#FFBD69")), base.lamp_color)
 	return out
+
+
+const RAIL_YARDS := {
+	"a4c1": {
+		"doors": [Vector2(176, 304), Vector2(581, 280), Vector2(373, 220), Vector2(147, 522), Vector2(625, 492)],
+		"well": Vector2(156, 419), "water": Vector2(197, 445), "wood": Vector2(580, 536), "lamp": Vector2(553, 353),
+		"tracks": 601.0, "spawn": Vector2(357, 504), "prop": "prop_rail_switch", "prop_at": Vector2(654, 577), "prop_width": 32.0,
+	},
+	"a4c2": {
+		"doors": [Vector2(552, 241), Vector2(176, 274), Vector2(378, 215), Vector2(148, 466), Vector2(593, 529)],
+		"well": Vector2(553, 324), "water": Vector2(523, 356), "wood": Vector2(215, 511), "lamp": Vector2(571, 400),
+		"tracks": 570.0, "spawn": Vector2(355, 494), "prop": "prop_rail_crates", "prop_at": Vector2(479, 515), "prop_width": 49.0,
+	},
+	"a4c3": {
+		"doors": [Vector2(365, 250), Vector2(133, 313), Vector2(625, 308), Vector2(153, 465), Vector2(585, 469)],
+		"well": Vector2(604, 373), "water": Vector2(580, 386), "wood": Vector2(215, 480), "lamp": Vector2(288, 290),
+		"tracks": 515.0, "spawn": Vector2(346, 474), "prop": "prop_rail_bench", "prop_at": Vector2(457, 503), "prop_width": 49.0,
+	},
+}
+
+
+static func _layout_rail_yard(yard: VillageDef, id: String) -> void:
+	var plan: Dictionary = RAIL_YARDS.get(id, {})
+	if plan.is_empty():
+		return
+	yard.ground_rect = Rect2(-100, 25, 920, 690)
+	yard.camera_band = Rect2(0, 25, 720, float(plan.tracks) + 32.0)
+	yard.walk_bounds = Rect2(24, 178, 672, float(plan.tracks) - 184.0)
+	yard.rails_y = float(plan.tracks)
+	yard.rails_in_ground = true
+	yard.river = false
+	yard.uses_water_mask = false
+	yard.decor.clear()
+	yard.fences.clear()
+	for i in yard.shelters.size():
+		yard.shelters[i].pos = plan.doors[i]
+	yard.well = plan.well
+	var lamp: Vector2 = plan.lamp
+	var spawn: Vector2 = plan.spawn
+	yard.lamps = PackedVector2Array([lamp - Vector2(12, 0), Vector2(425, 336), spawn + Vector2(47, 21)])
+	yard.square_center = spawn - Vector2(0, 75)
+	yard.square_radii = Vector2(233, 85)
+	yard.gathering_spots = PackedVector2Array([spawn, spawn + Vector2(-96, -60), spawn + Vector2(104, -66),
+		spawn + Vector2(49, -128), spawn + Vector2(-68, -162), spawn + Vector2(-154, -94),
+		spawn + Vector2(143, -43), spawn + Vector2(-157, 8), spawn + Vector2(213, -106),
+		spawn + Vector2(209, -158), spawn + Vector2(-189, -158)])
+	yard.box_spots = PackedVector2Array([spawn + Vector2(-114, 7), spawn + Vector2(139, -14), spawn + Vector2(51, -64)])
+	yard.props = [{"id": String(plan.prop), "pos": plan.prop_at, "w": float(plan.prop_width)}]
+	yard.puddle_spots = PackedVector3Array([Vector3(507, 437, 85), Vector3(249, 392, 110)])
+	var jobs: Array[JobDef] = []
+	var points := {JobDef.Kind.WATER: plan.water, JobDef.Kind.WOOD: plan.wood, JobDef.Kind.LAMP: plan.lamp}
+	for source_job: JobDef in yard.jobs:
+		if not points.has(source_job.kind):
+			continue
+		var job := source_job.duplicate() as JobDef
+		job.pos = points[job.kind]
+		if job.kind == JobDef.Kind.WOOD or job.kind == JobDef.Kind.LAMP:
+			job.portions += 1
+		jobs.append(job)
+	yard.jobs = jobs
 
 
 static func _layout_pochinok(yard: VillageDef) -> void:
