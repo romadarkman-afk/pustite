@@ -919,10 +919,8 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 		Intent.SEND_AWAY:
 			Game.send_away(int(data.id))
 		Intent.PERSONAL_TALK:
-			if sender is DayScreen:
-				Game.personal_talk(int(data.id), int(data.choice))
-				if Game.first_contact:
-					(sender as DayScreen).contact_done()
+			if sender is DayScreen and Game.personal_talk(int(data.id), int(data.choice)):
+				(sender as DayScreen).contact_done(Game.m.get_villager(int(data.id)))
 		Intent.COMFORT_MOURNER:
 			if sender is DayScreen:
 				Game.comfort_mourner(int(data.id), int(data.choice))

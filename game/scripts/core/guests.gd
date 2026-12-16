@@ -87,3 +87,9 @@ static func title(v: Villager) -> String:
 
 static func story(v: Villager) -> String:
 	return L.t("guest.%s.story" % v.guest_id, {"me": v})
+
+
+static func fog_testimony(chapter: String, v: Villager) -> String:
+	if chapter == "a1c2" and v.guest_id in ["soldier", "widow"]:
+		return L.t("fog.%s.testimony" % v.guest_id)
+	return ""

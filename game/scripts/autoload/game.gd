@@ -744,17 +744,18 @@ func ask(vid: int) -> void:
 	_player_says(L.t("say.ask", {"who": t}), _intent(IntentParser.Kind.ASK, t))
 
 
-func personal_talk(vid: int, choice: int) -> void:
+func personal_talk(vid: int, choice: int) -> bool:
 	if m == null or m.phase != Match.Phase.DAY or not m.player().alive or choice < 0 or choice > 1:
-		return
+		return false
 	var lines := director.personal_talk(vid, choice)
 	if lines.is_empty():
-		return
+		return false
 	if not first_contact:
 		first_contact = true
 		inspection_bonus = 1
 		m.post(ChatLine.system(SocialContent.narrative_ui("bonus_earned")))
 	_post_all(lines)
+	return true
 
 
 func comfort_mourner(vid: int, choice: int) -> void:

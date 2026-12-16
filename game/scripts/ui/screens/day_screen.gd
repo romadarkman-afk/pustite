@@ -240,7 +240,7 @@ func inspect_boat() -> void:
 
 
 func _offer_fog_contact() -> void:
-	if m.day != 1 or not director.fog_contacts().is_empty():
+	if m.day != 1 or is_instance_valid(_fog_contact):
 		return
 	for visitor: Villager in m.alive_bots():
 		if visitor.guest_id not in ["soldier", "widow"] or visitor.personal_day == m.day:
@@ -251,6 +251,7 @@ func _offer_fog_contact() -> void:
 		_fog_contact.add_theme_font_size_override("font_size", ThemeFactory.fs(17))
 		_fog_contact.pressed.connect(_approach_witness.bind(visitor))
 		body.add_child(_fog_contact)
+		_fit_field_spacer.call_deferred()
 		return
 
 
@@ -342,16 +343,16 @@ func _ready_flow() -> void:
 	commit(Intent.END_DAY)
 
 
-func contact_done() -> void:
-	if is_instance_valid(_fog_contact):
+func contact_done(resident: Villager = null) -> void:
+	if is_instance_valid(_fog_contact) and resident != null and resident.guest_id in ["soldier", "widow"]:
 		_fog_contact.hide()
 		_fog_contact.queue_free()
 		_fog_contact = null
 		_clear_contact_guide()
-		if not director.fog_contacts().is_empty():
+		if not director.shared_memory(resident).is_empty():
 			Nav.toast(L.t("fog.teach"), 4.5)
-		else:
-			_offer_fog_contact()
+		_offer_fog_contact()
+		_fit_field_spacer.call_deferred()
 	if is_instance_valid(_contact_hint):
 		_contact_hint.text = SocialContent.narrative_ui("bonus_earned")
 	if not Nav.chapter_guides() or Save.hint_seen("guide_contact"):
@@ -854,6 +855,9 @@ func _personal_talk(v: Villager) -> void:
 		await ActionSheet.ask(self, text, PackedStringArray())
 		return
 	text += SocialContent.personal_chapter(v, mini(v.story_step + 1, 2))
+	var testimony := Guests.fog_testimony(m.chapter_id, v)
+	if not testimony.is_empty():
+		text += "\n\n" + testimony
 	var bond := SocialContent.bond_text(v, m)
 	if not bond.is_empty():
 		text += "\n\n" + bond

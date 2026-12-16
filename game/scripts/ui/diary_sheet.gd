@@ -94,6 +94,13 @@ static func events(m: Match) -> Array[Dictionary]:
 					L.t("diary.night", {"n": night, "where": m.house_name(where)}) + " · " + v.name,
 					L.t("diary.said", {"who": v, "house": m.house_name(int(rec.said[v.id]))}).strip_edges(), 2))
 	for line: WorldLog.Event in m.world.events:
+		if line.kind == WorldLog.Kind.LISTENED and line.actor == 0:
+			var witness := m.get_villager(line.target)
+			if witness != null:
+				var key := "%d:%d:listened" % [line.day, witness.id]
+				result.append(_entry(m, key, line.day, witness.id, "book",
+					L.t("diary.listened", {"who": witness}), Director.listened_detail(m.chapter_id, witness, line), 2))
+			continue
 		if line.kind not in [WorldLog.Kind.ACCUSE, WorldLog.Kind.EXILED] or not m.world.knows(0, line):
 			continue
 		var person := m.get_villager(line.target)

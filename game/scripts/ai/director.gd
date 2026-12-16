@@ -1255,6 +1255,24 @@ func shared_memory(v: Villager) -> String:
 	return ""
 
 
+static func listened_detail(chapter: String, v: Villager, event: WorldLog.Event) -> String:
+	if event != null:
+		var testimony := Guests.fog_testimony(chapter, v)
+		if not testimony.is_empty():
+			return testimony
+		if event.info.has("step"):
+			return SocialContent.personal_chapter(v, int(event.info.step))
+	return SocialContent.story(v.story_id, v) if v.story_id >= 0 and v.guest_id.is_empty() else Guests.story(v)
+
+
+func _remembered_reply(v: Villager, kind: String) -> String:
+	if kind == "story":
+		var event := m.world.last(WorldLog.Kind.LISTENED, 0, v.id)
+		var detail := listened_detail(chapter_id, v, event)
+		return L.t("door.mem_story", {"text": detail.get_slice(".", 0)})
+	return L.t("door.mem_promise", {"me": v})
+
+
 ## Ответ голоса из тумана. Человек помнит разговор, упырь и Подражатель — нет: голос подделать можно, память нельзя.
 func memory_answer(g: Villager, seat: Match.Seat) -> Dictionary:
 	var who := g
@@ -1266,10 +1284,7 @@ func memory_answer(g: Villager, seat: Match.Seat) -> Dictionary:
 		var ar := RandomNumberGenerator.new()
 		ar.seed = hash("mem:%d:%d" % [m.day, g.id])
 		return {"text": L.fill(Phrases.pick("MEM_WRONG", ar, {"me": g}), {}), "ok": false}
-	if kind == "story":
-		var fact := SocialContent.story(who.story_id, who) if who.story_id >= 0 and who.guest_id.is_empty() else Guests.story(who)
-		return {"text": L.t("door.mem_story", {"text": fact.get_slice(".", 0)}), "ok": true}
-	return {"text": L.t("door.mem_promise", {"me": g}), "ok": true}
+	return {"text": _remembered_reply(who, kind), "ok": true}
 
 
 ## Вопрос за жетон: стресс сбивает людей, а упырь иногда угадывает чужое воспоминание.
@@ -1278,16 +1293,12 @@ func token_memory_answer(g: Villager, seat: Match.Seat) -> String:
 	var kind := shared_memory(g)
 	if kind.is_empty():
 		return ""
-	var correct := L.t("door.mem_promise", {"me": g})
-	if kind == "story":
-		var fact := SocialContent.story(g.story_id, g) if g.story_id >= 0 and g.guest_id.is_empty() else Guests.story(g)
-		correct = L.t("door.mem_story", {"text": fact.get_slice(".", 0)})
 	var ar := RandomNumberGenerator.new()
 	ar.seed = hash("token-memory:%d:%d:%d" % [m.day, g.id, m.case_id])
 	var creature := g.is_upyr or (seat != null and g == seat.mimic)
 	var truth_chance := 0.45 if creature else 0.75
 	if ar.randf() < truth_chance:
-		return correct
+		return _remembered_reply(g, kind)
 	return L.fill(Phrases.pick("MEM_WRONG", ar, {"me": g}), {})
 
 
@@ -1665,7 +1676,8 @@ func personal_talk(vid: int, choice: int) -> Array[ChatLine]:
 		m.world.add(WorldLog.Kind.CHOICE, m.day, m.player().id, v.id, -1, [m.player().id, v.id], false,
 			{"scene": "personal_story", "step": v.story_step})
 	if choice == 0:
-		m.world.add(WorldLog.Kind.LISTENED, m.day, m.player().id, v.id, -1, [m.player().id, v.id])
+		m.world.add(WorldLog.Kind.LISTENED, m.day, m.player().id, v.id, -1,
+			[m.player().id, v.id], false, {"step": v.story_step})
 	m.feelings.on_talk(v.id, choice == 0)
 	var stopped := choice == 0 and m.wander_plan.has(v.id)
 	if stopped:
