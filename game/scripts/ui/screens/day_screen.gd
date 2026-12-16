@@ -23,6 +23,7 @@ var _contact_hint: Label
 var _guide_contact: Control
 var _guide_target: VillagerFigure
 var _guide_contact_copy: Label
+var _guide_work_job := -1
 var _ready_button: Button
 var _fog_warning_sent := false
 var _fog_contact: Button
@@ -373,21 +374,45 @@ func setup_first_contact() -> void:
 func _show_work_lesson() -> void:
 	if not Nav.chapter_guides():
 		return
-	if Save.hint_seen("guide_supplies") or not _has_supply_work():
+	var index := _available_lesson_job()
+	if Save.hint_seen("guide_supplies") or index < 0:
 		_show_diary_lesson()
 		return
-	var index := m.job_index(&"lamp")
-	var start_with_lamp := index >= 0 and m.job_available(index)
-	Nav.village.jobs_layer.suggested_job = index if start_with_lamp else -1
+	var kind: JobDef.Kind = m.jobs[index].kind
+	var work := W.wrap(W.button(L.t("job.%s.title" % JobLayer.key_for(kind)), &"RowOn",
+		ThemeFactory.COMPACT_TOUCH))
+	work.name = "GuideWork"
+	work.pressed.connect(func() -> void:
+		if not m.job_available(index):
+			_show_work_lesson()
+			return
+		Nav.village.resume_follow()
+		Nav.village.focus_map_marker(-1, -1)
+		Nav.village.jobs_layer.focus_job(index)
+		emit_intent(Intent.WORK, {"ji": index}))
+	show_chapter_strip("supplies",
+		"guide.lamp.short" if kind == JobDef.Kind.LAMP else "guide.work.short", [supply_info_button], work)
+	_guide_work_job = index
+	Nav.village.jobs_layer.suggested_job = index
 	Nav.village.jobs_layer.invalidate_markers()
-	show_chapter_strip("supplies", "guide.lamp.short" if start_with_lamp else "guide.work.short", [supply_info_button])
 
 
-func _has_supply_work() -> bool:
+func _available_lesson_job() -> int:
+	var lamps := m.job_index(&"lamp")
+	if m.job_available(lamps):
+		return lamps
 	for i in m.jobs.size():
 		if m.job_available(i) and not m.resource_kind_key(m.jobs[i].kind).is_empty():
-			return true
-	return false
+			return i
+	return -1
+
+
+func clear_chapter_strip() -> void:
+	super.clear_chapter_strip()
+	if _guide_work_job >= 0:
+		_guide_work_job = -1
+		Nav.village.jobs_layer.suggested_job = -1
+		Nav.village.jobs_layer.invalidate_markers()
 
 
 func _show_diary_lesson() -> void:
@@ -406,9 +431,6 @@ func _show_diary_lesson() -> void:
 func work_lesson_done() -> void:
 	if Nav.chapter_guides() and Save.hint_seen("guide_contact") and not Save.hint_seen("guide_supplies"):
 		Save.mark_hint("guide_supplies")
-		Nav.village.jobs_layer.suggested_job = -1
-		Nav.village.jobs_layer.invalidate_markers()
-		clear_chapter_strip()
 		_show_diary_lesson()
 
 
@@ -492,6 +514,8 @@ func field_zoom() -> float:
 func update_supplies() -> void:
 	if is_instance_valid(supplies) and m != null:
 		supplies.set_value(m.resource_completed(), m.resource_available())
+	if _guide_work_job >= 0 and not m.job_available(_guide_work_job):
+		_show_work_lesson()
 
 
 func _supply_info() -> Array:
@@ -669,7 +693,7 @@ func _reading_lesson_done() -> void:
 	if not Nav.chapter_guides() or Save.hint_seen("guide_journal") or not Save.hint_seen("guide_contact"):
 		return
 	Save.mark_hint("guide_journal")
-	if Save.hint_seen("guide_supplies") or not _has_supply_work():
+	if Save.hint_seen("guide_supplies") or _available_lesson_job() < 0:
 		_show_diary_lesson()
 
 
