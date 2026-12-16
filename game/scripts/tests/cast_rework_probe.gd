@@ -173,6 +173,11 @@ func _work(figure: VillagerFigure) -> void:
 	for tool: String in ["bucket", "axe", "can", "oar", "chalk"]:
 		figure.set_working(true, tool)
 		await _time(0.18)
+		if tool == "oar":
+			_check(figure._fishing_rod.visible and figure._grip_overlay.visible and not figure._work_item.visible,
+				"fishing uses the rod drawn from the hand instead of the oar sprite")
+			await _resident_screen(figure, "tool-" + tool)
+			continue
 		_check(figure._work_item.visible and figure._work_item.texture.resource_path.ends_with("tool_" + tool + ".png"),
 			"work prop visible " + tool)
 		var prop_image := figure._work_item.texture.get_image()
@@ -202,7 +207,7 @@ func _work(figure: VillagerFigure) -> void:
 		await _time(0.23)
 	figure.set_working(false)
 	await _time(0.16)
-	_check(not figure._work_item.visible, "tool clears after work")
+	_check(not figure._work_item.visible and not figure._fishing_rod.visible, "tool clears after work")
 
 
 func _wardrobe() -> void:

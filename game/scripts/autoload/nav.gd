@@ -420,6 +420,7 @@ func show(s: Screen) -> void:
 		var d := s as DoorScreen
 		d.knock_fx.connect(atmos.knock)
 		d.open_fx.connect(func(a: float) -> void: atmos.door(a, 0.5))
+		d.pass_fx.connect(atmos.door_pass)
 		d.candle_fx.connect(func(level: int) -> void: atmos.set_candle(level, false))
 		d.flicker_fx.connect(atmos.flicker)
 		d.shadow_fx.connect(atmos.pass_shadow)

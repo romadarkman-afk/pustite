@@ -32,6 +32,22 @@ var door_style: Dictionary = DOOR_STYLES[""]
 var _door_paths: Dictionary = {}
 var _art_tween: Tween
 var _pose_tween: Tween
+var _hinge_material: ShaderMaterial
+var _outer_door := false
+var _turn_amount := 0.0
+const DOOR_HINGE := preload("res://scripts/ui/door_hinge.gdshader")
+const DOOR_CUTOUTS := {
+	"izba": [Vector4(0.233, 0.132, 0.568, 0.735), Vector4(0.350, 0.213, 0.397, 0.428)],
+	"mill": [Vector4(0.253, 0.151, 0.540, 0.695), Vector4(0.350, 0.213, 0.397, 0.428)],
+	"cell": [Vector4(0.254, 0.167, 0.517, 0.683), Vector4(0.343, 0.219, 0.409, 0.420)],
+	"wagon": [Vector4(0.245, 0.152, 0.550, 0.695), Vector4(0.307, 0.172, 0.486, 0.494)],
+}
+const DOOR_INTERIORS := {
+	"izba": Vector4(0.411, 0.271, 0.254, 0.381),
+	"mill": Vector4(0.403, 0.257, 0.264, 0.387),
+	"cell": Vector4(0.669, 0.219, 0.081, 0.415),
+	"wagon": Vector4(0.319, 0.181, 0.167, 0.467),
+}
 
 
 func _ready() -> void:
@@ -49,6 +65,9 @@ func _ready() -> void:
 	add_child(_door_art)
 	_door_closed = _door_layer(null, "Closed")     # картинки по 8,5 МиБ в видеопамяти: грузятся при входе к двери, уходят вместе с ней
 	_door_open = _door_layer(null, "Open")
+	_hinge_material = ShaderMaterial.new()
+	_hinge_material.shader = DOOR_HINGE
+	_door_open.material = _hinge_material
 	_door_art.add_child(_door_closed)
 	_door_art.add_child(_door_open)
 	_candle = DoorCandle.new()
@@ -130,7 +149,7 @@ func door(open_amount: float, dur: float = 0.7) -> void:
 	var entering := not _door_art.visible or _door_art.modulate.a <= 0.02
 	_door_art.visible = true
 	_to("door_mix", 1.0, dur)
-	_set_door_pose(open_amount, 0.0 if entering else minf(dur, 0.18))
+	_set_door_pose(open_amount, 0.0 if entering else minf(dur, 0.46))
 	_fade_door_art(1.0, dur)
 
 
@@ -151,10 +170,12 @@ static func door_paths(ground: String, exterior: bool = false) -> Dictionary:
 
 
 func set_door_place(ground: String, exterior: bool = false) -> void:
+	_outer_door = exterior
 	door_style = DOOR_STYLES.get(ground, DOOR_STYLES[""])
 	var paths := door_paths(ground, exterior)
 	_door_paths = paths
 	_load_door_textures()
+	_hinge_material.set_shader_parameter("walk_amount", -1.0)
 	# своя картинка уже в цвете места; общая красится оттенком карты
 	var tint: Color = Color.WHITE if bool(paths.own) else door_style.tint
 	_door_closed.modulate = Color(tint.r, tint.g, tint.b, _door_closed.modulate.a)
@@ -165,6 +186,15 @@ func set_door_place(ground: String, exterior: bool = false) -> void:
 func _load_door_textures() -> void:
 	_door_closed.texture = load(String(_door_paths.closed)) as Texture2D
 	_door_open.texture = load(String(_door_paths.open)) as Texture2D
+	var style := String(door_style.id) if _door_paths.own else "izba"
+	var openings: Array = DOOR_CUTOUTS[style]
+	var porch := load("res://assets/ui/photo_porch_%s.webp" % String(door_style.id)) as Texture2D
+	_hinge_material.set_shader_parameter("opening", openings[int(_outer_door)])
+	_hinge_material.set_shader_parameter("shut_art", _door_closed.texture)
+	_hinge_material.set_shader_parameter("from_outside", _outer_door)
+	_hinge_material.set_shader_parameter("room_art", _door_open.texture if _outer_door or porch == null else porch)
+	_hinge_material.set_shader_parameter("room_region", DOOR_INTERIORS[style] if _outer_door else Vector4(0.20, 0.01, 0.60, 0.96))
+	_hinge_material.set_shader_parameter("left_hinge", _outer_door and style == "cell")
 
 
 func _ensure_door_textures() -> void:
@@ -178,19 +208,51 @@ func _ensure_door_textures() -> void:
 func _release_door_textures() -> void:
 	_door_closed.texture = null
 	_door_open.texture = null
+	for uniform: String in ["shut_art", "room_art", "walker_art"]:
+		_hinge_material.set_shader_parameter(uniform, null)
 
 
 func _set_door_pose(open_amount: float, dur: float) -> void:
-	var mix_open: float = clampf((open_amount - 0.07) / 0.28, 0.0, 1.0)
 	if _pose_tween != null and _pose_tween.is_running():
 		_pose_tween.kill()
+	var target := clampf(open_amount, 0.0, 1.0)
 	if Juice.instant or dur <= 0.0:
-		_door_closed.modulate.a = 1.0 - mix_open
-		_door_open.modulate.a = mix_open
+		_apply_hinge(target)
 		return
-	_pose_tween = Juice.tween().set_parallel(true)
-	_pose_tween.tween_property(_door_closed, "modulate:a", 1.0 - mix_open, dur)
-	_pose_tween.tween_property(_door_open, "modulate:a", mix_open, dur)
+	_pose_tween = Juice.tween()
+	_pose_tween.tween_method(_apply_hinge, _turn_amount, target, dur)
+
+
+func _apply_hinge(value: float) -> void:
+	_turn_amount = value
+	_door_closed.modulate.a = 1.0 if value <= 0.001 else 0.0
+	_door_open.modulate.a = 1.0 - _door_closed.modulate.a
+	_hinge_material.set_shader_parameter("turn_amount", value)
+
+
+func door_pass(sprite_id: int, progress: float) -> void:
+	_hinge_material.set_shader_parameter("walk_amount", progress)
+	if progress < 0:
+		_hinge_material.set_shader_parameter("walker_art", null)
+		return
+	var direction := FolkMotion.View.REAR if _outer_door else FolkMotion.View.FRONT
+	var texture := VillagerFigure.gait_tex(sprite_id, direction, floori(progress * 13.0) % VillagerFigure.GAIT_FRAMES)
+	if texture == null:
+		texture = VillagerFigure.directional_tex(sprite_id, direction)
+	if texture == null:
+		_hinge_material.set_shader_parameter("walk_amount", -1.0)
+		return
+	_hinge_material.set_shader_parameter("walker_aspect", float(texture.get_width()) / maxf(1, texture.get_height()))
+	if texture is AtlasTexture:
+		var sheet := texture as AtlasTexture
+		var atlas_size := sheet.atlas.get_size()
+		var offset := sheet.region.position / atlas_size
+		var extent := sheet.region.size / atlas_size
+		_hinge_material.set_shader_parameter("walker_art", sheet.atlas)
+		_hinge_material.set_shader_parameter("walker_region", Vector4(offset.x, offset.y, extent.x, extent.y))
+	else:
+		_hinge_material.set_shader_parameter("walker_art", texture)
+		_hinge_material.set_shader_parameter("walker_region", Vector4(0, 0, 1, 1))
 
 
 func _fade_door_art(alpha: float, dur: float) -> void:

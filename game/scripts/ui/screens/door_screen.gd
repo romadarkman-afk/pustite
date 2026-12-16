@@ -8,6 +8,7 @@ extends Screen
 
 signal knock_fx
 signal open_fx(amount: float)
+signal pass_fx(sprite: int, progress: float)
 signal candle_fx(level: int)
 signal flicker_fx                 ## свеча мигает перед стуком (TASK-077)
 signal shadow_fx                  ## тень проходит мимо двери (TASK-077)
@@ -37,6 +38,8 @@ var _ask_rows: Dictionary[int, Button] = {}
 var _name_labels: Dictionary[int, Label] = {}
 var _portraits: Dictionary[int, Control] = {}
 var _opening_scene := false
+var _threshold_lock: StringName
+var _threshold_motion: Tween
 var _inline_hint: Button
 var _lesson: PanelContainer
 var _lesson_step := 0
@@ -113,7 +116,7 @@ func hint_below() -> bool:
 
 
 func door_open() -> float:
-	return 0.05 if role != Match.DoorRole.GUEST else 0.012
+	return 0.0
 
 
 func build() -> void:
@@ -480,6 +483,7 @@ func _end_lesson() -> void:
 func _exit_tree() -> void:
 	if _lesson_pause != &"":
 		Game.release(_lesson_pause)
+	_release_threshold()
 
 
 func _idle_knock() -> void:
@@ -814,6 +818,10 @@ func _peep_fx(gid: int) -> void:
 	var portrait: Control = _portraits.get(gid)
 	if not is_instance_valid(figure) or not is_instance_valid(portrait):
 		return
+	if not is_locked():
+		open_fx.emit(0.43)
+		if not Juice.instant:
+			Sfx.play(&"latch", 1.12, -16.0)
 	var vg := portrait.get_node_or_null("Vignette") as Control
 	if Juice.instant:
 		_frame_portrait(gid)
@@ -928,10 +936,47 @@ func _finish_host(ids: Array[int]) -> void:
 		if not seat.knockers().is_empty():
 			Dread.refused(self)
 	else:
-		open_fx.emit(0.38)
+		open_fx.emit(1.0)
 		Juice.haptic(Juice.Haptic.SUCCESS)
 		Sfx.play(&"door_open")
+		if not Juice.instant and is_inside_tree():
+			_walk_across_threshold(ids.duplicate())
+			return
 	commit(Intent.ADMIT, {"ids": ids.duplicate()})
+
+
+func _release_threshold() -> void:
+	if _threshold_lock == &"":
+		return
+	Game.release(_threshold_lock)
+	_threshold_lock = &""
+
+
+func _walk_across_threshold(ids: Array[int]) -> void:
+	lock()
+	_threshold_lock = StringName("threshold_%d" % get_instance_id())
+	Game.hold(_threshold_lock)
+	var decision_match := m
+	var plate := _box.get_parent() as Control
+	var actions := footer.get_parent() as Control
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_threshold_motion = create_tween()
+	_threshold_motion.tween_property(plate, "modulate:a", 0.0, 0.24)
+	_threshold_motion.parallel().tween_property(actions, "modulate:a", 0.0, 0.24)
+	_threshold_motion.tween_interval(0.22)
+	for id: int in ids:
+		var figure: VillagerFigure = _visitor_figures.get(id)
+		if is_instance_valid(figure):
+			_threshold_motion.tween_method(_show_pass.bind(figure.sprite_id), 0.0, 1.0, 0.61)
+	_threshold_motion.tween_callback(func() -> void:
+		pass_fx.emit(-1, -1.0)
+		_release_threshold()
+		if Game.m == decision_match and self == Nav.host.current and m.phase == Match.Phase.DOOR:
+			intent.emit(Intent.ADMIT, {"ids": ids}))
+
+
+func _show_pass(progress: float, sprite: int) -> void:
+	pass_fx.emit(sprite, progress)
 
 
 ## Время вышло: не решил — дверь осталась закрытой.
@@ -993,7 +1038,7 @@ func show_guest_result(admitted: bool) -> void:
 		Juice.shake(self, 6.0, 0.12)
 	await Juice.wait(1.1)
 	if admitted:
-		open_fx.emit(0.4)
+		open_fx.emit(1.0)
 		Juice.haptic(Juice.Haptic.SUCCESS)
 		Sfx.play(&"door_open")
 		t.text = L.t("door.let_in", {"who": seat.host})
@@ -1009,6 +1054,15 @@ func show_guest_result(admitted: bool) -> void:
 		g.set_kind("street")
 	g.queue_redraw()
 	Juice.pop_in(line)
+	if admitted and not Juice.instant:
+		await Juice.wait(0.44)
+		if self != Nav.host.current:
+			return
+		_threshold_motion = create_tween()
+		var hero := VillagerFigure.HERO_F if m.player().female else VillagerFigure.HERO_M
+		_threshold_motion.tween_method(_show_pass.bind(hero), 0.0, 1.0, 0.62)
+		await _threshold_motion.finished
+		pass_fx.emit(-1, -1.0)
 	if not admitted and m.tunnel_to(seat.house) >= 0 and m.tunnel_room(seat.house):
 		var to := m.house_name(m.tunnel_to(seat.house))
 		_box.add_child(W.icon_line("tunnel", L.t("door.hatch", {"house": to}), &"Hint"))
