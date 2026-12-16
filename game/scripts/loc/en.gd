@@ -1116,7 +1116,7 @@ func data() -> Dictionary:
 		"door.alone_upyr": "A lone vampire has nothing to fear outside.",
 		"door.alone_human": "The charm flickers. Alone, you can't hold it till morning.",
 		"day.journal": "Log",
-		"day.map_labels": "Map labels",
+		"day.map_labels": "Additional map labels",
 		"guide.move.short": "Tap the ground to walk up to a villager. Drag the map to look around.",
 		"guide.lamp.short": "Fill the lamps before dark. The light helps you see clues at the door.",
 		"guide.journal.short": "The log keeps what people said. Check their words against the clues in your diary.",

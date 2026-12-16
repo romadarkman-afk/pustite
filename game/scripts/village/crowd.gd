@@ -818,7 +818,7 @@ func _deliver(vid: int, f: VillagerFigure, kind: JobDef.Kind) -> bool:
 			available = minf(available, task.start - Game.day_t)
 	if available < 5.0:
 		return false
-	var best := minf(300.0, VillagerFigure.WALK_SPEED * (available - 2.0))
+	var best := minf(300.0, VillagerFigure.WALK_SPEED * (available - 2.0 - 2.0 * VillagerFigure.PARCEL_HANDLING_TIME))
 	var destination := Vector2.INF
 	var house := -1
 	for i in range(view.open_count):
@@ -846,9 +846,8 @@ func _deliver(vid: int, f: VillagerFigure, kind: JobDef.Kind) -> bool:
 			return
 		view.pulse_threshold(house)
 		f.walk_to(ring[vid])
-	if not f.walk_to(destination, dropped):
+	if not f.carry_to(kind, destination, dropped):
 		return false
-	f.parcel = kind
 	_visit_targets[vid] = destination
 	return true
 func stop_all_work() -> void:
@@ -1011,7 +1010,7 @@ func sync(m: Match, phase: Match.Phase) -> void:
 	stop_all_work()
 	if day_life and phase != Match.Phase.DAY:
 		for actor: VillagerFigure in figures.values():
-			if actor.strolling:
+			if actor.strolling or actor.parcel >= 0:
 				actor.stop_route()
 				actor.strolling = false
 		_visit_targets.clear()
@@ -1143,7 +1142,7 @@ func _layout_name_plaques() -> void:
 		if hidden != f.occluded:
 			f.occluded = hidden
 			f.tag.queue_redraw()
-		var show_name := body_on_field and (view.show_all_markers or view.show_going or f.is_player or f.highlight or f == focus)
+		var show_name := body_on_field and (f.state != VillagerFigure.State.DEAD or view.show_all_markers or f.is_player)
 		if f.map_show_name != show_name:
 			f.map_show_name = show_name
 			f.tag.queue_redraw()
@@ -1243,8 +1242,7 @@ func _layout_name_plaques() -> void:
 		for candidate: Vector2 in options:
 			if tag_transform.basis_xform(candidate).length() > MAX_LABEL_OFFSET:
 				continue
-			f.label_shift = candidate
-			var rect := f.label_rect_global()
+			var rect := Rect2(base_rect.position + tag_transform.basis_xform(candidate - old_shift), base_rect.size)
 			# label_shift задан в координатах карты. Считаем цену в экранных
 			# пикселях, иначе на увеличенной карте подписи расходятся дальше.
 			var cost := tag_transform.basis_xform(candidate).length() * 0.02

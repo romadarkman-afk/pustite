@@ -48,6 +48,8 @@ var _last_face: String = ""
 var working := false        ## занят делом: работает в охотку
 var tool: String = ""       ## чем работает: bucket, axe, oar, can, chalk
 var parcel := -1
+var _parcel_lift := -1.0
+const PARCEL_HANDLING_TIME := 0.7
 const CATCH_BASKET := preload("res://assets/village/realistic/jobs/fish.png")
 var cold := false           ## ночью у двери: ёжится и дрожит
 var turn: float = 0.0       ## куда повёрнута голова: −1 влево … 1 вправо (к тому, кто говорит)
@@ -874,7 +876,7 @@ func current_face() -> String:
 func look_at_x(x: float, seconds: float = 2.5) -> void:
 	var t := clampf((x - position.x) / 160.0, -1.0, 1.0) * 0.8
 	_turn_t = seconds
-	if state == State.IDLE and absf(t) > 0.27 and not working and not door_portrait:
+	if state == State.IDLE and absf(t) > 0.27 and not working and parcel < 0 and not door_portrait:
 		_face_route(Vector2(signf(t), 0.0))
 	if absf(t - turn) > 0.05:
 		turn = t
@@ -994,7 +996,7 @@ func _return_from_stroll(generation: int) -> void:
 ## Стоит без дела: можно шепнуть ему или начать действие.
 func is_free() -> bool:
 	return state == State.IDLE and shelter_position == ShelterPosition.OUTSIDE and not working and not cold \
-		and not strolling and _talk_t <= 0.0 and fidget == "" and (_emotion_t <= 0.0 or emotion == "")
+		and parcel < 0 and not strolling and _talk_t <= 0.0 and fidget == "" and (_emotion_t <= 0.0 or emotion == "")
 
 
 func _next_fidget_in() -> float:
@@ -1211,9 +1213,40 @@ func walk_to(target: Vector2, finished: Callable = Callable()) -> bool:
 	return _move_path(path, _path_length(path) / WALK_SPEED, 0.0, finished)
 
 
+func carry_to(kind: JobDef.Kind, destination: Vector2, finished: Callable) -> bool:
+	if state in [State.DEAD, State.GONE] or shelter_position == ShelterPosition.INSIDE:
+		return false
+	var path := _path_to(destination)
+	if path.is_empty() or path[-1].distance_to(destination) > 2.0:
+		return false
+	stop_route()
+	var set_down := func() -> void: _handle_parcel(kind, 1.0, 0.0, finished)
+	var carry := func() -> void:
+		if _move_path(path, _path_length(path) / WALK_SPEED, 0.0, set_down):
+			parcel = kind
+	_handle_parcel(kind, 0.0, 1.0, carry)
+	return true
+
+
+func _handle_parcel(kind: JobDef.Kind, from: float, to: float, finished: Callable) -> void:
+	parcel = kind
+	_parcel_lift = from
+	_route_active = true
+	_tw = create_tween()
+	_tw.tween_property(self, "_parcel_lift", to, PARCEL_HANDLING_TIME)
+	_tw.tween_callback(func() -> void:
+		_tw = null
+		_parcel_lift = -1.0
+		parcel = -1
+		_route_active = false
+		body.queue_redraw()
+		finished.call())
+
+
 ## Отменяет текущий маршрут, сохраняя фигуру на достигнутом месте.
 func stop_route() -> void:
 	parcel = -1
+	_parcel_lift = -1.0
 	if not _route_active or state in [State.DEAD, State.GONE]:
 		return
 	if _tw != null and _tw.is_valid():
@@ -1234,6 +1267,7 @@ func stop_route() -> void:
 
 func _move_path(path: PackedVector2Array, duration: float, delay: float, finished: Callable) -> bool:
 	parcel = -1
+	_parcel_lift = -1.0
 	if state == State.DEAD or state == State.GONE or shelter_position == ShelterPosition.INSIDE:
 		return false
 	if _tw != null:
@@ -1423,6 +1457,8 @@ func die() -> void:
 	if _tw != null:
 		_tw.kill()
 	_route_active = false
+	parcel = -1
+	_parcel_lift = -1.0
 	_route_speed = 0.0
 	_turn_from_texture = null
 	_walk_weight = 0.0
@@ -1525,6 +1561,8 @@ func restore_alive(target: Vector2) -> void:
 		_tw.kill()
 	_tw = null
 	_route_active = false
+	parcel = -1
+	_parcel_lift = -1.0
 	_route_speed = 0.0
 	if _door_fade != null:
 		_door_fade.kill()
@@ -1615,6 +1653,8 @@ func _process(delta: float) -> void:
 		body.queue_redraw()
 	if _rig_live and _rig_mat != null:
 		_rig_step(delta, pose)
+	if _parcel_lift >= 0.0:
+		body.queue_redraw()
 	if _work_item.visible or _player_lamp.visible or _brooch.visible:
 		_place_items(pose)
 	if _fishing_rod.visible:
@@ -1688,7 +1728,7 @@ func _fidget_step(delta: float) -> void:
 	if fidget != "":
 		var half_before := _fidget_t > _fidget_len * 0.5
 		_fidget_t -= delta
-		var busy := state != State.IDLE or working or cold or (_emotion_t > 0.0 and emotion != "")
+		var busy := state != State.IDLE or working or parcel >= 0 or cold or (_emotion_t > 0.0 and emotion != "")
 		if _fidget_t <= 0.0 or busy:
 			fidget = ""
 			_fidget_in = _next_fidget_in()
@@ -1696,7 +1736,7 @@ func _fidget_step(delta: float) -> void:
 		elif fidget == "scratch" and half_before and _fidget_t <= _fidget_len * 0.5:
 			body.queue_redraw()      # рука переходит на другое место затылка
 		return
-	if not fidgets_on or fidgets_managed or state != State.IDLE or working or cold or _talk_t > 0.0:
+	if not fidgets_on or fidgets_managed or state != State.IDLE or working or parcel >= 0 or cold or _talk_t > 0.0:
 		return
 	if _fidget_in <= 0.0:
 		_fidget_in = _fidget_rng.randf_range(2.0, 8.0)
@@ -2050,7 +2090,7 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 		_refresh_fx()
 	_select_items(bake_lamp, pose)
 	_place_items(pose)
-	if parcel >= 0 and state == State.RUN and not door_portrait:
+	if parcel >= 0 and not door_portrait:
 		_draw_parcel(h, w)
 	body.draw_set_transform(Vector2.ZERO)
 	if pose.get("emote", false):
@@ -2061,6 +2101,10 @@ func _draw_parcel(h: float, w: float) -> void:
 	var swing := sin(_walk * TAU) * _walk_weight
 	var side := _view == FolkMotion.View.SIDE
 	var wrist := Vector2(w * (0.08 + swing * 0.11 if side else 0.30), -h * (0.455 + absf(swing) * 0.02))
+	if _parcel_lift >= 0.0:
+		var floor_grip := _parcel_floor_grip(h, w)
+		var held := _posed_wrist(Vector3(_arm_offset.x * _work_side, _arm_offset.y, 0.0))
+		wrist = floor_grip if _parcel_lift < 0.42 else held
 	match parcel:
 		JobDef.Kind.WATER:
 			var bucket := item_texture("tool", "bucket")
@@ -2070,7 +2114,12 @@ func _draw_parcel(h: float, w: float) -> void:
 		JobDef.Kind.FISH:
 			body.draw_texture_rect(CATCH_BASKET, Rect2(wrist - Vector2(0.1, 0.05) * h, Vector2(0.22, 0.164) * h), false)
 		JobDef.Kind.WOOD:
-			PhotoArt.draw_icon(body, "wood", wrist - Vector2(0, h * 0.07), h * 0.30)
+			PhotoArt.draw_icon(body, "wood", wrist - Vector2(0, h * 0.07), h * 0.26)
+
+
+func _parcel_floor_grip(h: float, w: float) -> Vector2:
+	var below := 0.20 if parcel == JobDef.Kind.WATER else (0.114 if parcel == JobDef.Kind.FISH else 0.06)
+	return Vector2(w * 0.4, -h * below)
 
 
 static func _is_realistic_sprite(tex: Texture2D) -> bool:
@@ -2250,6 +2299,11 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 				lift_r += 1.5 * maxf(0.0, sin(fp * TAU * 2.0)) * env * (0.5 + 0.5 * legs_k)
 			"warm":
 				sway += 0.3 * sin(_t * 5.0 + _phase) * env
+	var parcel_reach := 0.0
+	if _parcel_lift >= 0.0:
+		parcel_reach = smoothstep(0.0, 0.42, _parcel_lift) * (1.0 - smoothstep(0.42, 0.98, _parcel_lift))
+		bend += 0.29 * parcel_reach
+		drop += _rig_dimensions.y * 0.10 * parcel_reach
 	var chest_dist := (float(info.get("hip", 0.55)) - 0.32) * _rig_dimensions.y
 	_rig_chest = Vector2(sway + bend * chest_dist, drop - breath * clampf(1.0 - 0.32 / maxf(float(info.get("hip", 0.55)), 0.2), 0.0, 1.0))
 	_rig_mat.set_shader_parameter("legs_anim", Vector4(ang_l, ang_r, lift_l, lift_r))
@@ -2257,6 +2311,9 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	_rig_mat.set_shader_parameter("body_anim", Vector4(drop, sway, breath * 1.0, bend))
 	_rig_body_motion = Vector4(drop, sway, breath, bend)
 	_wrist_correction = Vector2.ZERO
+	if parcel_reach > 0.0:
+		var floor_grip := _parcel_floor_grip(_rig_dimensions.y, _rig_dimensions.x)
+		_arm_offset = (floor_grip - _posed_wrist(Vector3.ZERO)) * parcel_reach
 	if working and tool == "axe" and _work_item.texture != null:
 		var wrist := _posed_wrist(FolkMotion.working_hand(tool, _work))
 		var local_hit := strike_point() * Vector2(_chop_side * _work_side, 1)
