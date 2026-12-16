@@ -1058,6 +1058,9 @@ func show_guest_result(admitted: bool) -> void:
 		g.set_kind("street")
 	g.queue_redraw()
 	Juice.pop_in(line)
+	if not admitted and not m.player().is_upyr and not m.opening_night_protects(m.player()):
+		var danger := L.t("recap.street_p", {"p": roundi(m.outside_death_chance() * 100.0)})
+		_box.add_child(W.icon_line("street", danger, &"Hint"))
 	if admitted and not Juice.instant:
 		await Juice.wait(0.44)
 		if self != Nav.host.current:

@@ -121,6 +121,8 @@ func _event_label() -> void:
 			guide.name = "EventGuide"
 			body.add_child(guide)
 			Save.mark_hint(help_id)
+		if m.night_event == Match.Event.FOG:
+			body.add_child(W.label(L.t("night.fog_run", {"n": m.run_seconds()}), &"Small"))
 
 
 ## После изгнания из леса зовут тебя по имени. Изгнанный человек зовёт почти всегда, упырь — иногда.
@@ -175,11 +177,6 @@ func select_house(i: int) -> void:
 	if i == m.flooded_house:
 		Nav.toast(L.t("night.flooded"))
 		return
-	if is_instance_valid(_chapter_strip):
-		Save.mark_hint("guide_night")
-		clear_chapter_strip()
-		Game.release(&"hint")
-	_select(i, _rows[i])
 	emit_intent(Intent.SELECT_HOUSE, {"house": i})
 
 
@@ -202,13 +199,6 @@ func going_counts() -> PackedInt32Array:
 
 func _select(i: int, b: Button) -> void:
 	picked = i
-	if _status != null and i < m.talisman.size():
-		if m.talisman[i] <= 0:
-			_status.text = L.t("night.tal_warning")
-		elif m.talisman[i] < Match.TALISMAN_MAX:
-			_status.text = L.t("night.tal_warning_cracked")
-		else:
-			_status.text = L.t("night.bell")
 	for r: Button in _rows:
 		r.theme_type_variation = &"RowOn" if r == b else &"Row"
 
@@ -219,9 +209,16 @@ func show_run(house: int, ahead: PackedStringArray = PackedStringArray()) -> voi
 		return
 	if picked != house:
 		_select(house, _rows[house])
+		if is_instance_valid(_chapter_strip):
+			Save.mark_hint("guide_night")
+			clear_chapter_strip()
 	var who := L.t("night.first") if ahead.is_empty() \
 		else L.t("night.ahead", {"list": L.t("list.sep").join(ahead), "who": ahead[0]})
 	_status.text = L.t("night.run", {"house": m.houses[house], "rest": who})
+	if ahead.size() >= m.config.capacity:
+		_status.text += "\n" + L.t("night.capacity_warning", {"n": m.config.capacity})
+	if house < m.talisman.size() and m.talisman[house] < Match.TALISMAN_MAX:
+		_status.text += "\n" + L.t("night.tal_warning" if m.talisman[house] <= 0 else "night.tal_warning_cracked")
 
 
 func ambience() -> StringName:

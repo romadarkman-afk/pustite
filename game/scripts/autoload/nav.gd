@@ -668,6 +668,7 @@ func _on_phase(phase: Match.Phase) -> void:
 			show(VoteScreen.new())
 		Match.Phase.NIGHT:
 			show(NightScreen.new())
+			village.crowd.send_wanderers(Game.m)
 		Match.Phase.DOOR:
 			var d := DoorScreen.new()
 			d.role = Game.door_role()
@@ -800,7 +801,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 		_pan_field(sender, float(data.get("dx", 0.0)))      # движений пальца много: в журнал шагов не пишем
 		return
 	Diag.step("действие: %s" % action)
-	if action != Intent.FIELD_TAP:
+	if action != Intent.FIELD_TAP and action != Intent.SELECT_HOUSE:
 		_hint_done(sender, action)
 	match action:
 		Intent.START:
@@ -969,8 +970,10 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 		Intent.WORK:
 			go_work(int(data.ji), bool(data.get("sab", false)))
 		Intent.SELECT_HOUSE:
-			village.set_selected_house(int(data.house))
-			Game.run_to_house(int(data.house))
+			if Game.run_to_house(int(data.house)):
+				_hint_done(sender, action)
+			else:
+				toast(L.t("night.no_route"), 2.4, 2)
 		Intent.FIELD_TAP:
 			if sender is NightScreen:
 				var hi := village.house_at(data.pos)

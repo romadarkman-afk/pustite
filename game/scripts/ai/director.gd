@@ -573,6 +573,8 @@ const WANDER_P := 0.5
 
 func _plan_wander() -> void:
 	m.wander_plan.clear()
+	if not m.village.river:
+		return
 	for bot: Villager in m.alive_bots():
 		if bot.is_upyr or m.feelings.get_f(bot.id, Feelings.F.DESPAIR) < WANDER_FROM:
 			continue

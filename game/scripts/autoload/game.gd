@@ -826,6 +826,8 @@ func _start_run() -> void:
 	run_t = 0.0
 	run_house = -1
 	run_choices = director.night_choices()
+	for vid: int in m.wander_plan:
+		run_choices.erase(vid)
 	var plan := director.plan_run(run_choices, run_distance)
 	run_react.assign(plan.react)
 	run_arrive.assign(plan.arrive)
@@ -848,12 +850,16 @@ func _run_step(d: float) -> void:
 
 
 ## Игрок побежал к дому (или передумал на бегу). Время до двери — от того места, где он сейчас.
-func run_to_house(house: int) -> void:
-	if not run_on or m == null or m.phase != Match.Phase.NIGHT or house < 0 or house >= m.houses.size():
-		return
+func run_to_house(house: int) -> bool:
+	if not run_on or m == null or m.phase != Match.Phase.NIGHT or house < 0 or house >= m.houses.size() or house == m.flooded_house:
+		return false
+	var distance := float(run_distance.call(0, house))
+	if not is_finite(distance):
+		return false
 	run_house = house
-	run_arrive[0] = run_t + float(run_distance.call(0, house)) / (Director.RUN_SPEED * PLAYER_RUN)
+	run_arrive[0] = run_t + distance / (Director.RUN_SPEED * PLAYER_RUN)
 	run_changed.emit()
+	return true
 
 
 ## Колокол отзвонил. Кто не выбрал дом — бежит туда, куда собирался днём,
@@ -861,9 +867,15 @@ func run_to_house(house: int) -> void:
 func _run_deadline() -> void:
 	if run_house < 0:
 		var h := m.player().announced_house
+		if h >= 0 and h < m.houses.size():
+			h = m.dry_house(h)
+			if not is_finite(float(run_distance.call(0, h))):
+				h = -1
 		if h < 0 or h >= m.houses.size():
 			var best := INF
 			for i in range(m.houses.size()):
+				if i == m.flooded_house:
+					continue
 				var dd := float(run_distance.call(0, i))
 				if dd < best:
 					best = dd

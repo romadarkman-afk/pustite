@@ -941,6 +941,21 @@ func arrange_run(m: Match, choices: Dictionary[int, int], react: Dictionary[int,
 		var start := maxf(now, react.get(vid, now))
 		return Vector2(maxf(0.25, arrive.get(vid, now + 1.0) - start), start - now))
 	_layout_name_plaques()
+
+
+func send_wanderers(m: Match) -> void:
+	if m.wander_plan.is_empty():
+		return
+	var fish := m.job_index(&"fish")
+	for vid: int in m.wander_plan:
+		var actor: VillagerFigure = figures.get(vid)
+		if actor == null:
+			continue
+		var shore := job_spot(fish, vid) if fish >= 0 else Campaign.boat_bank(m.chapter_id)
+		if shore.is_finite():
+			actor.walk_to(shore)
+
+
 ## Расставить группы у дверей. timing(vid) → (секунды бега, секунды ожидания перед стартом).
 func _place_groups(m: Match, groups: Dictionary[int, Array], timing: Callable) -> void:
 	var avoid := obstacles(false)
