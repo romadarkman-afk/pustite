@@ -20,11 +20,13 @@ config/village_default.tres
 config/village_ferry.tres
 config/village_flooded.tres
 config/village_infirmary_yard.tres
+config/village_lower_posad.tres
 config/village_mill.tres
 config/village_monastery.tres
 config/village_outer_skete.tres
 config/village_rotten_causeway.tres
 config/village_station.tres
+config/village_winter_yard.tres
 export_presets.cfg
 project.godot
 scenes/boot.tscn
@@ -109,6 +111,8 @@ scripts/ui/bubbles.gd
 scripts/ui/campaign_map.gd
 scripts/ui/clue_book.gd
 scripts/ui/diary_sheet.gd
+scripts/ui/door_hinge.gdshader
+scripts/ui/door_inspection.gd
 scripts/ui/fit_row.gd
 scripts/ui/glyph.gd
 scripts/ui/hint.gd
