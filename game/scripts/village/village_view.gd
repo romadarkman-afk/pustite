@@ -1617,9 +1617,9 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 	_blit(ci, _tex[a[0] + "_day"], r, flip, mod)
 	if state != 2 and lit > 0.0 and night_tex != null:
 		_blit(ci, night_tex, r, flip, Color(1, 1, 1, lit * (1.0 if state == 1 else 0.85)))
-	if snow_cover > 0.02:
+	if snow_cover > 0.02 and not h.art.begins_with("winter_yard_"):
 		_draw_roof_snow(ci, r, flip, String(a[0]), n)
-	if h.kind == HouseDef.Kind.BARN and not h.art.begins_with("rail_"):
+	if h.kind == HouseDef.Kind.BARN and not h.art.begins_with("rail_") and not h.art.begins_with("winter_yard_"):
 		_draw_barn_shutter(ci, r, flip, n)
 	var dr := door_rect(h)
 	if state == 1:

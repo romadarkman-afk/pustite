@@ -43,6 +43,8 @@ var night: float = 0.0
 var lantern_light: PointLight2D
 var _emotion_t: float = 0.0
 var _talk_t: float = 0.0
+var _speech_pose := 0.0
+var _speech_time := 0.0
 var _speech_focus_t: float = 0.0
 var _point_dir: float = 0.0
 var _last_face: String = ""
@@ -251,7 +253,7 @@ const CARRIED_LAMP_HANDLE := Vector2(0.5, 0.085)
 const CARRIED_LAMP_WICK_Y := 0.67
 const WORK_PROP_HEIGHTS := {"bucket": 0.24, "axe": 0.40, "can": 0.23, "oar": 0.49, "chalk": 0.085}
 ## Нормированные точки на исходных PNG: топор и весло крепятся к видимому древку.
-const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.04), "axe": Vector2(0.20, 0.73),
+const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.04), "axe": Vector2(0.16, 0.80),
 	"can": Vector2(0.21, 0.43), "oar": Vector2(0.32, 0.33), "chalk": Vector2(0.47, 0.62)}
 static var _folk_tex: Dictionary = {}
 static var _hero_hat_tex: Dictionary = {}
@@ -842,6 +844,8 @@ func set_emotion(e: String, seconds: float, point_dir: float = 0.0) -> void:
 
 ## Говорит — рот открывается и закрывается, пока висит пузырь.
 func talk(seconds: float) -> void:
+	if _talk_t <= 0.0 and _speech_pose <= 0.01:
+		_speech_time = 0.0
 	_talk_t = maxf(_talk_t, seconds)
 	_speech_focus_t = maxf(_speech_focus_t, seconds)
 
@@ -1487,10 +1491,14 @@ func die() -> void:
 		_redraw()
 		return
 	_tw = create_tween()
-	_tw.tween_property(body, "rotation", -0.10 * _face, 0.12).set_trans(Tween.TRANS_SINE)
-	_tw.tween_property(body, "rotation", 1.42 * _face, 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tw.parallel().tween_property(body, "modulate:a", 0.0, 0.34).set_delay(0.20)
-	_tw.chain().tween_callback(func() -> void:
+	_tw.tween_property(body, "rotation", -0.08 * _face, 0.10).set_trans(Tween.TRANS_SINE)
+	_tw.tween_property(body, "rotation", 0.48 * _face, 0.17).set_trans(Tween.TRANS_SINE)
+	_tw.parallel().tween_property(body, "position", Vector2(3.0 * _face, 2.0), 0.17)
+	_tw.tween_property(body, "rotation", 1.47 * _face, 0.23).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_tw.parallel().tween_property(body, "position", Vector2(10.0 * _face, 0.0), 0.23)
+	_tw.tween_property(body, "rotation", 1.41 * _face, 0.09).set_trans(Tween.TRANS_SINE)
+	_tw.tween_property(body, "modulate:a", 0.0, 0.24)
+	_tw.tween_callback(func() -> void:
 		body.visible = false
 		_redraw())
 
@@ -1668,6 +1676,10 @@ func _process(delta: float) -> void:
 		_gait_mix = next_mix
 		body.queue_redraw()
 	var pose: Dictionary = pose_now()[1]
+	var speech_target := 1.0 if _talk_t > 0.0 and state == State.IDLE and not working and parcel < 0 else 0.0
+	_speech_pose = move_toward(_speech_pose, speech_target, delta * 5.0)
+	if _speech_pose > 0.0:
+		_speech_time += delta
 	_stop_pose = move_toward(_stop_pose, 0.0, delta * 4.5)
 	var tilt_target := float(pose.get("lean", 0.0)) * 0.45 + float(pose.get("tilt", 0.0)) * 0.25
 	var tilt_before := _render_tilt
@@ -2069,6 +2081,9 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 	var w := h * tex.get_width() / tex.get_height()
 	var bob := 0.0
 	var rot := _render_tilt
+	if state == State.RUN and _gait_frame >= 0:
+		bob = -2.0 * pow(sin(_walk * TAU), 2.0) * _walk_weight
+		rot += clampf(_gait_dir.x * _face, -1.0, 1.0) * _walk_weight * 0.045
 	var knock_motion: float = pose.get("knock", 0.0)
 	var dx := 0.0
 	var sway := 0.0
@@ -2239,6 +2254,9 @@ func _push_rig_anatomy(h: float, w: float) -> void:
 func _rig_step(delta: float, pose: Dictionary) -> void:
 	if not is_visible_in_tree() or not body.visible or state == State.DEAD or state == State.GONE:
 		return
+	if working and tool == "axe":
+		_face = _chop_side * _work_side
+		body.scale.x = _face
 	var info := _rig_info_cur
 	var legs_k := float(info.get("legs", 0.0))
 	# При остановке после покадровой ходьбы не накладываем остаток
@@ -2263,6 +2281,11 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	var settle := sin(_stop_pose * PI)
 	drop += settle * 1.4
 	bend += settle * 0.045 * _face
+	var speech_cycle := fposmod(_speech_time, 1.35) / 1.35
+	var gesture := smoothstep(0.04, 0.28, speech_cycle) * (1.0 - smoothstep(0.48, 0.85, speech_cycle)) * _speech_pose
+	if door_portrait:
+		gesture *= 0.42
+	bend += 0.035 * gesture
 	var calm := state == State.IDLE and walking < 0.05 and not working and fidget == ""
 	var idle_glance := 0.0
 	# взгляд в сторону и переступ с ноги на ногу: у каждого свои срок и сторона
@@ -2326,6 +2349,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 		if not is_player and _rig_key.begins_with(GAIT_SPRITES):
 			# В кадре уже сняты качание рук, ткань и перенос трости.
 			_arm_offset = Vector2.ZERO
+		_arm_offset += Vector2(5.5 * _work_side, -3.8) * gesture
 	if pose.has("shiver"):
 		sway += sin(_t * 18.0 + _phase) * 0.35
 	# действия от скуки
@@ -2368,7 +2392,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 		var local_hit := strike_point() * Vector2(_chop_side * _work_side, 1)
 		var reach := local_hit - wrist
 		var sprite_size := _work_item.texture.get_size()
-		var blade := (Vector2(0.94, 0.24) - Vector2(WORK_PROP_GRIPS["axe"])) * sprite_size
+		var blade := (Vector2(0.91, 0.19) - Vector2(WORK_PROP_GRIPS["axe"])) * sprite_size
 		var radius := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / sprite_size.y
 		_wrist_correction = (reach - reach.normalized() * radius).limit_length(7.0) * _strike_weight()
 	var arm_angle := _arm_rotation(_arm_offset + _wrist_correction)
@@ -2378,7 +2402,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	_rig_mat.set_shader_parameter("shoulder_at", _arm_shoulder())
 	var head_turn := clampf(turn + idle_glance, -0.8, 0.8) * _face
 	var head_tilt := head_turn * 0.030 if _view != FolkMotion.View.REAR and walking < 0.1 else 0.0
-	var head_motion := Vector4(head_tilt, 0.0, 0.0, 0.0)
+	var head_motion := Vector4(head_tilt + 0.045 * gesture, 0.0, 0.0, 0.0)
 	_rig_mat.set_shader_parameter("head_anim", Vector4.ZERO if _knock_t > 0.0 else head_motion)
 	if _face != _rig_face:
 		_rig_face = _face
@@ -2432,11 +2456,9 @@ func _place_items(pose: Dictionary) -> void:
 		var grip: Vector2 = WORK_PROP_GRIPS[tool]
 		_work_item.flip_h = tool == "axe" and _work_side < 0
 		if tool == "axe":
-			_face = _chop_side * _work_side
-			body.scale.x = _face
 			if _work_item.flip_h:
 				grip.x = 1.0 - grip.x
-			var edge := Vector2(0.94 if _work_side > 0 else 0.06, 0.24)
+			var edge := Vector2(0.91 if _work_side > 0 else 0.09, 0.19)
 			var blade := (edge - grip) * _work_item.texture.get_size()
 			var to_log := strike_point() * Vector2(_face, 1) - wrist
 			angle = lerp_angle(angle, blade.angle_to(to_log), _strike_weight())

@@ -10,6 +10,9 @@ title = "Дом у реки"
 kind = 0
 pos = Vector2(205, 334)
 size = Vector2(136, 92)
+art = "winter_yard_home"
+art_w = 1.4
+art_door = Rect2(0.18, 0.50, 0.19, 0.43)
 
 [sub_resource type="Resource" id="house_1"]
 script = ExtResource("2_house")
@@ -17,6 +20,9 @@ title = "Сарай"
 kind = 1
 pos = Vector2(533, 326)
 size = Vector2(170, 100)
+art = "winter_yard_barn"
+art_w = 1.45
+art_door = Rect2(0.19, 0.61, 0.23, 0.30)
 
 [sub_resource type="Resource" id="house_2"]
 script = ExtResource("2_house")
@@ -24,6 +30,9 @@ title = "Церковь"
 kind = 2
 pos = Vector2(353, 241)
 size = Vector2(114, 104)
+art = "winter_yard_church"
+art_w = 2.3
+art_door = Rect2(0.28, 0.65, 0.11, 0.30)
 
 [sub_resource type="Resource" id="house_3"]
 script = ExtResource("2_house")
@@ -31,6 +40,9 @@ title = "Погреб"
 kind = 3
 pos = Vector2(179, 676)
 size = Vector2(142, 58)
+art = "winter_yard_cellar"
+art_w = 1.4
+art_door = Rect2(0.30, 0.31, 0.23, 0.53)
 
 [sub_resource type="Resource" id="house_4"]
 script = ExtResource("2_house")
@@ -38,6 +50,9 @@ title = "Гараж"
 kind = 4
 pos = Vector2(637, 710)
 size = Vector2(188, 72)
+art = "winter_yard_garage"
+art_w = 1.25
+art_door = Rect2(0.125, 0.53, 0.31, 0.39)
 
 [sub_resource type="Resource" id="job_water"]
 script = ExtResource("3_job")
