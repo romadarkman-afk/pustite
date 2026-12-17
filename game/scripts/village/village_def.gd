@@ -13,6 +13,8 @@ extends Resource
 @export var gathering_spots := PackedVector2Array()
 @export var walk_bounds := Rect2(20, 152, 680, 435)
 @export var camera_band := Rect2(0, 120, 720, 400)
+@export var camera_min_width := 0.0
+@export var full_forest_backdrop := false
 @export var river: bool = true
 @export var uses_water_mask := true
 ## Земля: картинки assets/village/<ground>_day.jpg и _night.jpg и куда они ложатся на поле.
@@ -39,6 +41,13 @@ extends Resource
 @export var low: PackedInt32Array = PackedInt32Array()
 ## Где может появиться ящик: края площади, в стороне от дел и табличек.
 @export var box_spots: PackedVector2Array = PackedVector2Array([Vector2(190, 420), Vector2(530, 432), Vector2(292, 492), Vector2(446, 500)])
+
+
+func shelter_title(index: int, fallback: String) -> String:
+	var house := shelters[index]
+	if not house.art.is_empty() and not house.title.is_empty():
+		return house.title
+	return fallback if not fallback.is_empty() else house.title
 
 
 func job_index(id: StringName) -> int:

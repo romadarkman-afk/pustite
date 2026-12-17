@@ -1009,7 +1009,7 @@ func set_cold(on: bool) -> void:
 		body.queue_redraw()
 
 
-const LABEL_SIZE := 12
+const LABEL_SIZE := 14
 
 
 func body_scale() -> Vector2:
@@ -1041,7 +1041,7 @@ func _map_view() -> VillageView:
 
 func label_rect_local() -> Rect2:
 	var w := label_width()
-	var rect := Rect2(-w * 0.5 - 10.0, 6.0, w + 20.0, 22.0)
+	var rect := Rect2(-w * 0.5 - 10.0, 6.0, w + 20.0, 24.0)
 	rect.position += label_shift
 	return rect
 

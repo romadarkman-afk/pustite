@@ -564,12 +564,16 @@ func _layout_field_hud() -> void:
 	field_hud_panel.offset_left = 12.0
 	field_hud_panel.offset_right = -12.0
 	field_hud_panel.offset_bottom = -12.0
+	var content_height := body.get_combined_minimum_size().y
+	var scroll_view := field_hud_stack.get_node("FieldHUDScrollView") as Control
+	var scroll_min := minf(FIELD_HUD_MIN, content_height)
+	scroll_view.visible = scroll_min > 0.0
+	scroll_view.custom_minimum_size.y = scroll_min
 	var wanted_height := field_hud_panel.get_combined_minimum_size().y
 	# Дать содержимому фактическую высоту до лимита панели. Длинные
 	# списки прокручиваются отдельно от закреплённых кнопок.
-	var content_height := body.get_combined_minimum_size().y
 	var available := maxf(0.0, size.y * 0.30 - wanted_height)
-	var height := wanted_height + clampf(content_height - FIELD_HUD_MIN, 0.0, available)
+	var height := wanted_height + clampf(content_height - scroll_min, 0.0, available)
 	field_hud_panel.offset_top = -height - 12.0
 
 

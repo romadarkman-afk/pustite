@@ -4,6 +4,7 @@ shader_type canvas_item;
 uniform float forest_strength : hint_range(0.0, 0.012) = 0.0;
 uniform float wind = 0.2;
 uniform float edge_depth : hint_range(0.005, 0.08) = 0.033;
+uniform bool full_forest_backdrop = false;
 uniform float moonlight : hint_range(0.0, 1.0) = 0.0;
 uniform float fog_amount : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 fog_tint : source_color = vec4(0.72, 0.77, 0.80, 1.0);
@@ -26,5 +27,10 @@ void fragment() {
 	float far_depth = 1.0 - smoothstep(0.24, 0.96, UV.y);
 	float atmospheric_fog = fog_amount * (0.06 + 0.48 * pow(far_depth, 1.25));
 	COLOR = vec4(mix(lit, fog_tint.rgb, atmospheric_fog), surface.a);
-	COLOR.a *= smoothstep(0.0, edge_depth, UV.y);
+	if (full_forest_backdrop) {
+		vec3 forest_shade = mix(vec3(0.087, 0.115, 0.129), vec3(0.032, 0.052, 0.075), moonlight);
+		COLOR.rgb = mix(forest_shade, COLOR.rgb, smoothstep(0.0, 0.15, UV.y));
+	} else {
+		COLOR.a *= smoothstep(0.0, edge_depth, UV.y);
+	}
 }

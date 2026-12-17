@@ -140,11 +140,19 @@ static func _gender(v: Variant) -> int:
 		return 1 if v else 0
 	if v is String:
 		# название убежища: род берётся из таблицы домов ("f": true — женский)
-		for key: String in HOUSE_KEYS:
-			for h: Variant in raw(key):
-				if String((h as Dictionary).get("nom", "")) == v:
-					return 1 if bool((h as Dictionary).get("f", false)) else 0
+		return 1 if bool(_house_forms(v).get("f", false)) else 0
 	return 0
+
+
+static func _house_forms(title: String) -> Dictionary:
+	var campaign: Dictionary = gram().d().get("houses_campaign", {})
+	if campaign.has(title):
+		return campaign[title]
+	for key: String in HOUSE_KEYS:
+		for house: Dictionary in raw(key):
+			if String(house.get("nom", "")) == title:
+				return house
+	return {}
 
 
 ## Значение в нужном падеже. case "" — именительный.
@@ -164,12 +172,7 @@ static func render(v: Variant, case: String) -> String:
 		var dd := v as Dictionary
 		return String(dd.get(case, dd.get("nom", ""))) if case != "" else String(dd.get("nom", ""))
 	if v is String and case != "":
-		# название убежища строкой: ищем в таблицах домов
-		for key: String in HOUSE_KEYS:
-			for h: Variant in raw(key):
-				if String((h as Dictionary).get("nom", "")) == v:
-					return String((h as Dictionary).get(case, v))
-		return String(v)
+		return String(_house_forms(v).get(case, v))
 	return str(v)
 
 

@@ -1,0 +1,90 @@
+[gd_resource type="Resource" script_class="VillageDef" load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/village/village_def.gd" id="1_village"]
+[ext_resource type="Script" path="res://scripts/village/house_def.gd" id="2_house"]
+[ext_resource type="Script" path="res://scripts/village/job_def.gd" id="3_job"]
+
+[sub_resource type="Resource" id="house_ignat"]
+script = ExtResource("2_house")
+kind = 0
+pos = Vector2(266, 386)
+size = Vector2(148, 106)
+art_chimney = Vector2(0.666, 0.045)
+
+[sub_resource type="Resource" id="house_barn"]
+script = ExtResource("2_house")
+kind = 1
+pos = Vector2(589, 367)
+size = Vector2(156, 100)
+
+[sub_resource type="Resource" id="prop_chapel"]
+script = ExtResource("2_house")
+kind = 2
+pos = Vector2(444, 215)
+size = Vector2(97, 104)
+
+[sub_resource type="Resource" id="house_smithy"]
+script = ExtResource("2_house")
+kind = 4
+pos = Vector2(574, 669)
+size = Vector2(128, 72)
+art_chimney = Vector2(0.66, 0.11)
+
+[sub_resource type="Resource" id="house_cellar"]
+script = ExtResource("2_house")
+kind = 3
+pos = Vector2(187, 627)
+size = Vector2(112, 62)
+
+[sub_resource type="Resource" id="job_water"]
+script = ExtResource("3_job")
+id = &"water"
+kind = 0
+pos = Vector2(291, 483)
+portions = 3
+work_sec = 3.0
+
+[sub_resource type="Resource" id="job_wood"]
+script = ExtResource("3_job")
+id = &"wood"
+kind = 1
+pos = Vector2(610, 721)
+portions = 2
+work_sec = 3.5
+
+[sub_resource type="Resource" id="job_lamp"]
+script = ExtResource("3_job")
+id = &"lamp"
+kind = 2
+pos = Vector2(451, 383)
+portions = 2
+work_sec = 3.0
+
+[sub_resource type="Resource" id="job_fish"]
+script = ExtResource("3_job")
+id = &"fish"
+kind = 4
+pos = Vector2(54, 444)
+portions = 2
+work_sec = 3.5
+
+[resource]
+script = ExtResource("1_village")
+shelters = Array[ExtResource("2_house")]([SubResource("house_ignat"), SubResource("house_barn"), SubResource("prop_chapel"), SubResource("house_smithy"), SubResource("house_cellar")])
+lamps = PackedVector2Array(442, 389, 307, 407, 562, 427)
+well = Vector2(253, 468)
+square_center = Vector2(354, 467)
+square_radii = Vector2(230, 116)
+gathering_spots = PackedVector2Array(395, 519, 470, 455, 209, 525, 476, 564, 354, 416)
+walk_bounds = Rect2(14, 215, 690, 540)
+camera_band = Rect2(0, 40, 720, 702)
+camera_min_width = 794.0
+full_forest_backdrop = true
+ground = "ground_lower_posad"
+ground_rect = Rect2(-100, -15, 920, 920)
+fences = PackedVector2Array()
+fish_planks = false
+props = Array[Dictionary]([{"id": "prop_bench", "pos": Vector2(112, 488), "w": 52.0}, {"id": "prop_cart", "pos": Vector2(669, 658), "w": 76.0}])
+puddle_spots = PackedVector3Array(185, 515, 54, 498, 508, 64)
+box_spots = PackedVector2Array(157, 451, 510, 513, 333, 657)
+jobs = Array[ExtResource("3_job")]([SubResource("job_water"), SubResource("job_wood"), SubResource("job_lamp"), SubResource("job_fish")])

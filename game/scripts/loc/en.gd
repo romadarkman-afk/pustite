@@ -82,7 +82,7 @@ func data() -> Dictionary:
 			"I'm voting for {who}. No question.",
 		],
 		"ph.ACCUSE_STREET": [
-			"{who} spent the night outside and came back. People can't do that.",
+			"{who} spent the night outside and came back. Ask where they found shelter.",
 			"{who}, you were out all night. Anything to tell us?",
 		],
 		"ph.ACCUSE_LIAR": [
@@ -552,7 +552,7 @@ func data() -> Dictionary:
 		"ui.menu": "Menu",
 		"ui.exit": "Exit",
 		"howto.day.title": "Day",
-		"howto.day.text": "People live in the village, and vampires live among them. They look like everyone else and don't know each other. You are a villager with a lantern.\n\nBy day everyone is on the square. Tap a villager: accuse them, invite them to spend the night together, ask where they sleep, or promise to open the door. Hold your finger on a villager to show with a gesture whether you trust them.\n\nTap a job icon: water, firewood, lamps. The more supplies, the brighter and safer the night.",
+		"howto.day.text": "Vampires look like everyone else and don't know each other. Your character carries the lantern.\n\nTap a villager to invite them to spend the night together, ask about their plans, or accuse them. Press and hold for gestures. Tap a speech bubble to read the whole line.\n\nChoose a job on the map. Water and firewood reduce the risk at night. Lamp oil helps you notice a tell at the door. See the page on jobs and crates for details.",
 		"howto.night.title": "Night",
 		"howto.night.text": "In the evening the bell rings and everyone runs home. While it rings, tap a house. There are fewer shelters than people: whoever stays outside will hardly see the morning.\n\nBeing alone in a house is dangerous too: the charm goes out. In the day, agree on who you'll sleep with. If you haven't picked a house, you run to the one you planned and arrive last.",
 		"howto.door.title": "The door",

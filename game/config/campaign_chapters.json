@@ -6,18 +6,20 @@
       "cold_open": true, "goal": "people_win", "extra": ["admit_night1", "inspect"],
       "world": {
         "season": "summer", "chapter_number": 1, "location_id": "lower_posad", "location_title": "Нижний Посад",
-        "title_key": "camp.a1c1.title", "synopsis_key": "camp.a1c1.desc", "base_map": "default",
+        "title_key": "camp.a1c1.title", "synopsis_key": "camp.a1c1.desc", "base_map": "lower_posad", "ground_override": true,
         "weather_profile": "summer_riverbank", "ambient_color_night": "#141D2B", "light_color_warm": "#FF9E2C",
         "visuals": {
-          "ground_day": "res://assets/village/ground_day.jpg", "ground_night": "res://assets/village/ground_night.jpg",
+          "ground_day": "res://assets/village/ground_lower_posad.png", "ground_night": "res://assets/village/ground_lower_posad.png", "water_mask": "res://assets/village/water_lower_posad.svg",
           "sky_day": "res://assets/village/sky_day.jpg", "sky_dusk": "res://assets/village/sky_dusk.jpg", "sky_night": "res://assets/village/sky_night.jpg",
           "treeline_day": "res://assets/village/treeline_day.png", "treeline_night": "res://assets/village/treeline_night.png"
         },
         "audio": {"music_day": "res://assets/music/day.ogg", "music_night": "res://assets/music/night.ogg", "ambience_day": "res://assets/sfx/amb_day.ogg", "ambience_night": "res://assets/sfx/amb_night.ogg"},
         "structures": [
-          {"id": "home_summer", "name_ru": "Изба Игната"}, {"id": "barn_summer", "name_ru": "Сенной амбар"},
-          {"id": "chapel_summer", "name_ru": "Деревянная часовня"}, {"id": "smithy_summer", "name_ru": "Кузница Луки"},
-          {"id": "cellar_summer", "name_ru": "Земляной ледник"}
+          {"id": "home_summer", "name_ru": "Изба Игната", "name_en": "Ignat's cottage", "name_de": "Ignats Hütte", "name_fr": "Isba d'Ignat", "name_es": "Casa de Ignat", "name_pt": "Casa de Ignat", "name_tr": "Ignat'ın Evi", "name_hi": "इग्नात का घर", "name_vi": "Nhà Ignat", "name_zh": "伊格纳特的小屋", "art": "posad_ignat", "art_w": 2.14, "art_door": [0.55, 0.495, 0.199, 0.39]},
+          {"id": "barn_summer", "name_ru": "Сенной амбар", "name_en": "Hay barn", "name_de": "Heuscheune", "name_fr": "Grange à foin", "name_es": "Granero de heno", "name_pt": "Celeiro de feno", "name_tr": "Saman Ambarı", "name_hi": "सूखी घास का खलिहान", "name_vi": "Kho cỏ khô", "name_zh": "干草仓", "art": "posad_hay_barn", "art_w": 2.37, "art_door": [0.424, 0.535, 0.253, 0.356]},
+          {"id": "chapel_summer", "name_ru": "Деревянная часовня", "name_en": "Wooden chapel", "art": "wayside_shrine", "art_w": 1.48, "art_door": [0.43, 0.59, 0.16, 0.25]},
+          {"id": "smithy_summer", "name_ru": "Кузница Луки", "name_en": "Luka's smithy", "art": "smithy", "art_w": 1.52, "art_door": [0.27, 0.37, 0.27, 0.46]},
+          {"id": "cellar_summer", "name_ru": "Земляной ледник", "name_en": "Root cellar", "art": "root_cellar", "art_w": 1.40, "art_door": [0.43, 0.55, 0.20, 0.32]}
         ]
       }
     },

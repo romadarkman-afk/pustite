@@ -655,7 +655,6 @@ func _on_phase(phase: Match.Phase) -> void:
 	var night_phase := phase == Match.Phase.NIGHT or phase == Match.Phase.DOOR
 	var fueled := 0 if Game.m.night_event == Match.Event.RAIN else mini(Game.m.resource_count(JobDef.Kind.LAMP), village.def.lamps.size())
 	village.set_lamps_fueled(fueled if night_phase else 99)
-	village.set_unease(Game.m.day if night_phase else 0)
 	_sync_traces(phase)
 	# метка «Вы»: в первых трёх партиях всегда, потом — только в прологе
 	village.crowd.set_player_highlight(phase == Match.Phase.PROLOGUE or int(Save.stats["games"]) < 3)

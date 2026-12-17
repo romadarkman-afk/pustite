@@ -111,8 +111,6 @@ var jobs_layer: JobLayer
 var _tw_frame: Tween
 var _tw_night: Tween
 var _t: float = 0.0
-var _vignette: Sprite2D
-var _unease := 0.0
 var _contact_shadow_texture: Texture2D
 var simplified_graphics := false
 var weather: WeatherLayer                  ## осадки и сезонные частицы (TASK-061)
@@ -133,7 +131,7 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	_backdrop.part = "sky"
 	_backdrop.speed = SPEED_SKY
 	add_child(_backdrop)
-	_backdrop.visible = true
+	_backdrop.visible = not def.full_forest_backdrop
 	_forest = Backdrop.new()
 	_forest.view = self
 	_forest.part = "forest"
@@ -191,28 +189,8 @@ func setup(village: VillageDef, open: int, names: PackedStringArray) -> void:
 	weather = WeatherLayer.new()
 	weather.view = self
 	add_child(weather)
-	_vignette = Sprite2D.new()
-	_vignette.name = "NightVignette"
-	_vignette.texture = _make_vignette()
-	_vignette.position = LOGICAL * 0.5
-	_vignette.scale = LOGICAL / 128.0
-	add_child(_vignette)
 	set_open_count(open, true)
 	_update_environment_grade()
-
-
-func _make_vignette() -> Texture2D:
-	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	for y in range(128):
-		for x in range(128):
-			var d := Vector2((float(x) - 63.5) / 64.0, (float(y) - 63.5) / 64.0).length()
-			var a := pow(clampf((d - 0.45) / 0.6, 0.0, 1.0), 1.8) * 0.72
-			img.set_pixel(x, y, Color(0.035, 0.04, 0.075, a))
-	return ImageTexture.create_from_image(img)
-
-
-func set_unease(day: int) -> void:
-	_unease = clampf(0.45 + 0.1 * float(day - 1), 0.45, 0.9) if day > 0 else 0.0
 
 
 ## Другая карта (акт II — мельница): земля, дома, фонари, тени и предметы строятся заново.
@@ -408,6 +386,8 @@ func frame_to(rect: Rect2, vp_w: float, dur: float, zoom: float = 1.0, focus_x: 
 	if zoom > 1.0:
 		# приближенная камера не показывает пустоту за краями посёлка: посёлок (с запасом 18 ед. с каждой стороны) не уже экрана
 		s = maxf(s, minf(camera_rect.size.y / band.size.y, vp_w / (LOGICAL.x + 36.0)))
+	if def != null and def.camera_min_width > 0.0:
+		s = minf(s, vp_w / def.camera_min_width)
 	_vp_w = vp_w
 	_ground_cover_scale = minf(scale.x if scale.x > 0.01 else s, s)
 	_surface.queue_redraw()
@@ -851,8 +831,6 @@ func _process(delta: float) -> void:
 		_marker_left -= delta
 		if _marker_left <= 0.0:
 			focus_map_marker(-1, -1)
-	if _vignette != null:
-		_vignette.modulate.a = night * _unease
 	var wind := float(weather_state.get("wind", 0.17))
 	for i in range(_fog_bands.size()):
 		var b := _fog_bands[i]
@@ -1078,7 +1056,7 @@ func pulse_threshold(i: int) -> void:
 		_threshold_lights.erase(i))
 
 
-## Убежище: открытое или заколоченное, с оберегом; выбранное ночью — в тёплой рамке.
+## Убежище с оберегом. Выбранный ночью вход отмечен у порога.
 func _paint_shelter(ci: CanvasItem, i: int) -> void:
 	var h: HouseDef = def.shelters[i]
 	var n := _nq()
@@ -1109,8 +1087,13 @@ func _paint_shelter(ci: CanvasItem, i: int) -> void:
 				ci.draw_line(door.position + Vector2(6, 1), door.position + Vector2(-3, 17), Color("292833"), 4.0)
 		else:
 			_draw_ajar(ci, door, _flip(h), n)
-	if i == selected_house and i < open_count:
-		Art._outline(ci, Art.rrect(house_rect(h).grow(6.0), 12), ThemeFactory.LAMP, 3.5)
+	if i == selected_house and i < open_count and not dead:
+		var door := door_rect(h)
+		var mark := _ellipse(Vector2(door.get_center().x, door.end.y + 9.0),
+			Vector2(clampf(door.size.x * 0.53, 12.0, 38.0), 8.0), 24)
+		ci.draw_colored_polygon(mark, Color(ThemeFactory.LAMP, 0.22))
+		mark.append(mark[0])
+		ci.draw_polyline(mark, ThemeFactory.LAMP, 2.3, true)
 
 
 ## Где житель спрятался бы за предметом: от верха картинки дома (колодца) до точки, где тот стоит.
@@ -1384,7 +1367,7 @@ func _load_art() -> void:
 	if not def.uses_water_mask:
 		water_mask_path = ""
 	if is_instance_valid(_backdrop):
-		_backdrop.visible = true
+		_backdrop.visible = not def.full_forest_backdrop
 	if is_instance_valid(_forest):
 		_forest.visible = not _ground_is_composite
 	var real_sky := true                         # настоящее небо есть: старое не грузим, это 18 МиБ видеопамяти зря (TASK-095)
@@ -1423,6 +1406,8 @@ static func ground_photo_path(ground: String) -> String:
 func _flip(h: HouseDef) -> bool:
 	if h.art.begins_with("a1c2_"):
 		return h.pos.x > def.square_center.x + 80.0
+	if h.art.begins_with("posad_"):
+		return false
 	if h.art.begins_with("rail_"):
 		return h.art == "rail_goods_shed" or h.art == "rail_workshop" or h.art == "rail_lineman"
 	return h.pos.x < def.square_center.x - 20.0 or h.kind == HouseDef.Kind.GARAGE
@@ -1755,9 +1740,7 @@ func _draw_talisman(ci: CanvasItem, dr: Rect2, flip: bool, n: float, tal: int) -
 
 
 func _title(i: int) -> String:
-	if i < def.shelters.size() and not def.shelters[i].art.is_empty() and not def.shelters[i].title.is_empty():
-		return def.shelters[i].title
-	return titles[i] if i < titles.size() else def.shelters[i].title
+	return def.shelter_title(i, titles[i] if i < titles.size() else "")
 
 
 ## Ночью на табличке: сколько жителей туда собирается.
@@ -2444,6 +2427,7 @@ class GroundSurface extends Node2D:
 		_shader.set_shader_parameter("wind", wind)
 		_shader.set_shader_parameter("forest_strength", strength * (0.43 if view.simplified_graphics else 1.0))
 		_shader.set_shader_parameter("edge_depth", 0.038 if view._ground_is_composite else 0.028)
+		_shader.set_shader_parameter("full_forest_backdrop", view.def.full_forest_backdrop)
 		_shader.set_shader_parameter("moonlight", n if view._photo_ground else 0.0)
 		_shader.set_shader_parameter("fog_amount", view._fog_k())
 		_shader.set_shader_parameter("fog_tint", view.fog_tint())
@@ -2464,7 +2448,10 @@ class GroundSurface extends Node2D:
 		var left := minf(cover.position.x, bounds.position.x - 32.0)
 		var right := maxf(cover.end.x, bounds.end.x + 32.0)
 		var bottom := maxf(draw_bottom, bounds.end.y) + 32.0
-		var quad := PackedVector2Array([Vector2(left, bounds.position.y), Vector2(right, bounds.position.y),
+		var top := bounds.position.y
+		if view.def.full_forest_backdrop:
+			top = minf(top, view.to_local(Vector2.ZERO).y - 180.0)
+		var quad := PackedVector2Array([Vector2(left, top), Vector2(right, top),
 			Vector2(right, bottom), Vector2(left, bottom)])
 		var uv := PackedVector2Array()
 		for p in quad:

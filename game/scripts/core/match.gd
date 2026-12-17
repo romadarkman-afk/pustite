@@ -606,6 +606,8 @@ func start(cfg: GameConfig, seed_value: int = 0) -> void:
 	if village == null:
 		village = load(DEFAULT_VILLAGE) as VillageDef
 	houses = L.houses(village.houses_key).slice(0, config.shelters)
+	for i in mini(village.shelters.size(), houses.size()):
+		houses[i] = village.shelter_title(i, houses[i])
 	_deal_roles()
 	tunnel = Vector2i(-1, -1)
 	if houses.size() >= 2:
