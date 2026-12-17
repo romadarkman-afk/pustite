@@ -27,7 +27,6 @@ uniform vec4 foot_travel = vec4(0.0);                     // сдвиг подо
 uniform float rig_gait = 1.0;                            // 0 у покадровой боковой походки
 uniform bool protect_profile = false;
 uniform vec2 wrist_at = vec2(16.0, -40.0);
-uniform vec2 wrist_travel = vec2(0.0);                    // движение рабочей кисти в пикселях спрайта
 uniform vec2 shoulder_at = vec2(0.0);
 uniform float arm_rotation = 0.0;
 
@@ -85,8 +84,6 @@ void vertex() {
 	neck.x += body_anim.y;
 	p += head * (rot2(p - neck, head_anim.x) - (p - neck) + head_anim.yz);
 	p.y += body_anim.x * (1.0 - smoothstep(anat.x, 1.0, y));
-	vec2 wrist_delta = (VERTEX - wrist_at) / (fig * vec2(0.18, 0.14));
-	p += wrist_travel * exp(-dot(wrist_delta, wrist_delta));
 	vec2 arm = wrist_at - shoulder_at;
 	vec2 from_shoulder = VERTEX - shoulder_at;
 	float along_arm = clamp(dot(from_shoulder, arm) / max(dot(arm, arm), 1.0), 0.0, 1.0);

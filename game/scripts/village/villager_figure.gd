@@ -94,6 +94,8 @@ var _rig_face := 0.0
 var _rig_chest := Vector2.ZERO         ## на сколько сдвинулась грудь: значок едет вместе с ней
 var _rig_body_motion := Vector4.ZERO
 var _active_wrist_uv := Vector2(0.88, 0.5)
+var _render_arm_angle := 0.0
+var _gait_mix := 0.0
 var _rig_grip := Vector2.ZERO
 var _lamp_grip := Vector2.ZERO
 var _work_side := 1.0
@@ -1640,6 +1642,7 @@ func _process(delta: float) -> void:
 	var walk_target := 1.0 if state == State.RUN and travelled > 0.0 and not Juice.instant else 0.0
 	_walk_weight = move_toward(_walk_weight, walk_target, delta * (7.5 if walk_target > 0.0 else 5.2))
 	var next_frame := -1
+	var next_mix := 0.0
 	if walk_target > 0.0:
 		var previous_foot := floori(_walk * 2.0)
 		_gait_dir = offset / travelled
@@ -1647,9 +1650,12 @@ func _process(delta: float) -> void:
 		if previous_foot != floori(_walk * 2.0) and get_parent() is Crowd:
 			(get_parent() as Crowd).play_footfall(self)
 		if _has_gait(sprite_id, _view):
-			next_frame = floori(_walk * GAIT_FRAMES)
-	if next_frame != _gait_frame:
+			var frame := _walk * GAIT_FRAMES
+			next_frame = floori(frame)
+			next_mix = smoothstep(0.65, 1.0, frame - next_frame)
+	if next_frame != _gait_frame or not is_equal_approx(next_mix, _gait_mix):
 		_gait_frame = next_frame
+		_gait_mix = next_mix
 		body.queue_redraw()
 	var pose: Dictionary = pose_now()[1]
 	var tilt_target := float(pose.get("lean", 0.0)) * 0.45 + float(pose.get("tilt", 0.0)) * 0.25
@@ -2110,7 +2116,7 @@ func _draw_parcel(h: float, w: float) -> void:
 	var wrist := Vector2(w * (0.08 + swing * 0.11 if side else 0.30), -h * (0.455 + absf(swing) * 0.02))
 	if _parcel_lift >= 0.0:
 		var floor_grip := _parcel_floor_grip(h, w)
-		var held := _posed_wrist(Vector3(_arm_offset.x * _work_side, _arm_offset.y, 0.0))
+		var held := _posed_wrist()
 		wrist = floor_grip if _parcel_lift < 0.42 else held
 	match parcel:
 		JobDef.Kind.WATER:
@@ -2161,7 +2167,13 @@ func _draw_gait_frame(tex: Texture2D, h: float, w: float, alpha: float = 1.0) ->
 	_cast_poly.visible = false
 	_work_item.hide()
 	_grip_overlay.hide()
-	body.draw_texture_rect(tex, Rect2(-w * 0.5, -h, w, h), false, Color(1.0, 1.0, 1.0, alpha))
+	var rect := Rect2(-w * 0.5, -h, w, h)
+	var next := gait_tex(sprite_id, _view, (_gait_frame + 1) % GAIT_FRAMES) if _gait_mix > 0.0 else null
+	if next == null:
+		body.draw_texture_rect(tex, rect, false, Color(1.0, 1.0, 1.0, alpha))
+	else:
+		body.draw_texture_rect(tex, rect, false, Color(1.0, 1.0, 1.0, alpha * (1.0 - _gait_mix)))
+		body.draw_texture_rect(next, rect, false, Color(1.0, 1.0, 1.0, alpha * _gait_mix))
 
 
 ## Фотография стоит на частой сетке: шаг, дыхание, перенос веса и повороты головы считает шейдер (_rig_step даёт ему углы).
@@ -2320,20 +2332,20 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	_wrist_correction = Vector2.ZERO
 	if parcel_reach > 0.0:
 		var floor_grip := _parcel_floor_grip(_rig_dimensions.y, _rig_dimensions.x)
-		_arm_offset = (floor_grip - _posed_wrist(Vector3.ZERO)) * parcel_reach
-	var arm_angle := 0.0
+		_arm_offset = (floor_grip - _posed_wrist(false)) * parcel_reach
 	if working and tool == "axe" and _work_item.texture != null:
-		var wrist := _posed_wrist(FolkMotion.working_hand(tool, _work))
+		var arm := _rig_grip - _arm_shoulder()
+		var wrist := _posed_wrist(false) + arm.rotated(_arm_rotation(_arm_offset)) - arm
 		var local_hit := strike_point() * Vector2(_chop_side * _work_side, 1)
 		var reach := local_hit - wrist
 		var sprite_size := _work_item.texture.get_size()
 		var blade := (Vector2(0.94, 0.24) - Vector2(WORK_PROP_GRIPS["axe"])) * sprite_size
 		var radius := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / sprite_size.y
 		_wrist_correction = (reach - reach.normalized() * radius).limit_length(7.0) * _strike_weight()
-		arm_angle = _arm_rotation(_arm_offset + _wrist_correction)
-		_arm_offset = Vector2.ZERO
-	_rig_mat.set_shader_parameter("wrist_travel", _arm_offset)
-	_rig_mat.set_shader_parameter("arm_rotation", arm_angle)
+	var arm_angle := _arm_rotation(_arm_offset + _wrist_correction)
+	var response := 38.0 if working and tool == "axe" else 16.0
+	_render_arm_angle = lerpf(_render_arm_angle, arm_angle, 1.0 - exp(-response * delta))
+	_rig_mat.set_shader_parameter("arm_rotation", _render_arm_angle)
 	_rig_mat.set_shader_parameter("shoulder_at", _arm_shoulder())
 	var head_turn := clampf(turn + idle_glance, -0.8, 0.8) * _face
 	var head_tilt := head_turn * 0.030 if _view != FolkMotion.View.REAR and walking < 0.1 else 0.0
@@ -2357,7 +2369,7 @@ func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
 
 
 func _draw_fishing_rod() -> void:
-	var hand := _posed_wrist(FolkMotion.working_hand(tool, _work))
+	var hand := _posed_wrist()
 	var height := rendered_height()
 	var water := body.to_local(get_parent().to_global(fishing_water)) if fishing_water.is_finite() else Vector2(32 * _work_side, 0)
 	var cast := water.x - hand.x
@@ -2382,7 +2394,7 @@ func _strike_weight() -> float:
 func _place_items(pose: Dictionary) -> void:
 	if _work_item.visible:
 		var motion := FolkMotion.working_hand(tool, float(pose.get("work", 0.0)))
-		var wrist := _posed_wrist(motion, tool == "axe")
+		var wrist := _posed_wrist()
 		var hip := float(_rig_info_cur.get("hip", 0.53))
 		var ramp := float(_rig_info_cur.get("ramp", 0.04))
 		var upper := 1.0 - smoothstep(hip - ramp, hip + ramp, _active_wrist_uv.y)
@@ -2421,7 +2433,7 @@ func _arm_rotation(travel: Vector2) -> float:
 	return clampf(arm.angle_to(arm + travel), -0.72, 0.72)
 
 
-func _posed_wrist(motion: Vector3, rotate_arm := false) -> Vector2:
+func _posed_wrist(with_arm := true) -> Vector2:
 	var p := _rig_grip
 	var hip := float(_rig_info_cur.get("hip", 0.53))
 	var ramp := float(_rig_info_cur.get("ramp", 0.04))
@@ -2434,11 +2446,10 @@ func _posed_wrist(motion: Vector3, rotate_arm := false) -> Vector2:
 	p.x += _rig_body_motion.y * contact
 	p.y -= _rig_body_motion.z * clampf(1.0 - y / maxf(hip, 0.01), 0.0, 1.0)
 	p.y += _rig_body_motion.x * contact
-	var travel := Vector2(motion.x * _work_side, motion.y) + _wrist_correction
-	if rotate_arm:
+	if with_arm:
 		var arm := _rig_grip - _arm_shoulder()
-		return p + arm.rotated(_arm_rotation(travel)) - arm
-	return p + travel
+		p += arm.rotated(_render_arm_angle) - arm
+	return p
 
 
 func _set_item_geometry(sprite: Sprite2D, at: Vector2, height: float, grip: Vector2, angle: float) -> void:
@@ -2676,7 +2687,7 @@ func _draw_door_rig(tex: Texture2D, h: float, w: float, at: Vector2, rot: float,
 	var shadow_points := _door_base.duplicate()
 	var progress := 1.0 - _knock_t / KNOCK_LEN
 	var delay := 0.035 if door_tell == &"shadow" else 0.005
-	var shadow_motion := sin(maxf(0.0, progress - delay / KNOCK_LEN) * PI) if _knock_t > 0.0 else 0.0
+	var shadow_motion := FolkMotion.knock_pose(maxf(0.0, progress - delay / KNOCK_LEN)).x if _knock_t > 0.0 else 0.0
 	for i in range(points.size()):
 		var from_shoulder := _door_base[i] - shoulder
 		var along := clampf(from_shoulder.dot(arm) / maxf(arm.length_squared(), 1.0), 0.0, 1.0)
@@ -2751,11 +2762,11 @@ func pose_now() -> Array:
 	elif f == "happy" or f == "relieved":
 		pose["tilt"] = -0.03
 	if _knock_t > 0.0:
-		var hit := sin((1.0 - _knock_t / KNOCK_LEN) * PI)
-		pose["knock"] = hit
-		pose["lean"] = float(pose.get("lean", 0.0)) + 0.12 * hit
+		var knock := FolkMotion.knock_pose(1.0 - _knock_t / KNOCK_LEN)
+		pose["knock"] = knock.x
+		pose["lean"] = float(pose.get("lean", 0.0)) + 0.12 * knock.y
 		if sprite_id <= 0:
-			pose["arm_r"] = lerpf(float(pose.get("arm_r", 0.12)), 1.85, hit)
+			pose["arm_r"] = lerpf(float(pose.get("arm_r", 0.12)), 1.85, knock.x)
 	if is_player:
 		pose["lantern_style"] = Cosmetics.lantern(lantern_id)
 	return [f, pose]

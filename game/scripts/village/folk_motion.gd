@@ -49,13 +49,31 @@ static func foot(cycle: float, span: float) -> Vector2:
 const WOOD_IMPACT := 0.88
 
 
+static func knock_pose(phase: float) -> Vector2:
+	var lift := smoothstep(0.0, 0.24, phase) * (1.0 - smoothstep(0.68, 1.0, phase))
+	var tap := smoothstep(0.24, 0.43, phase) * (1.0 - smoothstep(0.45, 0.68, phase))
+	return Vector2(lift * 0.50 + tap * 0.50, tap)
+
+
 static func working_hand(tool: String, phase: float) -> Vector3:
 	var cycle := fposmod(phase, 1.0)
 	var wave := sin(TAU * cycle)
 	match tool:
 		"axe":
-			var arc := smoothstep(0.08, 0.62, cycle) * (1.0 - smoothstep(0.65, WOOD_IMPACT, cycle))
-			return Vector3(9.0 - 7.0 * arc, 3.5 - 17.0 * arc, lerpf(1.69, -0.75, arc))
+			var ready := Vector3(5.0, 1.0, 1.25)
+			var lifted := Vector3(4.0, -8.0, 0.18)
+			var raised := Vector3(-3.0, -16.0, -0.75)
+			var impact := Vector3(10.0, 5.0, 1.69)
+			var recoil := Vector3(8.0, 1.0, 1.48)
+			if cycle < 0.31:
+				return ready.lerp(lifted, smoothstep(0.0, 0.31, cycle))
+			if cycle < 0.63:
+				return lifted.lerp(raised, smoothstep(0.31, 0.63, cycle))
+			if cycle < WOOD_IMPACT:
+				return raised.lerp(impact, smoothstep(0.63, WOOD_IMPACT, cycle))
+			if cycle < 0.94:
+				return impact.lerp(recoil, smoothstep(WOOD_IMPACT, 0.94, cycle))
+			return recoil.lerp(ready, smoothstep(0.94, 1.0, cycle))
 		"bucket":
 			var lift := 0.5 - 0.5 * cos(TAU * cycle)
 			return Vector3(2.0 + 4.0 * lift, 6.0 - 11.0 * lift, -0.18 + 0.38 * lift)
