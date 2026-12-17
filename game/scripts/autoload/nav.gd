@@ -943,7 +943,7 @@ func handle_intent(action: StringName, data: Dictionary, sender: Screen) -> void
 			if sender is DoorScreen:
 				var tell := Game.inspect_visitor(int(data.id))
 				if tell != &"":
-					(sender as DoorScreen).show_inspection(int(data.id), tell)
+					(sender as DoorScreen).show_inspection(int(data.id), tell, true)
 		Intent.CANDLE:
 			if sender is DoorScreen and Game.m != null and Game.m.phase == Match.Phase.DOOR and not (sender as DoorScreen).is_locked():
 				var next: int = {0: 1, 1: -1, -1: 0}.get(Game.m.candle, 0)

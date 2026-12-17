@@ -209,7 +209,7 @@ func _build_host() -> void:
 	var knockers := seat.knockers()
 	var single := knockers.size() == 1
 	var setting: Dictionary = Atmosphere.DOOR_STYLES.get(m.village.ground, Atmosphere.DOOR_STYLES[""])
-	var porch_path := "res://assets/ui/photo_porch_%s.webp" % String(setting.id)
+	var porch_path := Atmosphere.porch_path(setting)
 	var porch := load(porch_path if ResourceLoader.exists(porch_path) else ScenePlayer.PORTRAIT_PLATES.threshold) as Texture2D
 	if not knockers.is_empty():
 		_focused_visitor = knockers[0].id
@@ -838,7 +838,7 @@ func _peep_fx(gid: int) -> void:
 		tw.tween_property(vg, "modulate:a", 1.0, 0.35)
 
 
-func show_inspection(gid: int, tell: StringName) -> void:
+func show_inspection(gid: int, tell: StringName, interactive := false) -> void:
 	if _inspected.has(gid):
 		return
 	var visitor := m.get_villager(gid)
@@ -850,6 +850,7 @@ func show_inspection(gid: int, tell: StringName) -> void:
 	_inspection_left -= 1
 	_focus_visitor(gid)
 	_refresh_visitor_light(gid)
+	var clue := L.fill(SocialContent.door_sign(tell, m.day * 31 + visitor.id * 7), {"who": visitor})
 	var note: Label = _observations.get(gid)
 	if is_instance_valid(note):
 		var identity := visitor
@@ -859,7 +860,8 @@ func show_inspection(gid: int, tell: StringName) -> void:
 					identity = known_person
 					break
 		var known := DiarySheet.facts(m, director, identity)
-		var details := PackedStringArray([L.fill(SocialContent.door_sign(tell, m.day * 31 + identity.id * 7), {"who": identity})])
+		clue = L.fill(SocialContent.door_sign(tell, m.day * 31 + identity.id * 7), {"who": identity})
+		var details := PackedStringArray([clue])
 		var visible_count := 1
 		var note_record := m.door_note_for(visitor)
 		if not note_record.is_empty():
@@ -914,6 +916,20 @@ func show_inspection(gid: int, tell: StringName) -> void:
 			other.text = "%s · %d" % [SocialContent.door_ui("inspect"), _inspection_left]
 			other.disabled = _inspection_left <= 0
 	_lesson_progress(1)
+	if interactive and is_instance_valid(figure):
+		var plate := _portraits[gid].get_node("ThresholdArt") as TextureRect
+		var inspection := DoorInspection.new()
+		add_child(inspection)
+		inspection.show_visitor(figure, plate.texture, Weather.for_match(m, Match.Phase.DOOR),
+			(_name_labels[gid] as Label).text, clue)
+
+
+func handle_back() -> bool:
+	var inspection := get_node_or_null("DoorInspection") as DoorInspection
+	if inspection != null:
+		inspection.back()
+		return true
+	return super.handle_back()
 
 
 static func remembered_story(identity: Villager) -> String:

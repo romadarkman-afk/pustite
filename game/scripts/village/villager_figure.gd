@@ -2050,7 +2050,8 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 	var dx := 0.0
 	var sway := 0.0
 	var sprite_scale := Vector2.ONE
-	body.draw_colored_polygon(_ellipse(Vector2(0, 1.5), Vector2(w * 0.42, 4.5)), Color(0, 0, 0, 0.28))
+	if not door_portrait:
+		body.draw_colored_polygon(_ellipse(Vector2(0, 1.5), Vector2(w * 0.42, 4.5)), Color(0, 0, 0, 0.28))
 	body.draw_set_transform(Vector2(dx + sway, bob), rot, sprite_scale)
 	var turning := not door_portrait and _turn_from_texture != null and _turn_blend < 1.0
 	if turning:

@@ -23,6 +23,7 @@ const SHADOW_PATH := "res://assets/ui/window_shadow.png"   ## картинка �
 ## peep — светлая щель, у которой осмотр через глазок (доля ширины).
 const DOOR_STYLES := {
 	"": {"id": "izba", "candle": Vector2(0.86, 0.66), "shadow_y": 0.50, "peep": 0.50, "tint": Color(1, 1, 1)},
+	"ground_lower_posad": {"id": "izba", "candle": Vector2(0.86, 0.66), "shadow_y": 0.50, "peep": 0.50, "tint": Color(1, 1, 1), "porch": "res://assets/ui/photo_porch_lower_posad.png"},
 	"ground_mill": {"id": "mill", "candle": Vector2(0.84, 0.64), "shadow_y": 0.50, "peep": 0.50, "tint": Color(0.82, 0.91, 1.0)},
 	"ground_monastery": {"id": "cell", "candle": Vector2(0.14, 0.64), "shadow_y": 0.48, "peep": 0.50, "tint": Color(0.98, 0.88, 0.76)},
 	"ground_station": {"id": "wagon", "candle": Vector2(0.86, 0.60), "shadow_y": 0.46, "peep": 0.50, "tint": Color(0.78, 0.84, 0.91)},
@@ -188,13 +189,17 @@ func _load_door_textures() -> void:
 	_door_open.texture = load(String(_door_paths.open)) as Texture2D
 	var style := String(door_style.id) if _door_paths.own else "izba"
 	var openings: Array = DOOR_CUTOUTS[style]
-	var porch := load("res://assets/ui/photo_porch_%s.webp" % String(door_style.id)) as Texture2D
+	var porch := load(porch_path(door_style)) as Texture2D
 	_hinge_material.set_shader_parameter("opening", openings[int(_outer_door)])
 	_hinge_material.set_shader_parameter("shut_art", _door_closed.texture)
 	_hinge_material.set_shader_parameter("from_outside", _outer_door)
 	_hinge_material.set_shader_parameter("room_art", _door_open.texture if _outer_door or porch == null else porch)
 	_hinge_material.set_shader_parameter("room_region", DOOR_INTERIORS[style] if _outer_door else Vector4(0.20, 0.01, 0.60, 0.96))
 	_hinge_material.set_shader_parameter("left_hinge", _outer_door and style == "cell")
+
+
+static func porch_path(style: Dictionary) -> String:
+	return String(style.get("porch", "res://assets/ui/photo_porch_%s.webp" % String(style.id)))
 
 
 func _ensure_door_textures() -> void:

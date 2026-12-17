@@ -326,22 +326,27 @@ jobs:
           path: build/pustite.apk
           retention-days: 30
 
-      # До полной приёмки по умолчанию сохраняется только APK-артефакт.
-      # Latest создаётся ручным запуском с publish_latest=true после закрытия MASTER_TASKS.md.
+      # Обычный push даёт артефакт. Явный коммит выпуска беты публикует её как Latest.
+      # Ручной publish_beta оставлен для отдельного предрелиза.
       # Тег ставится на коммит сборки (--target), а не на голову main.
       - name: Проверить APK из GitHub и опубликовать выбранный релиз
-        if: (github.event_name == 'workflow_dispatch' && (inputs.publish_latest || inputs.publish_beta)) || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-0.71.44')
+        if: (github.event_name == 'workflow_dispatch' && (inputs.publish_latest || inputs.publish_beta)) || (github.event_name == 'push' && github.ref == 'refs/heads/release/android-0.71.44' && startsWith(github.event.head_commit.message, 'Release Pustite beta '))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           COMMIT="$(git rev-parse HEAD)"
           VER=$(grep -oP 'config/version="\K[^"]+' game/project.godot)
-          if [ "${{ inputs.publish_beta }}" = "true" ] || [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ inputs.publish_beta }}" = "true" ]; then
             TAG="beta-$(date +%Y%m%d-%H%M%S)"
             TITLE="v$VER · beta"
             RELEASE_KIND="beta"
             RELEASE_FLAGS=(--prerelease)
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            TAG="beta-$VER"
+            TITLE="v$VER · Тестовая сборка"
+            RELEASE_KIND="latest"
+            RELEASE_FLAGS=()
           else
             TAG="build-$(date +%Y%m%d-%H%M%S)"
             TITLE="v$VER · $TAG"
