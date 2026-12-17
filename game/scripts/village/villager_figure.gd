@@ -35,6 +35,7 @@ const MARK_X := 31.0       ## колонка отметок справа от г
 const MARK_SCALE := 1.0     ## отметки различимы при общем плане
 const S := 0.62            ## масштаб рисунка жителя (Folk) в единицах посёлка
 const FIG_TOP := 88.0      ## высота жителя с шапкой, логических единиц
+const FIELD_FIGURE_SCALE := 1.16
 
 var emotion: String = ""   ## временная эмоция: angry, shocked, happy, suspicious
 var mood: String = ""      ## постоянное состояние (Feelings.main): grief, despair, guilt, fear, rage, exhaustion, hope
@@ -595,7 +596,7 @@ func _active_texture() -> Texture2D:
 
 
 func _sprite_height(tex: Texture2D) -> float:
-	var height := FIG_TOP * (look.height if look != null else 1.0) * 0.97
+	var height := _figure_height() * 0.97
 	if is_player and HERO_LANTERN.has(sprite_id) and hero_hat_id != "own":
 		if tex.resource_path.begins_with(FIELD_SPRITES):
 			# Поворотные спрайты собраны с отдельным запасом над головой.
@@ -605,6 +606,11 @@ func _sprite_height(tex: Texture2D) -> float:
 		elif tex != folk_tex(sprite_id):
 			height *= float(tex.get_height()) / float(folk_tex(sprite_id).get_height())
 	return height
+
+
+func _figure_height() -> float:
+	var map_scale := 1.0 if door_portrait else FIELD_FIGURE_SCALE
+	return FIG_TOP * (look.height if look != null else 1.0) * map_scale
 
 
 static var _lantern_rects: Dictionary = {}
@@ -1059,7 +1065,7 @@ func body_rect_local() -> Rect2:
 func rendered_height() -> float:
 	if _rig_live:
 		return maxf(_rig_dimensions.y, 1.0)
-	return FIG_TOP * (look.height if look != null else 1.0)
+	return _figure_height()
 
 
 func has_marks() -> bool:
@@ -2134,7 +2140,7 @@ static func _is_realistic_sprite(tex: Texture2D) -> bool:
 ## накладывается отдельной областью исходного спрайта, без деформации всей фигуры.
 func _draw_hat_gait_frame(gait: Texture2D, costume: Texture2D, h: float, w: float, alpha: float = 1.0) -> void:
 	# Запас под шапку относится только к головному убору.
-	var frame_height := FIG_TOP * (look.height if look != null else 1.0) * 0.97
+	var frame_height := _figure_height() * 0.97
 	_draw_gait_frame(gait, frame_height, frame_height * gait.get_width() / gait.get_height(), alpha)
 	if costume == null:
 		return
@@ -2315,6 +2321,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	if parcel_reach > 0.0:
 		var floor_grip := _parcel_floor_grip(_rig_dimensions.y, _rig_dimensions.x)
 		_arm_offset = (floor_grip - _posed_wrist(Vector3.ZERO)) * parcel_reach
+	var arm_angle := 0.0
 	if working and tool == "axe" and _work_item.texture != null:
 		var wrist := _posed_wrist(FolkMotion.working_hand(tool, _work))
 		var local_hit := strike_point() * Vector2(_chop_side * _work_side, 1)
@@ -2323,11 +2330,15 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 		var blade := (Vector2(0.94, 0.24) - Vector2(WORK_PROP_GRIPS["axe"])) * sprite_size
 		var radius := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / sprite_size.y
 		_wrist_correction = (reach - reach.normalized() * radius).limit_length(7.0) * _strike_weight()
-		_arm_offset += _wrist_correction
+		arm_angle = _arm_rotation(_arm_offset + _wrist_correction)
+		_arm_offset = Vector2.ZERO
 	_rig_mat.set_shader_parameter("wrist_travel", _arm_offset)
+	_rig_mat.set_shader_parameter("arm_rotation", arm_angle)
+	_rig_mat.set_shader_parameter("shoulder_at", _arm_shoulder())
 	var head_turn := clampf(turn + idle_glance, -0.8, 0.8) * _face
 	var head_tilt := head_turn * 0.030 if _view != FolkMotion.View.REAR and walking < 0.1 else 0.0
-	_rig_mat.set_shader_parameter("head_anim", Vector4(head_tilt, head_turn * 4.0, 0.0, 0.0))
+	var head_motion := Vector4(head_tilt, 0.0, 0.0, 0.0)
+	_rig_mat.set_shader_parameter("head_anim", Vector4.ZERO if _knock_t > 0.0 else head_motion)
 	if _face != _rig_face:
 		_rig_face = _face
 		if not door_portrait:
@@ -2371,7 +2382,7 @@ func _strike_weight() -> float:
 func _place_items(pose: Dictionary) -> void:
 	if _work_item.visible:
 		var motion := FolkMotion.working_hand(tool, float(pose.get("work", 0.0)))
-		var wrist := _posed_wrist(motion)
+		var wrist := _posed_wrist(motion, tool == "axe")
 		var hip := float(_rig_info_cur.get("hip", 0.53))
 		var ramp := float(_rig_info_cur.get("ramp", 0.04))
 		var upper := 1.0 - smoothstep(hip - ramp, hip + ramp, _active_wrist_uv.y)
@@ -2401,7 +2412,16 @@ func _place_items(pose: Dictionary) -> void:
 
 ## Повторяет преобразование кисти из figure_weather.gdshader в точке крепления реквизита.
 ## Предмет следует за наклоном корпуса и рабочей рукой, не деформируя собственную текстуру.
-func _posed_wrist(motion: Vector3) -> Vector2:
+func _arm_shoulder() -> Vector2:
+	return Vector2(_rig_grip.x * 0.52, minf(-_rig_dimensions.y * 0.70, _rig_grip.y - _rig_dimensions.y * 0.09))
+
+
+func _arm_rotation(travel: Vector2) -> float:
+	var arm := _rig_grip - _arm_shoulder()
+	return clampf(arm.angle_to(arm + travel), -0.72, 0.72)
+
+
+func _posed_wrist(motion: Vector3, rotate_arm := false) -> Vector2:
 	var p := _rig_grip
 	var hip := float(_rig_info_cur.get("hip", 0.53))
 	var ramp := float(_rig_info_cur.get("ramp", 0.04))
@@ -2414,8 +2434,11 @@ func _posed_wrist(motion: Vector3) -> Vector2:
 	p.x += _rig_body_motion.y * contact
 	p.y -= _rig_body_motion.z * clampf(1.0 - y / maxf(hip, 0.01), 0.0, 1.0)
 	p.y += _rig_body_motion.x * contact
-	p += Vector2(motion.x * _work_side, motion.y)
-	return p + _wrist_correction
+	var travel := Vector2(motion.x * _work_side, motion.y) + _wrist_correction
+	if rotate_arm:
+		var arm := _rig_grip - _arm_shoulder()
+		return p + arm.rotated(_arm_rotation(travel)) - arm
+	return p + travel
 
 
 func _set_item_geometry(sprite: Sprite2D, at: Vector2, height: float, grip: Vector2, angle: float) -> void:
@@ -2647,14 +2670,20 @@ func _draw_door_rig(tex: Texture2D, h: float, w: float, at: Vector2, rot: float,
 		_rig_live = true
 		_refresh_fx()
 		_push_rig_anatomy(h, w)
+	var shoulder := _arm_shoulder()
+	var arm := _rig_grip - shoulder
 	var points := _door_base.duplicate()
 	var shadow_points := _door_base.duplicate()
 	var progress := 1.0 - _knock_t / KNOCK_LEN
 	var delay := 0.035 if door_tell == &"shadow" else 0.005
 	var shadow_motion := sin(maxf(0.0, progress - delay / KNOCK_LEN) * PI) if _knock_t > 0.0 else 0.0
 	for i in range(points.size()):
-		points[i] += Vector2(5.0, -2.3) * motion * _door_weights[i]
-		shadow_points[i] += Vector2(5.0, -2.3) * shadow_motion * _door_weights[i]
+		var from_shoulder := _door_base[i] - shoulder
+		var along := clampf(from_shoulder.dot(arm) / maxf(arm.length_squared(), 1.0), 0.0, 1.0)
+		var across := (from_shoulder - arm * along).length()
+		var influence := smoothstep(0.0, 0.27, along) * (1.0 - smoothstep(w * 0.07, w * 0.16, across))
+		points[i] = shoulder + from_shoulder.rotated(-0.27 * motion * influence)
+		shadow_points[i] = shoulder + from_shoulder.rotated(-0.27 * shadow_motion * influence)
 	_door_rig.polygon = points
 	_door_shadow.polygon = shadow_points
 	_door_rig.position = at

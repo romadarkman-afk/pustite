@@ -28,6 +28,8 @@ uniform float rig_gait = 1.0;                            // 0 у покадро�
 uniform bool protect_profile = false;
 uniform vec2 wrist_at = vec2(16.0, -40.0);
 uniform vec2 wrist_travel = vec2(0.0);                    // движение рабочей кисти в пикселях спрайта
+uniform vec2 shoulder_at = vec2(0.0);
+uniform float arm_rotation = 0.0;
 
 vec2 rot2(vec2 v, float a) {
 	float c = cos(a);
@@ -75,7 +77,7 @@ void vertex() {
 	// таз уходит вбок над опорной ногой, стопы остаются на земле
 	p.x += body_anim.y * (1.0 - smoothstep(anat.x, 1.0, y));
 	// на вдохе грудь и плечи поднимаются, к поясу всё меньше
-	p.y -= body_anim.z * clamp(1.0 - y / max(anat.x, 0.01), 0.0, 1.0);
+	p.y -= body_anim.z * clamp(1.0 - max(y, anat.z) / max(anat.x, 0.01), 0.0, 1.0);
 	// голова поворачивается и сдвигается вокруг шеи
 	float head = 1.0 - smoothstep(anat.z - 0.025, anat.z + 0.02, y);
 	vec2 neck = vec2(anat.w * fig.x, (anat.z - 1.0) * fig.y);
@@ -85,6 +87,12 @@ void vertex() {
 	p.y += body_anim.x * (1.0 - smoothstep(anat.x, 1.0, y));
 	vec2 wrist_delta = (VERTEX - wrist_at) / (fig * vec2(0.18, 0.14));
 	p += wrist_travel * exp(-dot(wrist_delta, wrist_delta));
+	vec2 arm = wrist_at - shoulder_at;
+	vec2 from_shoulder = VERTEX - shoulder_at;
+	float along_arm = clamp(dot(from_shoulder, arm) / max(dot(arm, arm), 1.0), 0.0, 1.0);
+	float across_arm = length(from_shoulder - arm * along_arm);
+	float arm_weight = smoothstep(0.0, 0.27, along_arm) * (1.0 - smoothstep(fig.x * 0.07, fig.x * 0.16, across_arm));
+	p += rot2(from_shoulder, arm_rotation * arm_weight) - from_shoulder;
 	VERTEX = p;
 }
 
