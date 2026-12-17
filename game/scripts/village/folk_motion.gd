@@ -55,6 +55,13 @@ static func knock_pose(phase: float) -> Vector2:
 	return Vector2(lift * 0.50 + tap * 0.50, tap)
 
 
+static func fishing_pose(phase: float) -> Vector2:
+	var cycle := fposmod(phase, 1.0)
+	var windup := smoothstep(0.0, 0.17, cycle) * (1.0 - smoothstep(0.17, 0.32, cycle))
+	var cast := smoothstep(0.17, 0.32, cycle) * (1.0 - smoothstep(0.66, 0.91, cycle))
+	return Vector2(windup, cast)
+
+
 static func working_hand(tool: String, phase: float) -> Vector3:
 	var cycle := fposmod(phase, 1.0)
 	var wave := sin(TAU * cycle)
@@ -81,7 +88,8 @@ static func working_hand(tool: String, phase: float) -> Vector3:
 			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
 			return Vector3(4.0 + 6.0 * pour, -4.0 - 3.0 * pour, pour * 0.88)
 		"oar":
-			return Vector3(3.0 + 2.0 * wave, -6.0 - 4.5 * cos(TAU * cycle), 0.22 - 0.33 * wave)
+			var fishing := fishing_pose(cycle)
+			return Vector3(2.0 - 5.0 * fishing.x + 6.0 * fishing.y, -3.0 - 9.0 * fishing.x - 4.0 * fishing.y, 0.0)
 		"chalk":
 			return Vector3(5.0 + 1.4 * wave, -7.0 - 2.3 * cos(TAU * 2.0 * cycle), -0.27 + wave * 0.51)
 	return Vector3.ZERO
@@ -103,7 +111,8 @@ static func working_body(tool: String, phase: float) -> Vector3:
 			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
 			return Vector3(4.0 * pour, 1.8 * pour, 0.13 * pour)
 		"oar":
-			return Vector3(2.5 * wave, 0.8 * absf(wave), 0.045 * wave)
+			var fishing := fishing_pose(cycle)
+			return Vector3(-2.0 * fishing.x + 2.5 * fishing.y, 0.8 * fishing.y, -0.06 * fishing.x + 0.075 * fishing.y)
 		"chalk":
 			return Vector3(1.7 * wave, 0.0, 0.06 + 0.02 * wave)
 	return Vector3.ZERO

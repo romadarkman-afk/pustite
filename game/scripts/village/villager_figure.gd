@@ -66,6 +66,8 @@ var _route_active := false
 var _last_position := Vector2.INF
 var _render_tilt := 0.0
 var _turn_from_texture: Texture2D
+var _turn_profile: Texture2D
+var _stop_pose := 0.0
 var _turn_from_face := 1.0
 var _turn_blend := 1.0
 var _tap_glow := 0.0
@@ -157,7 +159,7 @@ const FIELD_SPRITES := FOLK_REALISTIC_DIR + "field/"
 const ITEM_SPRITES := FOLK_REALISTIC_DIR + "items/"
 const GAIT_SPRITES := FOLK_REALISTIC_DIR + "gait/"
 const GAIT_FRAMES := 8
-const TURN_BLEND_SECONDS := 0.15
+const TURN_BLEND_SECONDS := 0.22
 const VIEW_SUFFIX := ["front", "side", "rear"]
 const FOLK_FEMALE: PackedInt32Array = [1, 3, 6, 9, 10, 11, 12]
 const FOLK_MALE: PackedInt32Array = [2, 4, 5, 7, 8, 13, 14, 15, 16]
@@ -1241,7 +1243,7 @@ func _handle_parcel(kind: JobDef.Kind, from: float, to: float, finished: Callabl
 	_parcel_lift = from
 	_route_active = true
 	_tw = create_tween()
-	_tw.tween_property(self, "_parcel_lift", to, PARCEL_HANDLING_TIME)
+	_tw.tween_property(self, "_parcel_lift", to, PARCEL_HANDLING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tw.tween_callback(func() -> void:
 		_tw = null
 		_parcel_lift = -1.0
@@ -1344,6 +1346,7 @@ func _face_route(offset: Vector2) -> void:
 		return
 	var previous_texture := _active_texture()
 	var previous_face := _face
+	var previous_view := _view
 	_view = new_view
 	_face = side
 	body.scale = Vector2(_face, 1.0)
@@ -1352,6 +1355,11 @@ func _face_route(offset: Vector2) -> void:
 	var image_changed := previous_texture != next_texture or previous_face != side
 	if previous_texture != null and image_changed and _is_realistic_sprite(previous_texture) and _is_realistic_sprite(next_texture):
 		_turn_from_texture = previous_texture
+		_turn_profile = null
+		if previous_view != FolkMotion.View.SIDE and new_view != FolkMotion.View.SIDE:
+			var profile := directional_tex(sprite_id, FolkMotion.View.SIDE, hero_hat_id)
+			if profile != previous_texture and profile != next_texture and _is_realistic_sprite(profile):
+				_turn_profile = profile
 		_turn_from_face = previous_face
 		_turn_blend = 0.0
 	else:
@@ -1600,6 +1608,8 @@ func restore_alive(target: Vector2) -> void:
 
 
 func _settle_idle() -> void:
+	if state == State.RUN and _walk_weight > 0.12:
+		_stop_pose = _walk_weight
 	state = State.IDLE
 	body.position = Vector2.ZERO
 	body.scale = Vector2(_face, 1.0)
@@ -1658,6 +1668,7 @@ func _process(delta: float) -> void:
 		_gait_mix = next_mix
 		body.queue_redraw()
 	var pose: Dictionary = pose_now()[1]
+	_stop_pose = move_toward(_stop_pose, 0.0, delta * 4.5)
 	var tilt_target := float(pose.get("lean", 0.0)) * 0.45 + float(pose.get("tilt", 0.0)) * 0.25
 	var tilt_before := _render_tilt
 	_render_tilt = lerpf(_render_tilt, tilt_target, 1.0 - exp(-9.0 * delta))
@@ -2070,9 +2081,16 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 		var from_h := _sprite_height(_turn_from_texture)
 		var from_w := from_h * float(_turn_from_texture.get_width()) / float(_turn_from_texture.get_height())
 		body.draw_set_transform(Vector2.ZERO, rot, Vector2(_turn_from_face / _face, 1.0))
+		var outgoing := 1.0 - smoothstep(0.0, 0.56 if _turn_profile != null else 1.0, _turn_blend)
 		body.draw_texture_rect(_turn_from_texture, Rect2(-from_w * 0.5, -from_h, from_w, from_h), false,
-			Color(1.0, 1.0, 1.0, 1.0 - _turn_blend))
+			Color(1.0, 1.0, 1.0, outgoing))
 		body.draw_set_transform(Vector2(dx + sway, bob), rot, sprite_scale)
+		if _turn_profile != null:
+			var profile_h := _sprite_height(_turn_profile)
+			var profile_w := profile_h * float(_turn_profile.get_width()) / _turn_profile.get_height()
+			var profile_alpha := smoothstep(0.0, 0.52, _turn_blend) * (1.0 - smoothstep(0.53, 1.0, _turn_blend))
+			body.draw_texture_rect(_turn_profile, Rect2(-profile_w * 0.5, -profile_h, profile_w, profile_h), false,
+				Color(1.0, 1.0, 1.0, profile_alpha))
 	if door_portrait:
 		_draw_door_rig(tex, h, w, Vector2(dx + sway, bob), rot, sprite_scale, knock_motion)
 		var exhale := pow(maxf(0.0, sin(_t * 1.9 + _phase)), 3.0)
@@ -2083,7 +2101,7 @@ func _draw_sprite(face: String, pose: Dictionary) -> void:
 	else:
 		if state == State.RUN and _gait_frame >= 0 and _has_gait(sprite_id, _view):
 			var gait := gait_tex(sprite_id, _view, _gait_frame)
-			var alpha := _turn_blend if turning else 1.0
+			var alpha := _turn_incoming_alpha()
 			if gait != null and hero_hat_id != "own":
 				_draw_hat_gait_frame(gait, tex, h, w, alpha)
 			elif gait != null:
@@ -2117,7 +2135,9 @@ func _draw_parcel(h: float, w: float) -> void:
 	if _parcel_lift >= 0.0:
 		var floor_grip := _parcel_floor_grip(h, w)
 		var held := _posed_wrist()
-		wrist = floor_grip if _parcel_lift < 0.42 else held
+		var in_hand := smoothstep(0.33, 0.56, _parcel_lift)
+		var at_carry := smoothstep(0.72, 1.0, _parcel_lift)
+		wrist = floor_grip.lerp(held.lerp(wrist, at_carry), in_hand)
 	match parcel:
 		JobDef.Kind.WATER:
 			var bucket := item_texture("tool", "bucket")
@@ -2187,11 +2207,17 @@ func _draw_realistic_sprite(tex: Texture2D, h: float, w: float, _pose: Dictionar
 	_door_rig.rotation = 0.0
 	_door_rig.scale = Vector2.ONE
 	_door_rig.visible = true
-	_door_rig.modulate.a = _turn_blend if _turn_from_texture != null else 1.0
+	_door_rig.modulate.a = _turn_incoming_alpha()
 	_door_shadow.visible = false
 	_place_cast_shadow_rig()
 	if _turn_from_texture != null:
-		_cast_poly.modulate.a = cast_alpha * _turn_blend
+		_cast_poly.modulate.a = cast_alpha * _turn_incoming_alpha()
+
+
+func _turn_incoming_alpha() -> float:
+	if _turn_from_texture == null:
+		return 1.0
+	return smoothstep(0.44 if _turn_profile != null else 0.0, 1.0, _turn_blend)
 
 
 ## Размеры и суставы этой картинки для шейдера: пояс, шея, ось ног, начало стопы.
@@ -2234,6 +2260,9 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	var sway := REAL_SWAY * (0.55 + 0.45 * legs_k) * cos(phase) * walking + sin(_t * 0.43 + _phase * 1.7) * 0.7 * idle
 	var breath := (0.5 + 0.5 * sin(_t * 1.7 + _phase)) * (0.85 * idle + 0.35 * walking)
 	var bend := _render_tilt * 1.6 + REAL_LEAN * walking + 0.004 * sin(_t * 1.7 + _phase)
+	var settle := sin(_stop_pose * PI)
+	drop += settle * 1.4
+	bend += settle * 0.045 * _face
 	var calm := state == State.IDLE and walking < 0.05 and not working and fidget == ""
 	var idle_glance := 0.0
 	# взгляд в сторону и переступ с ноги на ногу: у каждого свои срок и сторона
@@ -2320,7 +2349,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 				sway += 0.3 * sin(_t * 5.0 + _phase) * env
 	var parcel_reach := 0.0
 	if _parcel_lift >= 0.0:
-		parcel_reach = smoothstep(0.0, 0.42, _parcel_lift) * (1.0 - smoothstep(0.42, 0.98, _parcel_lift))
+		parcel_reach = smoothstep(0.0, 0.34, _parcel_lift) * (1.0 - smoothstep(0.49, 1.0, _parcel_lift))
 		bend += 0.29 * parcel_reach
 		drop += _rig_dimensions.y * 0.10 * parcel_reach
 	var chest_dist := (float(info.get("hip", 0.55)) - 0.32) * _rig_dimensions.y
@@ -2374,16 +2403,17 @@ func _draw_fishing_rod() -> void:
 	var water := body.to_local(get_parent().to_global(fishing_water)) if fishing_water.is_finite() else Vector2(32 * _work_side, 0)
 	var cast := water.x - hand.x
 	var direction := signf(cast) if absf(cast) > 2 else _work_side
-	var lift := sin(_work * TAU)
-	var tip := hand + Vector2(direction * height * 0.63, -height * (0.50 + 0.12 * lift))
+	var fishing := FolkMotion.fishing_pose(_work)
+	var rod_angle := 0.88 + 0.57 * fishing.x - 0.58 * fishing.y
+	var tip := hand + Vector2(direction * cos(rod_angle), -sin(rod_angle)) * height * 0.82
 	var handle := hand - (tip - hand).normalized() * 8.0
-	var curve := hand.lerp(tip, 0.60) - Vector2(0, 3.5 + 2.5 * lift)
+	var curve := hand.lerp(tip, 0.60) - Vector2(0, 2.0 + 2.5 * fishing.y)
 	_fishing_rod.draw_polyline(PackedVector2Array([handle, hand, curve, tip]), Color("30261c"), 2.4, true)
 	_fishing_rod.draw_polyline(PackedVector2Array([handle - Vector2(0, 0.5), hand - Vector2(0, 0.5), curve, tip]), Color("a88553"), 1.0, true)
 	if not fishing_water.is_finite():
 		return
-	var float_top := water + Vector2(0, -2.0)
-	var slack := (tip + float_top) * 0.5 + Vector2(direction * 3.0 * lift, 1.9)
+	var float_top := tip.lerp(water + Vector2(0, -2.0), smoothstep(0.18, 0.43, fishing.y))
+	var slack := (tip + float_top) * 0.5 + Vector2(direction * 3.0 * fishing.y, 1.9 * fishing.y)
 	_fishing_rod.draw_polyline(PackedVector2Array([tip, slack, float_top]), Color(0.91, 0.86, 0.76, 0.69), 0.8, true)
 
 
