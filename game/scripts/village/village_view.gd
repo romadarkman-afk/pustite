@@ -1408,6 +1408,8 @@ func _flip(h: HouseDef) -> bool:
 		return h.pos.x > def.square_center.x + 80.0
 	if h.art.begins_with("posad_"):
 		return false
+	if h.art == "mill_yard_miller_house":
+		return true
 	if h.art.begins_with("rail_"):
 		return h.art == "rail_goods_shed" or h.art == "rail_workshop" or h.art == "rail_lineman"
 	return h.pos.x < def.square_center.x - 20.0 or h.kind == HouseDef.Kind.GARAGE
