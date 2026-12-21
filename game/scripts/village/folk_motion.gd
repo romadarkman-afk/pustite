@@ -4,11 +4,11 @@ extends RefCounted
 
 enum View { FRONT, SIDE, REAR }
 
-const WALK_CYCLE := 46.0
+const WALK_CYCLE := 51.0
 const RUN_CADENCE := 2.65
 const MAX_CYCLE_DISTANCE := 64.0
 const MAX_TRAVEL_SPEED := 110.0
-const TURN_SETTLE_SECONDS := 0.12
+const TURN_LOOK_SECONDS := 0.12
 
 
 static func view_for(direction: Vector2, previous: View) -> View:
@@ -69,9 +69,9 @@ static func working_hand(tool: String, phase: float) -> Vector3:
 		"axe":
 			var ready := Vector3(5.0, 1.0, 1.25)
 			var lifted := Vector3(4.0, -8.0, 0.18)
-			var raised := Vector3(-3.0, -16.0, -0.75)
-			var impact := Vector3(10.0, 5.0, 1.69)
-			var recoil := Vector3(8.0, 1.0, 1.48)
+			var raised := Vector3(12.0, -27.0, -1.14)
+			var impact := Vector3(16.0, 8.0, 1.20)
+			var recoil := Vector3(12.0, 6.0, 1.43)
 			if cycle < 0.31:
 				return ready.lerp(lifted, smoothstep(0.0, 0.31, cycle))
 			if cycle < 0.63:
@@ -103,7 +103,7 @@ static func working_body(tool: String, phase: float) -> Vector3:
 		"axe":
 			var load := smoothstep(0.0, 0.54, cycle) * (1.0 - smoothstep(0.64, 0.9, cycle))
 			var impact := exp(-pow((cycle - WOOD_IMPACT) / 0.035, 2.0))
-			return Vector3(-5.5 * load + 5.2 * impact, 2.8 * impact, 0.14 * load - 0.07 * impact)
+			return Vector3(-4.2 * load + 5.7 * impact, 3.8 * impact, -0.13 * load + 0.19 * impact)
 		"bucket":
 			var lower := 0.5 - 0.5 * cos(TAU * cycle)
 			return Vector3(3.2 * wave, 4.5 * lower, 0.16 * lower)

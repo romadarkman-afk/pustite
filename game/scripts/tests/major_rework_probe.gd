@@ -57,6 +57,8 @@ func run() -> void:
 		await chapter_structure_probe(args[-1])
 	elif args.has("winter-buildings"):
 		await winter_buildings_probe(args[-1])
+	elif args.has("solo-refresh"):
+		await solo_refresh_probe(args[-1])
 	elif args.has("pending-questions"):
 		pending_question_probe()
 	elif args.has("work-sounds"):
@@ -430,6 +432,105 @@ func start_day(chapter: String) -> void:
 		"chapter map and resident cast are synced to the current match")
 	Game.hold(&"qa_day")
 	await wait_frames(14)
+
+
+func solo_refresh_probe(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	Save.solo_last_map = ""
+	var progress := Save.campaign_stars.duplicate()
+	Weather.enabled = true
+	Weather.forced_season = Weather.Season.WINTER
+	for map_id: String in ["mill", "monastery", "station", "default"]:
+		Nav.show_menu()
+		await wait_frames(5)
+		Nav.handle_intent(Intent.START_SOLO, {}, Nav.host.current)
+		await wait_frames(16)
+		if Game.m != null and Game.m.phase == Match.Phase.PROLOGUE:
+			Game.proceed()
+			await wait_frames(16)
+		expect(Game.m != null and Game.m.phase == Match.Phase.DAY and Game.chapter.is_empty(),
+			"new bot match opens the field without entering the campaign")
+		if Game.m == null:
+			return
+		Game.hold(&"qa_solo_refresh")
+		var view := Nav.village
+		var art := ["mill_yard_watermill", "cathedral_burning_snow", "rail_terminal_snow", "winter_yard_home"]
+		expect(view.def.shelters[0].art == art[Campaign.SOLO_MAP_IDS.find(map_id)],
+			map_id + " shows the new art in a bot match")
+		expect(Save.solo_last_map == map_id and Save.campaign_stars == progress,
+			map_id + " rotates without changing campaign progress")
+		if map_id == "station":
+			expect((view.ground_texture().resource_path).ends_with("ground_rail_platform.jpg"),
+				"solo station uses the platform background")
+		if map_id in ["monastery", "station"]:
+			expect(int(view.weather_state.get("precip", 0)) == Weather.Precip.SNOW,
+				map_id + " uses its snow profile")
+		view.follow = null
+		view.frame_to(view._field, view._vp_w, 0.0)
+		await photograph(dir, "bots-" + map_id)
+		var scenery := view.def.presentation_id
+		Game._write_day_checkpoint()
+		Game.abandon(true)
+		expect(Game.resume_day_checkpoint(), map_id + " checkpoint resumes")
+		await wait_frames(10)
+		expect(Game.m != null and Game.chapter.is_empty() and Nav.village.def.presentation_id == scenery
+			and Nav.village.def.shelters[0].art == art[Campaign.SOLO_MAP_IDS.find(map_id)],
+			map_id + " resumes with the same map and facades")
+		if map_id == "mill" and Game.m != null:
+			await solo_wood_probe(dir)
+	Weather.forced_season = -1
+
+
+func solo_wood_probe(dir: String) -> void:
+	var view := Nav.village
+	var player: VillagerFigure = view.crowd.figures[0]
+	var wood := Game.m.job_index(&"wood")
+	if wood < 0:
+		expect(false, "solo mill has a woodcutting job")
+		return
+	Game.hold(&"qa_solo_refresh")
+	Juice.instant = false
+	view.follow = null
+	view.frame_to(view._field, view._vp_w, 0.0, 1.65, Game.m.jobs[wood].pos.x)
+	Nav.go_work(wood)
+	var speed := player._route_speed
+	expect(speed >= 90.0, "walk to wood uses the faster field pace")
+	print("SOLO_WALK speed=%.1f" % speed)
+	var film := OS.get_cmdline_user_args().has("solo-film")
+	var walk_frames := 0
+	while not player.working and walk_frames < 390:
+		if film and walk_frames % 2 == 0:
+			await photograph(dir, "film-%03d" % floori(float(walk_frames) / 2.0))
+		await wait_frames(1)
+		walk_frames += 1
+	expect(player.working and player.tool == "axe", "the normal wood command arrives and starts chopping")
+	if not player.working:
+		Juice.instant = true
+		return
+	if film:
+		for frame in range(ceili(float(walk_frames) / 2.0), ceili(float(walk_frames) / 2.0) + 32):
+			await photograph(dir, "film-%03d" % frame)
+			await wait_frames(1)
+	for side: float in [-1.0, 1.0]:
+		player._chop_side = side
+		for pose: float in [0.20, 0.59, 0.74, FolkMotion.WOOD_IMPACT, 0.96]:
+			player._work = pose
+			player._rig_step(1.0 / 60.0, player.pose_now()[1])
+			player._place_items(player.pose_now()[1])
+			if is_equal_approx(pose, FolkMotion.WOOD_IMPACT):
+				var axe := player._work_item
+				var edge_uv := VillagerFigure.AXE_EDGE
+				if axe.flip_h:
+					edge_uv.x = 1.0 - edge_uv.x
+				var edge := axe.to_global((edge_uv - Vector2(0.5, 0.5)) * axe.texture.get_size() + axe.offset)
+				var error := player.to_local(edge).distance_to(player.strike_point())
+				print("SOLO_AXE side=%.0f contact_error=%.2f" % [side, error])
+				expect(error <= 2.0, "axe reaches the log on either side")
+			player.set_process(false)
+			player.queue_redraw()
+			await photograph(dir, "wood-%d-%03d" % [int(side), roundi(pose * 100)])
+			player.set_process(true)
+	Juice.instant = true
 
 
 ## Реальные главы, оба освещения, материал снега и подходы к откалиброванным входам.

@@ -23,6 +23,7 @@ extends Resource
 @export var color_grade: Color = Color.WHITE ## лёгкая цветовая температура локации
 @export var well_sprite: bool = true          ## колодец картинкой поверх земли; false — он уже нарисован на земле
 @export var houses_key: String = "houses"     ## названия убежищ в файле языка
+var solo_scenery: String = ""                 ## глава, из которой взято оформление свободной карты
 @export var presentation_id: String = ""      ## id локации кампании для проверки
 @export var lamp_color: Color = Color(1.0, 0.74, 0.42, 1.0)
 @export var fences: PackedVector2Array = PackedVector2Array([Vector2(14, 560), Vector2(604, 560)])

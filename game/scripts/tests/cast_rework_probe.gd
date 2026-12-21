@@ -351,13 +351,13 @@ func _resident_cases(view: VillageView, origin: Vector2, route_filter: String = 
 		var gait_seen := {}
 		var time := 0.0
 		var captures := 0
-		var starting_view := bot._view
+		var route_speed := bot._route_speed
+		var arrival_time := -1.0
 		var anticipation_seen := false
 		var turn_blend_frames := 0
 		var sample_start_usec := Time.get_ticks_usec()
 		var route_time := FolkMotion.route_duration(bot._path_length(path), float(test[2]))
-		var turn_budget := FolkMotion.TURN_SETTLE_SECONDS * float(path.size())
-		var sample_deadline := route_time + turn_budget + 0.30
+		var sample_deadline := route_time + 0.30
 		prior = start
 		while time < sample_deadline:
 			await get_tree().process_frame
@@ -366,8 +366,10 @@ func _resident_cases(view: VillageView, origin: Vector2, route_filter: String = 
 				turn_blend_frames += 1
 			var displacement := bot.position - prior
 			prior = bot.position
-			if bot._view == starting_view and absf(bot.turn) >= 0.45:
+			if displacement.length_squared() > 0.04 and absf(bot.turn) >= 0.45:
 				anticipation_seen = true
+			if arrival_time < 0.0 and not bot._route_active:
+				arrival_time = time
 			if displacement.length_squared() > 0.04:
 				if view_order.is_empty() or view_order[-1] != bot._view:
 					view_order.append(bot._view)
@@ -380,7 +382,7 @@ func _resident_cases(view: VillageView, origin: Vector2, route_filter: String = 
 				await _resident_screen(bot, title + "-%d" % captures)
 				captures += 1
 		_check(bot.position.distance_to(path[-1]) < 0.4 and bot.state == VillagerFigure.State.IDLE, title + " stops on target")
-		_check(bot._route_speed > 0.0 and bot._route_speed <= FolkMotion.MAX_TRAVEL_SPEED + 0.1,
+		_check(route_speed > 0.0 and route_speed <= FolkMotion.MAX_TRAVEL_SPEED + 0.1,
 			title + " route speed stays within the scene scale")
 		if title.contains("-beret-"):
 			_check(gait_seen.is_empty(), title + " draws the whole costume without mesh deformation")
@@ -396,14 +398,15 @@ func _resident_cases(view: VillageView, origin: Vector2, route_filter: String = 
 				title + " displays all eight guest gait frames")
 		else:
 			_check(gait_seen.size() >= 4, title + " renders its expected gait")
-		print("RESIDENT ", title, " route_speed=", snappedf(bot._route_speed, 0.1), " directions=", view_order,
+		print("RESIDENT ", title, " route_speed=", snappedf(route_speed, 0.1), " directions=", view_order,
 			" route_time=", snappedf(route_time, 0.01), " deadline=", snappedf(sample_deadline, 0.01),
 			" textures=", seen.size(), " photo_frames=", gait_seen.size())
 		if title == "soldier-run-turn":
 			_check(view_order == PackedInt32Array([FolkMotion.View.SIDE, FolkMotion.View.REAR, FolkMotion.View.SIDE]),
 				"soldier turns at both corners on a fast path")
-			_check(anticipation_seen,
-				"soldier turns their head toward the next route before the body changes direction")
+			_check(anticipation_seen, "soldier looks toward the corner while still moving")
+			_check(arrival_time >= 0.0 and arrival_time <= route_time + 0.18,
+				"soldier finishes the turn without a standing pause")
 			_check(turn_blend_frames >= 6,
 				"direction changes blend the old and new photographic views over several frames (%d)" % turn_blend_frames)
 		await _time(0.16)

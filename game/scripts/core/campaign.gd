@@ -20,7 +20,8 @@ static var _chapter_catalog_loaded := false
 const ORDER: PackedStringArray = ["a1c1", "a1c2", "a1c3", "a2c1", "a2c2", "a2c3", "a3c1", "a3c2", "a3c3", "a4c1", "a4c2", "a4c3"]
 const MAPS := {"default": "res://config/village_default.tres", "lower_posad": "res://config/village_lower_posad.tres", "ferry": "res://config/village_ferry.tres", "flooded": "res://config/village_flooded.tres", "rotten_causeway": "res://config/village_rotten_causeway.tres", "outer_skete": "res://config/village_outer_skete.tres", "mill": "res://config/village_mill.tres",
 	"monastery": "res://config/village_monastery.tres", "infirmary_yard": "res://config/village_infirmary_yard.tres", "station": "res://config/village_station.tres"}
-const SOLO_MAP_IDS: PackedStringArray = ["default", "mill", "monastery", "station"]
+const SOLO_MAP_IDS: PackedStringArray = ["mill", "monastery", "station", "default"]
+const SOLO_SCENERY := {"mill": "a2c1", "monastery": "a3c3", "station": "a4c3"}
 ## Сдвиги домов между главами одной карты. Малые: дом не должен залезать на воду, на соседа и на забор
 ## (проверяет самотест --village по всем 12 главам). Большие сдвиги ставили дома как попало.
 const SHELTER_OFFSETS := [
@@ -222,12 +223,18 @@ static func chapter(id: String) -> Dictionary:
 
 ## Карта следующей одиночной партии отличается от предыдущей, если есть выбор.
 static func solo_map(previous_id: String = "") -> String:
-	var choices: PackedStringArray = SOLO_MAP_IDS.duplicate()
-	if choices.size() > 1:
-		choices.erase(previous_id)
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	return choices[rng.randi_range(0, choices.size() - 1)]
+	return SOLO_MAP_IDS[(SOLO_MAP_IDS.find(previous_id) + 1) % SOLO_MAP_IDS.size()]
+
+
+## Те же постройки и расстановка, что в главе, для свободной партии.
+static func village_for_solo(map_id: String) -> VillageDef:
+	var scenery := String(SOLO_SCENERY.get(map_id, ""))
+	if scenery.is_empty():
+		return null
+	var village := village_for_chapter(scenery)
+	if village != null:
+		village.solo_scenery = scenery
+	return village
 
 
 ## Поле кампании: копируем базовую карту и применяем расстановку главы.

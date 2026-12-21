@@ -106,7 +106,6 @@ var _work_side := 1.0
 var fishing_water := Vector2.INF
 var _fishing_rod: Node2D
 var _chop_side := 1.0
-var _wrist_correction := Vector2.ZERO
 var _split_age := 1.0
 const BARK := preload("res://assets/village/realistic/prop_stump_axe.png")
 var _rig_dimensions := Vector2(52.0, 85.0)
@@ -161,7 +160,7 @@ const FIELD_SPRITES := FOLK_REALISTIC_DIR + "field/"
 const ITEM_SPRITES := FOLK_REALISTIC_DIR + "items/"
 const GAIT_SPRITES := FOLK_REALISTIC_DIR + "gait/"
 const GAIT_FRAMES := 8
-const TURN_BLEND_SECONDS := 0.22
+const TURN_BLEND_SECONDS := 0.18
 const VIEW_SUFFIX := ["front", "side", "rear"]
 const FOLK_FEMALE: PackedInt32Array = [1, 3, 6, 9, 10, 11, 12]
 const FOLK_MALE: PackedInt32Array = [2, 4, 5, 7, 8, 13, 14, 15, 16]
@@ -251,6 +250,7 @@ const HERO_LANTERN := [HERO_M, HERO_F]
 const CARRIED_LAMP_HEIGHT := 0.24
 const CARRIED_LAMP_HANDLE := Vector2(0.5, 0.085)
 const CARRIED_LAMP_WICK_Y := 0.67
+const AXE_EDGE := Vector2(0.91, 0.19)
 const WORK_PROP_HEIGHTS := {"bucket": 0.24, "axe": 0.40, "can": 0.23, "oar": 0.49, "chalk": 0.085}
 ## Нормированные точки на исходных PNG: топор и весло крепятся к видимому древку.
 const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.04), "axe": Vector2(0.16, 0.80),
@@ -273,7 +273,7 @@ const CAST_KY := 0.17
 const REAL_SWAY := 1.0         ## таз уходит вбок над опорной ногой, единиц
 const REAL_LEAN := 0.04        ## наклон верха вперёд на ходу, рад
 const REAL_ARM_SWING := Vector2(6.0, 2.4) ## ход кисти у фигур на процедурном риге
-const WALK_SPEED := 70.0    ## единиц посёлка в секунду: шаг взрослого, 1 единица около 2 см
+const WALK_SPEED := 94.0    ## единиц посёлка в секунду
 
 
 func setup(name: String, l: LookDef, player: bool) -> void:
@@ -1309,38 +1309,31 @@ func _move_path(path: PackedVector2Array, duration: float, delay: float, finishe
 	if delay > 0.0:
 		_tw.tween_interval(delay)
 	var here := position
-	for point in path:
+	for i in path.size():
+		var point := path[i]
 		var offset := point - here
 		var length := offset.length()
 		if length > 0.01:
-			if _route_needs_turn(offset):
-				_tw.tween_callback(_prepare_route_turn.bind(offset))
-				_tw.tween_interval(FolkMotion.TURN_SETTLE_SECONDS)
-				_tw.tween_callback(_face_route.bind(offset))
-			else:
-				_tw.tween_callback(_face_route.bind(offset))
+			var segment_time := move_duration * length / total
+			_tw.tween_callback(_face_route.bind(offset))
 			_tw.tween_callback(func() -> void: state = State.RUN)
-			_tw.tween_property(self, "position", point, move_duration * length / total).set_trans(Tween.TRANS_LINEAR)
+			_tw.tween_property(self, "position", point, segment_time).set_trans(Tween.TRANS_LINEAR)
+			if i + 1 < path.size():
+				var next_heading := path[i + 1] - point
+				_tw.parallel().tween_callback(_glance_at_corner.bind(next_heading)).set_delay(maxf(0.0, segment_time - FolkMotion.TURN_LOOK_SECONDS))
 		here = point
 	_tw.tween_callback(_finish_motion.bind(finished))
 	return true
 
 
-func _route_needs_turn(offset: Vector2) -> bool:
-	var next_view := FolkMotion.view_for(offset, _view)
-	var next_face := FolkMotion.facing_side(offset, next_view, _face)
-	return next_view != _view or next_face != _face
-
-
-func _prepare_route_turn(offset: Vector2) -> void:
-	_settle_idle()
-	# Сначала взгляд переводится к следующему отрезку, пока корпус ещё смотрит
-	# в прежнюю сторону. Сам корпус разворачивается после короткой паузы.
-	var next_view := FolkMotion.view_for(offset, _view)
-	var glance := signf(offset.x) if next_view == FolkMotion.View.SIDE else 0.0
-	turn = glance * 0.58
-	_turn_t = FolkMotion.TURN_SETTLE_SECONDS * 1.8
-	body.queue_redraw()
+## Взгляд уходит к повороту на последних шагах текущего отрезка.
+func _glance_at_corner(offset: Vector2) -> void:
+	if absf(offset.x) > 0.01 and FolkMotion.view_for(offset, _view) == FolkMotion.View.SIDE:
+		var side := signf(offset.x)
+		if _view != FolkMotion.View.SIDE or side != _face:
+			turn = side * 0.58
+			_turn_t = FolkMotion.TURN_LOOK_SECONDS * 1.8
+			body.queue_redraw()
 
 
 func _face_route(offset: Vector2) -> void:
@@ -1670,11 +1663,13 @@ func _process(delta: float) -> void:
 		if _has_gait(sprite_id, _view):
 			var frame := _walk * GAIT_FRAMES
 			next_frame = floori(frame)
-			next_mix = smoothstep(0.65, 1.0, frame - next_frame)
+			next_mix = smoothstep(0.83, 1.0, frame - next_frame)
 	if next_frame != _gait_frame or not is_equal_approx(next_mix, _gait_mix):
 		_gait_frame = next_frame
 		_gait_mix = next_mix
 		body.queue_redraw()
+	if state == State.IDLE and working:
+		_work = fmod(_work + delta * 0.9, 1.0)
 	var pose: Dictionary = pose_now()[1]
 	var speech_target := 1.0 if _talk_t > 0.0 and state == State.IDLE and not working and parcel < 0 else 0.0
 	_speech_pose = move_toward(_speech_pose, speech_target, delta * 5.0)
@@ -1732,7 +1727,6 @@ func _process(delta: float) -> void:
 				body.queue_redraw()
 			if working:
 				# Запросы перерисовки объединяются движком до игрового кадра.
-				_work = fmod(_work + delta * 0.9, 1.0)
 				if tool == "axe":
 					_split_age += delta
 					queue_redraw()
@@ -1860,8 +1854,8 @@ const MEMORIAL := preload("res://assets/village/realistic/prop_graves.png")
 
 func strike_point() -> Vector2:
 	# Фиксированная точка рубки. Сторона зависит от того, в какой руке фонарь.
-	var reach := absf(_rig_grip.x) + 9.0 + _rig_dimensions.y * 0.18
-	var top := clampf(-_rig_grip.y - 3.5 - _rig_dimensions.y * 0.18, 19.0, 38.0)
+	var reach := absf(_rig_grip.x) * 0.5 + _rig_dimensions.y * 0.26
+	var top := clampf(-_rig_grip.y * 0.52, 23.0, 34.0)
 	return Vector2(_chop_side * reach, -top)
 
 
@@ -2382,22 +2376,13 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 	_rig_mat.set_shader_parameter("foot_travel", Vector4(lstep.x, lstep.y, rstep.x, rstep.y))
 	_rig_mat.set_shader_parameter("body_anim", Vector4(drop, sway, breath * 1.0, bend))
 	_rig_body_motion = Vector4(drop, sway, breath, bend)
-	_wrist_correction = Vector2.ZERO
 	if parcel_reach > 0.0:
 		var floor_grip := _parcel_floor_grip(_rig_dimensions.y, _rig_dimensions.x)
 		_arm_offset = (floor_grip - _posed_wrist(false)) * parcel_reach
+	var arm_angle := _arm_rotation(_arm_offset)
+	_render_arm_angle = lerpf(_render_arm_angle, arm_angle, 1.0 - exp(-18.0 * delta))
 	if working and tool == "axe" and _work_item.texture != null:
-		var arm := _rig_grip - _arm_shoulder()
-		var wrist := _posed_wrist(false) + arm.rotated(_arm_rotation(_arm_offset)) - arm
-		var local_hit := strike_point() * Vector2(_chop_side * _work_side, 1)
-		var reach := local_hit - wrist
-		var sprite_size := _work_item.texture.get_size()
-		var blade := (Vector2(0.91, 0.19) - Vector2(WORK_PROP_GRIPS["axe"])) * sprite_size
-		var radius := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / sprite_size.y
-		_wrist_correction = (reach - reach.normalized() * radius).limit_length(7.0) * _strike_weight()
-	var arm_angle := _arm_rotation(_arm_offset + _wrist_correction)
-	var response := 38.0 if working and tool == "axe" else 16.0
-	_render_arm_angle = lerpf(_render_arm_angle, arm_angle, 1.0 - exp(-response * delta))
+		_render_arm_angle = lerpf(arm_angle, _axe_contact_angle(), _strike_weight())
 	_rig_mat.set_shader_parameter("arm_rotation", _render_arm_angle)
 	_rig_mat.set_shader_parameter("shoulder_at", _arm_shoulder())
 	var head_turn := clampf(turn + idle_glance, -0.8, 0.8) * _face
@@ -2441,6 +2426,19 @@ func _draw_fishing_rod() -> void:
 	_fishing_rod.draw_polyline(PackedVector2Array([tip, slack, float_top]), Color(0.91, 0.86, 0.76, 0.69), 0.8, true)
 
 
+## При контакте кисть лежит на пересечении двух дуг: руки от плеча и лезвия от хвата.
+func _axe_contact_angle() -> float:
+	var arm := _rig_grip - _arm_shoulder()
+	var pivot := _posed_wrist(false) - arm
+	var target := strike_point() * Vector2(_face, 1.0) - pivot
+	var size := _work_item.texture.get_size()
+	var blade := (AXE_EDGE - Vector2(WORK_PROP_GRIPS["axe"])) * size
+	var reach := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / size.y
+	var cosine := (target.length_squared() + arm.length_squared() - reach * reach) / maxf(2.0 * target.length() * arm.length(), 1.0)
+	var direction := target.angle() + _work_side * acos(clampf(cosine, -1.0, 1.0))
+	return clampf(wrapf(direction - arm.angle(), -PI, PI), -1.15, 1.15)
+
+
 func _strike_weight() -> float:
 	return smoothstep(0.66, FolkMotion.WOOD_IMPACT, _work) * (1.0 - smoothstep(0.91, 1.0, _work))
 
@@ -2458,7 +2456,7 @@ func _place_items(pose: Dictionary) -> void:
 		if tool == "axe":
 			if _work_item.flip_h:
 				grip.x = 1.0 - grip.x
-			var edge := Vector2(0.91 if _work_side > 0 else 0.09, 0.19)
+			var edge := Vector2(AXE_EDGE.x if _work_side > 0 else 1.0 - AXE_EDGE.x, AXE_EDGE.y)
 			var blade := (edge - grip) * _work_item.texture.get_size()
 			var to_log := strike_point() * Vector2(_face, 1) - wrist
 			angle = lerp_angle(angle, blade.angle_to(to_log), _strike_weight())

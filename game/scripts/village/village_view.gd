@@ -1313,10 +1313,10 @@ func _load_art() -> void:
 	_tex.clear()
 	_realistic.clear()
 	_art_chapter = String(Game.chapter.get("id", ""))
-	var chapter_visuals: Dictionary = {}
-	if not Game.chapter.is_empty():
-		var chapter_world: Dictionary = Game.chapter.get("world", {})
-		chapter_visuals = chapter_world.get("visuals", {})
+	var chapter_world: Dictionary = Game.chapter.get("world", {})
+	if Game.chapter.is_empty() and not def.solo_scenery.is_empty():
+		chapter_world = Campaign.chapter(def.solo_scenery).get("world", {})
+	var chapter_visuals: Dictionary = chapter_world.get("visuals", {})
 	for f: String in ART_FILES:
 		var realistic_path := REALISTIC_ART_DIR + f + ".png"
 		var has_realistic := ResourceLoader.exists(realistic_path)
@@ -1331,7 +1331,7 @@ func _load_art() -> void:
 		if _tex["door_ajar"] == null and ResourceLoader.exists(ajar_dir + "door_ajar.png"):
 			_tex["door_ajar"] = load(ajar_dir + "door_ajar.png") as Texture2D
 	var photo_path := ground_photo_path(def.ground)
-	var explicit_ground := bool(Game.chapter.get("world", {}).get("ground_override", false))
+	var explicit_ground := bool(chapter_world.get("ground_override", false))
 	var explicit_ground_day := String(chapter_visuals.get("ground_day", "")) if explicit_ground else ""
 	var explicit_ground_night := String(chapter_visuals.get("ground_night", "")) if explicit_ground else ""
 	var has_explicit_ground := not explicit_ground_day.is_empty() and ResourceLoader.exists(explicit_ground_day)

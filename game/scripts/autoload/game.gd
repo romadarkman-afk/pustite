@@ -40,6 +40,7 @@ var tasks: Array[Director.JobTask] = []
 var diary_seen_signature: String = ""
 var chapter: Dictionary = {}        ## глава кампании (Campaign.chapter) или {} — обычная партия
 var chapter_result: Dictionary = {}
+var _solo_map_variant := ""
 var progress_result: Dictionary = {} ## опыт и достижения этой партии (Progress.record) ## итог главы: пройдена, звёзды, цели
 var dilemma: Dictionary = {}       ## дилемма у двери этой ночи (Match.door_dilemma) — экран двери её показывает
 var skipping := false              ## идёт skip_to_end: экраны фаз не показываются
@@ -85,6 +86,7 @@ func active() -> bool:
 ## daily — дата испытания дня ("" — обычная партия): правило и зерно берутся по ней.
 func start(cfg: GameConfig, daily_date: String = "", chapter_data: Dictionary = {}, varied_solo_map: bool = false) -> void:
 	abandon()
+	_solo_map_variant = ""
 	chapter = chapter_data
 	diary_seen_signature = Save.diary_seen_signature
 	chapter_result = {}
@@ -101,10 +103,15 @@ func start(cfg: GameConfig, daily_date: String = "", chapter_data: Dictionary = 
 	daily = daily_date
 	if daily_date.is_empty() and chapter_data.is_empty():
 		var map_id := Campaign.solo_map(Save.solo_last_map) if varied_solo_map else "default"
-		if map_id == "default" and Weather.enabled and Weather.current_season() == Weather.Season.WINTER:
-			m.village = load("res://config/village_winter_yard.tres") as VillageDef
-		else:
-			m.village = load(Campaign.MAPS[map_id]) as VillageDef
+		if varied_solo_map and Campaign.SOLO_SCENERY.has(map_id):
+			m.village = Campaign.village_for_solo(map_id)
+			if m.village != null:
+				_solo_map_variant = map_id
+		if m.village == null:
+			if map_id == "default" and Weather.enabled and Weather.current_season() == Weather.Season.WINTER:
+				m.village = load("res://config/village_winter_yard.tres") as VillageDef
+			else:
+				m.village = load(Campaign.MAPS[map_id]) as VillageDef
 		if varied_solo_map:
 			Save.solo_last_map = map_id
 			Save.flush()
@@ -483,9 +490,12 @@ func resume_day_checkpoint() -> bool:
 		return false
 	var saved_chapter: Dictionary = session.get("chapter", {})
 	var map_path := String(payload.get("map", ""))
+	var solo_variant := String(session.get("solo_map_variant", ""))
 	var restored_village: VillageDef
 	if not saved_chapter.is_empty():
 		restored_village = Campaign.village_for_chapter(String(saved_chapter.get("id", "")))
+	elif Campaign.SOLO_SCENERY.has(solo_variant):
+		restored_village = Campaign.village_for_solo(solo_variant)
 	else:
 		if map_path.is_empty():
 			return false
@@ -497,6 +507,7 @@ func resume_day_checkpoint() -> bool:
 		return false
 	abandon(true)
 	chapter = saved_chapter
+	_solo_map_variant = solo_variant if saved_chapter.is_empty() else ""
 	chapter_result = session.get("chapter_result", {})
 	progress_result = session.get("progress_result", {})
 	new_items = PackedStringArray(session.get("new_items", []))
@@ -559,6 +570,7 @@ func _write_day_checkpoint() -> void:
 	var session := {
 		"daily": daily,
 		"chapter": chapter,
+		"solo_map_variant": _solo_map_variant,
 		"chapter_result": chapter_result,
 		"progress_result": progress_result,
 		"new_items": new_items,

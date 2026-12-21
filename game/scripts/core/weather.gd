@@ -135,7 +135,11 @@ static func for_match(m: Match, phase: int) -> Dictionary:
 	var event: int = Match.Event.NONE
 	if phase == Match.Phase.NIGHT or phase == Match.Phase.DOOR:
 		event = m.night_event
-	return state(m.chapter_id, maxi(m.day, 1), event)
+	var scenery := m.village.solo_scenery if m.village != null else ""
+	var weather_chapter := m.chapter_id
+	if weather_chapter.is_empty() and scenery in ["a3c3", "a4c3"]:
+		weather_chapter = scenery
+	return state(weather_chapter, maxi(m.day, 1), event)
 
 
 ## Меню: сезон по дате без осадков, только лёгкие частицы.
