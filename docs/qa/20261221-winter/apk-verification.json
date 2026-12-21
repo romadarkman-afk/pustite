@@ -1,0 +1,9 @@
+{
+  "tag": "beta-0.71.45-beta.9",
+  "url": "https://github.com/romadarkman-afk/pustite/releases/tag/beta-0.71.45-beta.9",
+  "asset": "pustite.apk",
+  "size": 649961682,
+  "sha256": "0d20582eba513d0f7ac3d2d50e98f2f477ab02919f68533470fe0cac5792af5f",
+  "certificate": "38c762a288554dc131760444407ad063a5f8e6278d53cdfccb2ce2d01de0a6be",
+  "package": "package: name='com.vladi.pustite' versionCode='132' versionName='0.71.45-beta.9' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'"
+}

@@ -1,0 +1,662 @@
+{
+  "tested_commit": "baa53d8cd2683e04aed1555022a8288eda73764d",
+  "baseline_commit": "cda01d6f268e6b7de15b0b77e739a03de1479dd7",
+  "current_total": 93,
+  "current_passed": 32,
+  "current_failed": 61,
+  "all_failing_scenarios_also_fail_on_baseline": true,
+  "newly_failing_scenarios": 0,
+  "cases": [
+    {
+      "case": "story",
+      "pass": true,
+      "exit": 0,
+      "seconds": 21.2,
+      "baseline_passed": null
+    },
+    {
+      "case": "weather",
+      "pass": true,
+      "exit": 0,
+      "seconds": 25.1,
+      "baseline_passed": null
+    },
+    {
+      "case": "folk",
+      "pass": false,
+      "exit": 1,
+      "seconds": 33.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "field",
+      "pass": false,
+      "exit": 1,
+      "seconds": 27.6,
+      "baseline_passed": false
+    },
+    {
+      "case": "bubbles",
+      "pass": false,
+      "exit": 1,
+      "seconds": 30.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "lights",
+      "pass": false,
+      "exit": 1,
+      "seconds": 18.4,
+      "baseline_passed": false
+    },
+    {
+      "case": "village",
+      "pass": false,
+      "exit": 1,
+      "seconds": 61.1,
+      "baseline_passed": false
+    },
+    {
+      "case": "soundmaps",
+      "pass": true,
+      "exit": 0,
+      "seconds": 19.1,
+      "baseline_passed": null
+    },
+    {
+      "case": "sound",
+      "pass": true,
+      "exit": 0,
+      "seconds": 26.6,
+      "baseline_passed": null
+    },
+    {
+      "case": "chapter1",
+      "pass": true,
+      "exit": 0,
+      "seconds": 20.2,
+      "baseline_passed": null
+    },
+    {
+      "case": "diary",
+      "pass": false,
+      "exit": 1,
+      "seconds": 20.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "voice",
+      "pass": true,
+      "exit": 0,
+      "seconds": 19.6,
+      "baseline_passed": null
+    },
+    {
+      "case": "parallax",
+      "pass": true,
+      "exit": 0,
+      "seconds": 23.8,
+      "baseline_passed": null
+    },
+    {
+      "case": "layout",
+      "pass": false,
+      "exit": 1,
+      "seconds": 32.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 32.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "slides",
+      "pass": false,
+      "exit": 1,
+      "seconds": 82.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "sim",
+      "pass": true,
+      "exit": 0,
+      "seconds": 47.5,
+      "baseline_passed": null
+    },
+    {
+      "case": "chapters",
+      "pass": true,
+      "exit": 0,
+      "seconds": 57.4,
+      "baseline_passed": null
+    },
+    {
+      "case": "lifecycle",
+      "pass": false,
+      "exit": 1,
+      "seconds": 26.8,
+      "baseline_passed": false
+    },
+    {
+      "case": "flow",
+      "pass": false,
+      "exit": 1,
+      "seconds": 65.3,
+      "baseline_passed": false
+    },
+    {
+      "case": "marks",
+      "pass": false,
+      "exit": 1,
+      "seconds": 27.4,
+      "baseline_passed": false
+    },
+    {
+      "case": "input",
+      "pass": true,
+      "exit": 0,
+      "seconds": 34.0,
+      "baseline_passed": null
+    },
+    {
+      "case": "hints",
+      "pass": true,
+      "exit": 0,
+      "seconds": 22.5,
+      "baseline_passed": null
+    },
+    {
+      "case": "howto",
+      "pass": true,
+      "exit": 0,
+      "seconds": 25.2,
+      "baseline_passed": null
+    },
+    {
+      "case": "night",
+      "pass": false,
+      "exit": 1,
+      "seconds": 26.4,
+      "baseline_passed": false
+    },
+    {
+      "case": "eyes",
+      "pass": true,
+      "exit": 0,
+      "seconds": 17.4,
+      "baseline_passed": null
+    },
+    {
+      "case": "checkpoint",
+      "pass": true,
+      "exit": 0,
+      "seconds": 18.8,
+      "baseline_passed": null
+    },
+    {
+      "case": "talisman",
+      "pass": true,
+      "exit": 0,
+      "seconds": 28.5,
+      "baseline_passed": null
+    },
+    {
+      "case": "bell",
+      "pass": true,
+      "exit": 0,
+      "seconds": 27.1,
+      "baseline_passed": null
+    },
+    {
+      "case": "events",
+      "pass": false,
+      "exit": 1,
+      "seconds": 22.4,
+      "baseline_passed": false
+    },
+    {
+      "case": "mimic",
+      "pass": false,
+      "exit": 1,
+      "seconds": 20.2,
+      "baseline_passed": false
+    },
+    {
+      "case": "sabotage",
+      "pass": false,
+      "exit": 1,
+      "seconds": 20.9,
+      "baseline_passed": false
+    },
+    {
+      "case": "box",
+      "pass": false,
+      "exit": 1,
+      "seconds": 18.7,
+      "baseline_passed": false
+    },
+    {
+      "case": "difficulty",
+      "pass": false,
+      "exit": 1,
+      "seconds": 240.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "roles",
+      "pass": true,
+      "exit": 0,
+      "seconds": 23.4,
+      "baseline_passed": null
+    },
+    {
+      "case": "meeting",
+      "pass": false,
+      "exit": 1,
+      "seconds": 21.2,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd",
+      "pass": false,
+      "exit": 1,
+      "seconds": 320.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "tunnel",
+      "pass": false,
+      "exit": 1,
+      "seconds": 25.8,
+      "baseline_passed": false
+    },
+    {
+      "case": "access",
+      "pass": false,
+      "exit": 1,
+      "seconds": 20.2,
+      "baseline_passed": false
+    },
+    {
+      "case": "recap",
+      "pass": false,
+      "exit": 1,
+      "seconds": 52.8,
+      "baseline_passed": false
+    },
+    {
+      "case": "cosmetics",
+      "pass": true,
+      "exit": 0,
+      "seconds": 22.2,
+      "baseline_passed": null
+    },
+    {
+      "case": "daily",
+      "pass": true,
+      "exit": 0,
+      "seconds": 31.3,
+      "baseline_passed": null
+    },
+    {
+      "case": "loc",
+      "pass": false,
+      "exit": 2,
+      "seconds": 240.6,
+      "baseline_passed": false
+    },
+    {
+      "case": "adapt",
+      "pass": true,
+      "exit": 0,
+      "seconds": 239.3,
+      "baseline_passed": null
+    },
+    {
+      "case": "display",
+      "pass": true,
+      "exit": 0,
+      "seconds": 38.5,
+      "baseline_passed": null
+    },
+    {
+      "case": "gestures",
+      "pass": false,
+      "exit": 1,
+      "seconds": 55.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "candle",
+      "pass": true,
+      "exit": 0,
+      "seconds": 42.9,
+      "baseline_passed": null
+    },
+    {
+      "case": "haptics",
+      "pass": true,
+      "exit": 0,
+      "seconds": 38.8,
+      "baseline_passed": null
+    },
+    {
+      "case": "portraits",
+      "pass": true,
+      "exit": 0,
+      "seconds": 38.9,
+      "baseline_passed": null
+    },
+    {
+      "case": "tension",
+      "pass": true,
+      "exit": 0,
+      "seconds": 41.8,
+      "baseline_passed": null
+    },
+    {
+      "case": "doors",
+      "pass": true,
+      "exit": 0,
+      "seconds": 27.6,
+      "baseline_passed": null
+    },
+    {
+      "case": "emptying",
+      "pass": false,
+      "exit": 1,
+      "seconds": 30.2,
+      "baseline_passed": false
+    },
+    {
+      "case": "pairs",
+      "pass": false,
+      "exit": 1,
+      "seconds": 29.9,
+      "baseline_passed": false
+    },
+    {
+      "case": "themes",
+      "pass": true,
+      "exit": 0,
+      "seconds": 28.2,
+      "baseline_passed": null
+    },
+    {
+      "case": "actscenes",
+      "pass": false,
+      "exit": 2,
+      "seconds": 240.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "campmap",
+      "pass": false,
+      "exit": 0,
+      "seconds": 59.3,
+      "baseline_passed": false
+    },
+    {
+      "case": "achicons",
+      "pass": false,
+      "exit": 1,
+      "seconds": 26.3,
+      "baseline_passed": false
+    },
+    {
+      "case": "traces",
+      "pass": true,
+      "exit": 0,
+      "seconds": 27.9,
+      "baseline_passed": null
+    },
+    {
+      "case": "storage",
+      "pass": true,
+      "exit": 0,
+      "seconds": 26.4,
+      "baseline_passed": null
+    },
+    {
+      "case": "save",
+      "pass": true,
+      "exit": 0,
+      "seconds": 26.3,
+      "baseline_passed": null
+    },
+    {
+      "case": "debugmenu",
+      "pass": true,
+      "exit": 0,
+      "seconds": 26.9,
+      "baseline_passed": null
+    },
+    {
+      "case": "release",
+      "pass": true,
+      "exit": 0,
+      "seconds": 25.1,
+      "baseline_passed": null
+    },
+    {
+      "case": "layout_ru",
+      "pass": false,
+      "exit": 1,
+      "seconds": 40.6,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_ru_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 40.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_en",
+      "pass": false,
+      "exit": 1,
+      "seconds": 38.4,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_en_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 36.7,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_ru",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_en",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_de",
+      "pass": false,
+      "exit": 1,
+      "seconds": 35.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_de_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 34.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_fr",
+      "pass": false,
+      "exit": 1,
+      "seconds": 33.3,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_fr_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 32.1,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_de",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_fr",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_es",
+      "pass": false,
+      "exit": 1,
+      "seconds": 32.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_es_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 35.8,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_pt",
+      "pass": false,
+      "exit": 1,
+      "seconds": 35.1,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_pt_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 35.7,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_pt",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_es",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_tr",
+      "pass": false,
+      "exit": 1,
+      "seconds": 35.8,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_tr_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 36.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_hi",
+      "pass": false,
+      "exit": 1,
+      "seconds": 38.8,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_hi_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 38.0,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_tr",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_hi",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_vi",
+      "pass": false,
+      "exit": 1,
+      "seconds": 40.3,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_vi_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 39.1,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_zh",
+      "pass": false,
+      "exit": 1,
+      "seconds": 39.5,
+      "baseline_passed": false
+    },
+    {
+      "case": "layout_zh_t2",
+      "pass": false,
+      "exit": 1,
+      "seconds": 40.1,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_vi",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "crowd_zh",
+      "pass": false,
+      "exit": "timeout",
+      "seconds": 320,
+      "baseline_passed": false
+    },
+    {
+      "case": "perf",
+      "pass": false,
+      "exit": 1,
+      "seconds": 67.5,
+      "baseline_passed": false
+    }
+  ]
+}

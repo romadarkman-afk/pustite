@@ -1,0 +1,48 @@
+{
+  "winter_textures": {
+    "cathedral_burning_snow": [
+      "assets/.godot/imported/cathedral_burning_snow_day.png-98e35203e15b20d92b2157468b281860.ctex",
+      "assets/assets/village/realistic/maps/cathedral_burning_snow_day.png.import"
+    ],
+    "crypt_open_snow": [
+      "assets/.godot/imported/crypt_open_snow_day.png-beabd878ec8dacf0acf6fb4eaa5f2784.ctex",
+      "assets/assets/village/realistic/maps/crypt_open_snow_day.png.import"
+    ],
+    "rail_luggage_snow": [
+      "assets/.godot/imported/rail_luggage_snow_day.png-038b5d0a8da1964591c94d11a2640873.ctex",
+      "assets/assets/village/realistic/maps/rail_luggage_snow_day.png.import"
+    ],
+    "rail_lodge_snow": [
+      "assets/.godot/imported/rail_lodge_snow_day.png-d09722ca287525c74d8dea7d4caa0377.ctex",
+      "assets/assets/village/realistic/maps/rail_lodge_snow_day.png.import"
+    ],
+    "rail_passenger_car_snow": [
+      "assets/.godot/imported/rail_passenger_car_snow_day.png-487f1009d42c8570e68acf0b1d2812f3.ctex",
+      "assets/assets/village/realistic/maps/rail_passenger_car_snow_day.png.import"
+    ],
+    "cells_barricaded_snow": [
+      "assets/.godot/imported/cells_barricaded_snow_day.png-0a291423e83cd2be1263895087c557b6.ctex",
+      "assets/assets/village/realistic/maps/cells_barricaded_snow_day.png.import"
+    ],
+    "refectory_siege_snow": [
+      "assets/.godot/imported/refectory_siege_snow_day.png-0bfda1fc0ee7e11f879d479a15443405.ctex",
+      "assets/assets/village/realistic/maps/refectory_siege_snow_day.png.import"
+    ],
+    "belltower_broken_snow": [
+      "assets/.godot/imported/belltower_broken_snow_day.png-eec0fdac831972de29d06329c3fef951.ctex",
+      "assets/assets/village/realistic/maps/belltower_broken_snow_day.png.import"
+    ],
+    "rail_terminal_snow": [
+      "assets/.godot/imported/rail_terminal_snow_day.png-2ffa4a34c9f439452f8c80c3d7c26db8.ctex",
+      "assets/assets/village/realistic/maps/rail_terminal_snow_day.png.import"
+    ],
+    "rail_waiting_hall_snow": [
+      "assets/.godot/imported/rail_waiting_hall_snow_day.png-44c2c94e791926d21c0407ca2c7abdfb.ctex",
+      "assets/assets/village/realistic/maps/rail_waiting_hall_snow_day.png.import"
+    ]
+  },
+  "chapter_config": [
+    "assets/config/campaign_chapters.json"
+  ],
+  "all_ten_winter_structures_verified": true
+}
