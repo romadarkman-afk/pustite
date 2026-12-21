@@ -1,0 +1,55 @@
+{
+  "version": "0.71.45-beta.9",
+  "mode": "built-in image_gen",
+  "purpose": "Winter variants for a3c3 and a4c3; alpha-preserving export, max edge 1024 px",
+  "generated": [
+    {
+      "art": "cathedral_burning_snow",
+      "source": "exec-244bc4eb-77bc-4c72-9fe1-01bbed2680d6.png",
+      "prompt": "Use case: lighting-weather. Asset type: transparent photorealistic 2D game building sprite for a winter monastery map. Input image is the edit target. Add thick natural snow accumulation to the roof ridges, sloping roofs, three onion domes, porch canopy, window ledges and stone foundation of this damaged wooden cathedral. Keep EXACT same building, perspective, silhouette, framing, proportions, wood damage, door location, windows, three crosses. Preserve visible charred and missing roof shingles. Keep door and steps readable and accessible, light snow only on threshold. Soft neutral daylight, detailed weathered wood, snow texture matching realistic game sprites. Isolated building only, transparent background with clean alpha, no ground plane, scene, people, text, fire or smoke. Keep all of the building and crosses inside the canvas."
+    },
+    {
+      "art": "crypt_open_snow",
+      "source": "exec-924975c8-bc6b-4e8e-b668-de5a373e87c3.png",
+      "prompt": "Use case: lighting-weather. Asset type: isolated transparent photorealistic 2D game sprite for snowy map. Input image is the edit target. Make a winter variant of the stone crypt entrance. Add a thick natural cap of snow over the burial mound, top of stone arch and cross. Preserve the open iron gate, dark arched entry and descending steps. Keep the threshold and entry unobstructed. Retain all stonework and roots. Keep EXACT same object, perspective, framing, proportions, silhouette, scale and door position. Match realistic aged building game sprites with detailed materials and soft neutral daylight. Preserve all parts of the object in canvas. Transparent background with clean alpha. No ground plane, scenery, people, text, watermarks or cast shadow outside the object."
+    },
+    {
+      "art": "rail_luggage_snow",
+      "source": "exec-baec009b-265f-404a-921f-ddc0070975bc.png",
+      "prompt": "Use case: lighting-weather. Asset type: isolated transparent photorealistic 2D game sprite for snowy map. Input image is the edit target. Make a winter variant of the old railway luggage shed. Add fresh natural snow to the entire sloping roof, eaves, window ledge, stone foundation and a light layer at the foot of the double barn doors. Preserve wooden braces, double door size and central location, all textures and architecture. Remove the studio gradient background to transparency. Keep EXACT same object, perspective, framing, proportions, silhouette, scale and door position. Match realistic aged building game sprites with detailed materials and soft neutral daylight. Preserve all parts of the object in canvas. Transparent background with clean alpha. No ground plane, scenery, people, text, watermarks or cast shadow outside the object."
+    },
+    {
+      "art": "rail_lodge_snow",
+      "source": "exec-c9e51f22-5032-451d-8f5f-eadb17b7dc2b.png",
+      "prompt": "Use case: lighting-weather. Asset type: isolated transparent photorealistic 2D game sprite for snowy map. Input image is the edit target. Make a winter variant of the two storey wooden railway stationmaster lodge. Add natural snow to pitched roofs, porch canopy, window ledges, chimney tops and the base. Keep front door, ornate trim, stairs and railing exactly in place, steps readable and lightly dusted. Remove the studio gradient background to transparency. Keep EXACT same object, perspective, framing, proportions, silhouette, scale and door position. Match realistic aged building game sprites with detailed materials and soft neutral daylight. Preserve all parts of the object in canvas. Transparent background with clean alpha. No ground plane, scenery, people, text, watermarks or cast shadow outside the object."
+    },
+    {
+      "art": "rail_passenger_car_snow",
+      "source": "exec-6bba5ad5-49c7-4c64-8ef8-660f6295580d.png",
+      "prompt": "Use case: lighting-weather. Asset type: isolated transparent photorealistic 2D game sprite for snowy map. Input image is the edit target. Make a winter variant of the dark green historical passenger railway carriage. Add thick natural snow across the rounded metal roof, vent caps, window ledges and lightly on central stairs. Preserve carriage green paint, four windows, central wooden door, wheels, buffers and vertical stairs in exact positions. The door and stairs must remain readable and accessible. Remove studio gradient background to transparency. Keep EXACT same object, perspective, framing, proportions, silhouette, scale and door position. Match realistic aged building game sprites with detailed materials and soft neutral daylight. Preserve all parts of the object in canvas. Transparent background with clean alpha. No ground plane, scenery, people, text, watermarks or cast shadow outside the object."
+    }
+  ],
+  "previous_candidates": [
+    {
+      "art": "cells_barricaded_snow",
+      "source": "exec-49fbf81f-8d75-4ec5-9d4b-bee953e58ede.png"
+    },
+    {
+      "art": "refectory_siege_snow",
+      "source": "exec-62ffcb75-f388-4a59-8f12-dd6b884284ab.png"
+    },
+    {
+      "art": "belltower_broken_snow",
+      "source": "exec-d5f2e003-a497-4e3d-92cf-d7d21041138a.png"
+    },
+    {
+      "art": "rail_terminal_snow",
+      "source": "exec-ad83b7b5-fc5b-47cd-8eec-571696607fd2.png"
+    },
+    {
+      "art": "rail_waiting_hall_snow",
+      "source": "exec-67ff7351-a6f6-4983-a65f-7c499d703b25.png"
+    }
+  ],
+  "destination": "game/assets/village/realistic/maps/<art>_day.png"
+}

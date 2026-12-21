@@ -913,6 +913,7 @@ func _nq() -> float:
 
 func _build_props() -> void:
 	for p: VillageProp in _props:
+		p.get_parent().remove_child(p)
 		p.queue_free()
 	_props.clear()
 	_house_props.clear()
@@ -1172,6 +1173,10 @@ func plaque_size() -> int:
 	return maxi(10, roundi(12.0 * ThemeFactory.text_scale))
 const ART_DIR := "res://assets/village/"
 const REALISTIC_ART_DIR := "res://assets/village/realistic/"
+const BAKED_SNOW_HOUSES := [
+	"outer_pilgrim_house", "outer_gate_tower", "outer_bakery", "outer_candle_shed", "outer_wood_belfry",
+	"infirmary_hut", "monks_refectory", "winter_bathhouse", "snow_bell_tower", "crypt_entry_winter",
+]
 ## Вид дома -> [картинка, ширина на поле в долях h.size.x, дверь на картинке в долях].
 ## Картинка ставится так, чтобы низ двери пришёлся в h.pos: туда же встаёт очередь.
 const HOUSE_ART := {
@@ -1617,9 +1622,10 @@ func _draw_house(ci: CanvasItem, h: HouseDef, state: int, n: float, lit: float, 
 	_blit(ci, _tex[a[0] + "_day"], r, flip, mod)
 	if state != 2 and lit > 0.0 and night_tex != null:
 		_blit(ci, night_tex, r, flip, Color(1, 1, 1, lit * (1.0 if state == 1 else 0.85)))
-	if snow_cover > 0.02 and not h.art.begins_with("winter_yard_"):
+	var baked_snow := h.art in BAKED_SNOW_HOUSES or h.art.begins_with("winter_yard_") or String(a[0]).ends_with("_snow")
+	if snow_cover > 0.02 and not baked_snow:
 		_draw_roof_snow(ci, r, flip, String(a[0]), n)
-	if h.kind == HouseDef.Kind.BARN and not h.art.begins_with("rail_") and not h.art.begins_with("winter_yard_"):
+	if h.kind == HouseDef.Kind.BARN and not h.art.begins_with("rail_") and not baked_snow:
 		_draw_barn_shutter(ci, r, flip, n)
 	var dr := door_rect(h)
 	if state == 1:

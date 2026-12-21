@@ -197,11 +197,11 @@
         },
         "audio": {"music_day": "res://assets/music/day.ogg", "music_night": "res://assets/music/night.ogg", "ambience_day": "res://assets/sfx/amb_night.ogg", "ambience_night": "res://assets/sfx/amb_night.ogg"},
         "structures": [
-          {"id": "cathedral_burning", "name_ru": "Пылающий собор", "art": "cathedral_burning", "art_w": 2.04, "art_door": [0.19, 0.63, 0.19, 0.26]},
-          {"id": "cells_barricaded", "name_ru": "Заколоченные кельи", "art": "cells_barricaded", "art_w": 2.02, "art_door": [0.10, 0.50, 0.17, 0.34]},
-          {"id": "refectory_siege", "name_ru": "Осадная трапезная", "art": "refectory_siege", "art_w": 1.65, "art_door": [0.26, 0.48, 0.14, 0.34]},
-          {"id": "belltower_broken", "name_ru": "Надломленная колокольня", "art": "belltower_broken", "art_w": 1.8, "art_door": [0.23, 0.58, 0.18, 0.30]},
-          {"id": "crypt_open", "name_ru": "Вскрытая крипта", "art": "crypt_open", "art_w": 1.5, "art_door": [0.24, 0.27, 0.24, 0.54]}
+          {"id": "cathedral_burning", "name_ru": "Пылающий собор", "art": "cathedral_burning_snow", "art_w": 2.04, "art_door": [0.145, 0.775, 0.145, 0.165]},
+          {"id": "cells_barricaded", "name_ru": "Заколоченные кельи", "art": "cells_barricaded_snow", "art_w": 2.02, "art_door": [0.235, 0.57, 0.11, 0.3]},
+          {"id": "refectory_siege", "name_ru": "Осадная трапезная", "art": "refectory_siege_snow", "art_w": 1.65, "art_door": [0.163, 0.608, 0.08, 0.304]},
+          {"id": "belltower_broken", "name_ru": "Надломленная колокольня", "art": "belltower_broken_snow", "art_w": 1.8, "art_door": [0.277, 0.77, 0.16, 0.172]},
+          {"id": "crypt_open", "name_ru": "Вскрытая крипта", "art": "crypt_open_snow", "art_w": 1.5, "art_door": [0.375, 0.355, 0.195, 0.515]}
         ]
       }
     },
@@ -260,9 +260,9 @@
         },
         "audio": {"music_day": "res://assets/music/day.ogg", "music_night": "res://assets/music/night.ogg", "ambience_day": "res://assets/sfx/amb_night.ogg", "ambience_night": "res://assets/sfx/amb_night.ogg"},
         "structures": [
-          {"id": "station", "name_ru": "Деревянный вокзал", "art": "rail_terminal", "art_w": 2.8814, "art_door": [0.4535, 0.5843, 0.1287, 0.3313]}, {"id": "waiting_hall", "name_ru": "Зал ожидания третьего класса", "art": "rail_waiting_hall", "art_w": 1.6338, "art_door": [0.4649, 0.6237, 0.1260, 0.3253]},
-          {"id": "luggage_room", "name_ru": "Багажное отделение", "art": "rail_luggage", "art_w": 1.9271, "art_door": [0.3745, 0.4422, 0.3107, 0.5058]}, {"id": "stationmaster_lodge", "name_ru": "Будка смотрителя", "art": "rail_lodge", "art_w": 1.6066, "art_door": [0.5230, 0.6485, 0.0900, 0.2052]},
-          {"id": "train_car_final", "name_ru": "Вагон № 4", "art": "rail_passenger_car", "art_w": 1.9141, "art_door": [0.4609, 0.2088, 0.1270, 0.4148]}
+          {"id": "station", "name_ru": "Деревянный вокзал", "art": "rail_terminal_snow", "art_w": 2.8814, "art_door": [0.454, 0.589, 0.126, 0.313]}, {"id": "waiting_hall", "name_ru": "Зал ожидания третьего класса", "art": "rail_waiting_hall_snow", "art_w": 1.6338, "art_door": [0.469, 0.632, 0.121, 0.309]},
+          {"id": "luggage_room", "name_ru": "Багажное отделение", "art": "rail_luggage_snow", "art_w": 1.9271, "art_door": [0.375, 0.449, 0.309, 0.503]}, {"id": "stationmaster_lodge", "name_ru": "Будка смотрителя", "art": "rail_lodge_snow", "art_w": 1.6066, "art_door": [0.524, 0.652, 0.09, 0.204]},
+          {"id": "train_car_final", "name_ru": "Вагон № 4", "art": "rail_passenger_car_snow", "art_w": 1.9141, "art_door": [0.464, 0.219, 0.125, 0.402]}
         ]
       }
     }

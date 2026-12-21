@@ -30,6 +30,9 @@ func run() -> void:
 	L.use("ru")
 	Save.set_comics(false, true)
 	Save.howto_seen = true
+	if args.has("large-text"):
+		Save.text_size = 2
+		ThemeFactory.text_scale = ThemeFactory.TEXT_SCALES[2]
 	Juice.instant = true
 	Nav.start()
 	expect(is_instance_valid(Nav.village) and is_instance_valid(Nav.host), "project initialized")
@@ -52,6 +55,8 @@ func run() -> void:
 		await infirmary_yard_probe(args[-1])
 	elif args.has("chapter-structures"):
 		await chapter_structure_probe(args[-1])
+	elif args.has("winter-buildings"):
+		await winter_buildings_probe(args[-1])
 	elif args.has("pending-questions"):
 		pending_question_probe()
 	elif args.has("work-sounds"):
@@ -427,9 +432,70 @@ func start_day(chapter: String) -> void:
 	await wait_frames(14)
 
 
+## Реальные главы, оба освещения, материал снега и подходы к откалиброванным входам.
+func winter_buildings_probe(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	Weather.enabled = true
+	for chapter: String in ["a3c1", "a3c2", "a3c3", "a4c3"]:
+		await start_day(chapter)
+		var view := Nav.village
+		var map := view.def
+		view.follow = null
+		view.frame_to(view._field, view._vp_w, 0.0)
+		view.set_weather(Weather.state(chapter, 3))
+		Nav.bubbles.clear()
+		Nav.bubbles.visible = false
+		var terrain := view.crowd.navigation()
+		var actor: VillagerFigure = view.crowd.figures[Game.m.player().id]
+		var origin := terrain.nearest_ground(actor.position)
+		for figure: VillagerFigure in view.crowd.figures.values():
+			figure.set_process(false)
+			figure.set_physics_process(false)
+		for house: HouseDef in map.shelters + map.decor:
+			var art := view._art(house)
+			var texture := view._tex.get(String(art[0]) + "_day") as Texture2D
+			var image := texture.get_image() if texture != null else null
+			if image != null and image.is_compressed():
+				image.decompress()
+			expect(image != null and image.detect_alpha() != Image.ALPHA_NONE, chapter + " alpha sprite " + house.art)
+			var door := view.door_rect(house)
+			var threshold := Vector2(door.get_center().x, door.end.y)
+			expect(threshold.distance_to(house.pos) < 0.1, chapter + " threshold " + house.art)
+			if house in map.shelters:
+				var entry := terrain.entry(map.shelters.find(house))
+				var reachable := check_route(terrain, view, origin, entry)
+				expect(reachable,
+					chapter + " accessible approach " + house.art)
+				if not reachable:
+					print("WINTER_ROUTE_FAILED points=%s start_walk=%s end_walk=%s" % [
+						terrain.path(origin, entry), terrain.is_walkable(origin), terrain.is_walkable(entry)])
+				print("WINTER_ROUTE %s %s origin=%s entry=%s" % [chapter, house.art, origin, entry])
+			print("WINTER_BUILDING %s %s rect=%s door=%s actor_h=%.1f" % [
+				chapter, house.art, view.house_rect(house), door, actor.rendered_height()])
+		view.night = 0.0
+		await wait_frames(8)
+		for prop: VillageProp in view._props:
+			expect(not prop._snow, chapter + " baked snow has no second roof pass")
+		await photograph(dir, chapter + "-day")
+		view.night = 1.0
+		await wait_frames(8)
+		await photograph(dir, chapter + "-night")
+		if chapter in ["a3c3", "a4c3"]:
+			for figure: VillagerFigure in view.crowd.figures.values():
+				figure.visible = figure == actor
+			for i in map.shelters.size():
+				var house: HouseDef = map.shelters[i]
+				actor.position = house.pos + Vector2(60, 16)
+				actor.state = VillagerFigure.State.IDLE
+				view.night = 0.0
+				view.frame_to(view._field, view._vp_w, 0.0, 1.5, house.pos.x)
+				await wait_frames(4)
+				await photograph(dir, "%s-door-%d" % [chapter, i])
+
+
 func chapter_structure_probe(dir: String) -> void:
 	await start_day("a3c3")
-	var expected := ["cathedral_burning", "cells_barricaded", "refectory_siege", "belltower_broken", "crypt_open"]
+	var expected := ["cathedral_burning_snow", "cells_barricaded_snow", "refectory_siege_snow", "belltower_broken_snow", "crypt_open_snow"]
 	var map := Campaign.village_for_chapter("a3c3")
 	expect(map != null and map.shelters.size() >= expected.size(), "final monastery chapter has its full structure set")
 	if map == null:
@@ -920,8 +986,7 @@ func wood_activity_probe(dir: String) -> void:
 	expect(figure._work_item.visible and figure._work_item.texture != null,
 		"woodcutter shows the axe prop during the contact pose")
 	if figure._work_item.visible:
-		var grip_pose := FolkMotion.working_hand(figure.tool, figure._work)
-		var expected_grip := figure._posed_wrist(grip_pose)
+		var expected_grip := figure._posed_wrist()
 		expect(figure._work_item.position.distance_to(expected_grip) <= 1.0,
 			"axe handle stays attached to the animated wrist")
 	await photograph(dir, "wood-impact")

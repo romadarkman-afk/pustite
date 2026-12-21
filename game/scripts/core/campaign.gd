@@ -288,6 +288,10 @@ static func village_for_chapter(id: String) -> VillageDef:
 	var landmark: Dictionary = CHAPTER_LANDMARKS.get(id, {})
 	if not landmark.is_empty():
 		out.props.append(landmark.duplicate(true))
+	if id == "a3c3":
+		for prop: Dictionary in out.props:
+			if String(prop.id) == "prop_bench":
+				prop.pos = Vector2(310, 580)
 	out.presentation_id = String(world.get("location_id", id))
 	if id == "a1c2":
 		_layout_pochinok(out)
@@ -309,7 +313,7 @@ const RAIL_YARDS := {
 		"tracks": 570.0, "spawn": Vector2(355, 494), "prop": "prop_rail_crates", "prop_at": Vector2(479, 515), "prop_width": 49.0,
 	},
 	"a4c3": {
-		"doors": [Vector2(365, 250), Vector2(133, 313), Vector2(625, 308), Vector2(153, 465), Vector2(585, 469)],
+		"doors": [Vector2(365, 210), Vector2(133, 273), Vector2(625, 308), Vector2(153, 465), Vector2(585, 469)],
 		"well": Vector2(604, 373), "water": Vector2(580, 386), "wood": Vector2(215, 480), "lamp": Vector2(288, 290),
 		"tracks": 515.0, "spawn": Vector2(346, 474), "prop": "prop_rail_bench", "prop_at": Vector2(457, 503), "prop_width": 49.0,
 	},

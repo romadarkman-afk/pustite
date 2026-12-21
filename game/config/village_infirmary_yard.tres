@@ -83,7 +83,7 @@ title = "Заправить фонари"
 place = "у входа во двор"
 done_line = "Свет отмечает путь между корпусами."
 kind = 2
-pos = Vector2(390, 305)
+pos = Vector2(440, 330)
 portions = 2
 work_sec = 3.0
 
@@ -91,7 +91,7 @@ work_sec = 3.0
 script = ExtResource("1_village")
 shelters = Array[ExtResource("2_house")]([SubResource("shelter_infirmary"), SubResource("shelter_refectory"), SubResource("shelter_bathhouse")])
 decor = Array[ExtResource("2_house")]([SubResource("decor_bell_tower"), SubResource("decor_crypt")])
-lamps = PackedVector2Array(390, 305, 355, 420, 580, 470)
+lamps = PackedVector2Array(440, 330, 355, 420, 580, 470)
 well = Vector2(355, 420)
 props = Array[Dictionary]([])
 houses_key = "houses_monastery"

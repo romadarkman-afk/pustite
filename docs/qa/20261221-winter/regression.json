@@ -1,0 +1,560 @@
+[
+  {
+    "case": "story",
+    "pass": true,
+    "exit": 0,
+    "seconds": 21.2
+  },
+  {
+    "case": "weather",
+    "pass": true,
+    "exit": 0,
+    "seconds": 25.1
+  },
+  {
+    "case": "folk",
+    "pass": false,
+    "exit": 1,
+    "seconds": 33.5
+  },
+  {
+    "case": "field",
+    "pass": false,
+    "exit": 1,
+    "seconds": 27.6
+  },
+  {
+    "case": "bubbles",
+    "pass": false,
+    "exit": 1,
+    "seconds": 30.5
+  },
+  {
+    "case": "lights",
+    "pass": false,
+    "exit": 1,
+    "seconds": 18.4
+  },
+  {
+    "case": "village",
+    "pass": false,
+    "exit": 1,
+    "seconds": 61.1
+  },
+  {
+    "case": "soundmaps",
+    "pass": true,
+    "exit": 0,
+    "seconds": 19.1
+  },
+  {
+    "case": "sound",
+    "pass": true,
+    "exit": 0,
+    "seconds": 26.6
+  },
+  {
+    "case": "chapter1",
+    "pass": true,
+    "exit": 0,
+    "seconds": 20.2
+  },
+  {
+    "case": "diary",
+    "pass": false,
+    "exit": 1,
+    "seconds": 20.0
+  },
+  {
+    "case": "voice",
+    "pass": true,
+    "exit": 0,
+    "seconds": 19.6
+  },
+  {
+    "case": "parallax",
+    "pass": true,
+    "exit": 0,
+    "seconds": 23.8
+  },
+  {
+    "case": "layout",
+    "pass": false,
+    "exit": 1,
+    "seconds": 32.5
+  },
+  {
+    "case": "layout_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 32.0
+  },
+  {
+    "case": "slides",
+    "pass": false,
+    "exit": 1,
+    "seconds": 82.0
+  },
+  {
+    "case": "sim",
+    "pass": true,
+    "exit": 0,
+    "seconds": 47.5
+  },
+  {
+    "case": "chapters",
+    "pass": true,
+    "exit": 0,
+    "seconds": 57.4
+  },
+  {
+    "case": "lifecycle",
+    "pass": false,
+    "exit": 1,
+    "seconds": 26.8
+  },
+  {
+    "case": "flow",
+    "pass": false,
+    "exit": 1,
+    "seconds": 65.3
+  },
+  {
+    "case": "marks",
+    "pass": false,
+    "exit": 1,
+    "seconds": 27.4
+  },
+  {
+    "case": "input",
+    "pass": true,
+    "exit": 0,
+    "seconds": 34.0
+  },
+  {
+    "case": "hints",
+    "pass": true,
+    "exit": 0,
+    "seconds": 22.5
+  },
+  {
+    "case": "howto",
+    "pass": true,
+    "exit": 0,
+    "seconds": 25.2
+  },
+  {
+    "case": "night",
+    "pass": false,
+    "exit": 1,
+    "seconds": 26.4
+  },
+  {
+    "case": "eyes",
+    "pass": true,
+    "exit": 0,
+    "seconds": 17.4
+  },
+  {
+    "case": "checkpoint",
+    "pass": true,
+    "exit": 0,
+    "seconds": 18.8
+  },
+  {
+    "case": "talisman",
+    "pass": true,
+    "exit": 0,
+    "seconds": 28.5
+  },
+  {
+    "case": "bell",
+    "pass": true,
+    "exit": 0,
+    "seconds": 27.1
+  },
+  {
+    "case": "events",
+    "pass": false,
+    "exit": 1,
+    "seconds": 22.4
+  },
+  {
+    "case": "mimic",
+    "pass": false,
+    "exit": 1,
+    "seconds": 20.2
+  },
+  {
+    "case": "sabotage",
+    "pass": false,
+    "exit": 1,
+    "seconds": 20.9
+  },
+  {
+    "case": "box",
+    "pass": false,
+    "exit": 1,
+    "seconds": 18.7
+  },
+  {
+    "case": "difficulty",
+    "pass": false,
+    "exit": 1,
+    "seconds": 240.5
+  },
+  {
+    "case": "roles",
+    "pass": true,
+    "exit": 0,
+    "seconds": 23.4
+  },
+  {
+    "case": "meeting",
+    "pass": false,
+    "exit": 1,
+    "seconds": 21.2
+  },
+  {
+    "case": "crowd",
+    "pass": false,
+    "exit": 1,
+    "seconds": 320.0
+  },
+  {
+    "case": "tunnel",
+    "pass": false,
+    "exit": 1,
+    "seconds": 25.8
+  },
+  {
+    "case": "access",
+    "pass": false,
+    "exit": 1,
+    "seconds": 20.2
+  },
+  {
+    "case": "recap",
+    "pass": false,
+    "exit": 1,
+    "seconds": 52.8
+  },
+  {
+    "case": "cosmetics",
+    "pass": true,
+    "exit": 0,
+    "seconds": 22.2
+  },
+  {
+    "case": "daily",
+    "pass": true,
+    "exit": 0,
+    "seconds": 31.3
+  },
+  {
+    "case": "loc",
+    "pass": false,
+    "exit": 2,
+    "seconds": 240.6
+  },
+  {
+    "case": "adapt",
+    "pass": true,
+    "exit": 0,
+    "seconds": 239.3
+  },
+  {
+    "case": "display",
+    "pass": true,
+    "exit": 0,
+    "seconds": 38.5
+  },
+  {
+    "case": "gestures",
+    "pass": false,
+    "exit": 1,
+    "seconds": 55.5
+  },
+  {
+    "case": "candle",
+    "pass": true,
+    "exit": 0,
+    "seconds": 42.9
+  },
+  {
+    "case": "haptics",
+    "pass": true,
+    "exit": 0,
+    "seconds": 38.8
+  },
+  {
+    "case": "portraits",
+    "pass": true,
+    "exit": 0,
+    "seconds": 38.9
+  },
+  {
+    "case": "tension",
+    "pass": true,
+    "exit": 0,
+    "seconds": 41.8
+  },
+  {
+    "case": "doors",
+    "pass": true,
+    "exit": 0,
+    "seconds": 27.6
+  },
+  {
+    "case": "emptying",
+    "pass": false,
+    "exit": 1,
+    "seconds": 30.2
+  },
+  {
+    "case": "pairs",
+    "pass": false,
+    "exit": 1,
+    "seconds": 29.9
+  },
+  {
+    "case": "themes",
+    "pass": true,
+    "exit": 0,
+    "seconds": 28.2
+  },
+  {
+    "case": "actscenes",
+    "pass": false,
+    "exit": 2,
+    "seconds": 240.5
+  },
+  {
+    "case": "campmap",
+    "pass": false,
+    "exit": 0,
+    "seconds": 59.3
+  },
+  {
+    "case": "achicons",
+    "pass": false,
+    "exit": 1,
+    "seconds": 26.3
+  },
+  {
+    "case": "traces",
+    "pass": true,
+    "exit": 0,
+    "seconds": 27.9
+  },
+  {
+    "case": "storage",
+    "pass": true,
+    "exit": 0,
+    "seconds": 26.4
+  },
+  {
+    "case": "save",
+    "pass": true,
+    "exit": 0,
+    "seconds": 26.3
+  },
+  {
+    "case": "debugmenu",
+    "pass": true,
+    "exit": 0,
+    "seconds": 26.9
+  },
+  {
+    "case": "release",
+    "pass": true,
+    "exit": 0,
+    "seconds": 25.1
+  },
+  {
+    "case": "layout_ru",
+    "pass": false,
+    "exit": 1,
+    "seconds": 40.6
+  },
+  {
+    "case": "layout_ru_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 40.0
+  },
+  {
+    "case": "layout_en",
+    "pass": false,
+    "exit": 1,
+    "seconds": 38.4
+  },
+  {
+    "case": "layout_en_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 36.7
+  },
+  {
+    "case": "crowd_ru",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "crowd_en",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "layout_de",
+    "pass": false,
+    "exit": 1,
+    "seconds": 35.5
+  },
+  {
+    "case": "layout_de_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 34.5
+  },
+  {
+    "case": "layout_fr",
+    "pass": false,
+    "exit": 1,
+    "seconds": 33.3
+  },
+  {
+    "case": "layout_fr_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 32.1
+  },
+  {
+    "case": "crowd_de",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "crowd_fr",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "layout_es",
+    "pass": false,
+    "exit": 1,
+    "seconds": 32.0
+  },
+  {
+    "case": "layout_es_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 35.8
+  },
+  {
+    "case": "layout_pt",
+    "pass": false,
+    "exit": 1,
+    "seconds": 35.1
+  },
+  {
+    "case": "layout_pt_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 35.7
+  },
+  {
+    "case": "crowd_pt",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "crowd_es",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "layout_tr",
+    "pass": false,
+    "exit": 1,
+    "seconds": 35.8
+  },
+  {
+    "case": "layout_tr_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 36.5
+  },
+  {
+    "case": "layout_hi",
+    "pass": false,
+    "exit": 1,
+    "seconds": 38.8
+  },
+  {
+    "case": "layout_hi_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 38.0
+  },
+  {
+    "case": "crowd_tr",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "crowd_hi",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "layout_vi",
+    "pass": false,
+    "exit": 1,
+    "seconds": 40.3
+  },
+  {
+    "case": "layout_vi_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 39.1
+  },
+  {
+    "case": "layout_zh",
+    "pass": false,
+    "exit": 1,
+    "seconds": 39.5
+  },
+  {
+    "case": "layout_zh_t2",
+    "pass": false,
+    "exit": 1,
+    "seconds": 40.1
+  },
+  {
+    "case": "crowd_vi",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "crowd_zh",
+    "pass": false,
+    "exit": "timeout",
+    "seconds": 320
+  },
+  {
+    "case": "perf",
+    "pass": false,
+    "exit": 1,
+    "seconds": 67.5
+  }
+]
