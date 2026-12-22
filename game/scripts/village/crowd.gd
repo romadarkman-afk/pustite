@@ -19,7 +19,7 @@ var _fidget_clock := 2.0
 var _life_rng := RandomNumberGenerator.new()
 var _visit_day := -1
 var _visit_clock := 0.0
-var _visits: Dictionary[int, int] = {}
+var _visit_after: Dictionary[int, float] = {}
 var _visit_targets: Dictionary[int, Vector2] = {}
 var _label_layout_clock := 0.0
 var _indoors: Dictionary[int, int] = {}
@@ -35,7 +35,7 @@ func _ready() -> void:
 	y_sort_enabled = true
 func clear() -> void:
 	_visit_day = -1
-	_visits.clear()
+	_visit_after.clear()
 	_visit_targets.clear()
 	for f: VillagerFigure in figures.values():
 		f.queue_free()
@@ -1447,8 +1447,8 @@ func life_step(delta: float) -> void:
 				b.look_at_x(a.position.x, 1.6)
 				return
 
-# Утром идут к близким, к вечеру проверяют вход в выбранное убежище.
-# Расписание не расходует случайные числа партии и уступает работе.
+# Жители подходят к близким или проверяют укрытие. Между визитами ищут
+# свободный проход рядом. Прогулка уступает работе и не расходует случайные числа партии.
 func _schedule_visits(delta: float) -> void:
 	if Juice.instant or view == null or Nav.village != view or Game.m == null or Game.held():
 		return
@@ -1457,7 +1457,7 @@ func _schedule_visits(delta: float) -> void:
 		return
 	if _visit_day != m.day:
 		_visit_day = m.day
-		_visits.clear()
+		_visit_after.clear()
 		_visit_targets.clear()
 		_visit_clock = 3.0
 	_visit_clock -= delta
@@ -1473,12 +1473,16 @@ func _schedule_visits(delta: float) -> void:
 	var left := duration - Game.day_t
 	if left < 12.0:
 		return
-	var slot := 1 if Game.day_t < duration * 0.55 else 2
-	for v: Villager in m.alive_bots():
+	var early := Game.day_t < duration * 0.55
+	var residents := m.alive_bots()
+	residents.sort_custom(func(a: Villager, b: Villager) -> bool:
+		return _visit_after.get(a.id, 0.0) < _visit_after.get(b.id, 0.0))
+	for v: Villager in residents:
 		var f := figures.get(v.id) as VillagerFigure
-		if f == null or not f.is_free() or f.highlight or at_job.has(v.id) or _visits.get(v.id, 0) >= slot:
+		if f == null or not f.is_free() or f.highlight or at_job.has(v.id):
 			continue
-		if Game.day_t < posmod(v.id * 7 + m.day * 3, 18):
+		var first_visit := float(posmod(v.id * 7 + m.day * 3, 10))
+		if Game.day_t < _visit_after.get(v.id, first_visit):
 			continue
 		var window := left
 		for task: Director.JobTask in Game.tasks:
@@ -1489,31 +1493,42 @@ func _schedule_visits(delta: float) -> void:
 		var partner := v.grief_for if v.grief_days > 0 else v.partner_id
 		var other := figures.get(partner) as VillagerFigure
 		var grieving := v.grief_days > 0 and other != null and other.state == VillagerFigure.State.DEAD
-		var social := slot == 1 and other != null and other.is_free() and not other.is_player
+		var social := early and other != null and other.is_free() and not other.is_player
 		var focal := Vector2.INF
 		if grieving or social:
 			focal = other.position
 		elif v.announced_house >= 0 and v.announced_house < view.open_count and not view.dead_house(v.announced_house):
 			focal = navigation().entry(v.announced_house)
-		elif slot == 1:
+		elif early:
 			focal = view.def.well
-		if not focal.is_finite():
-			continue
 		var rest := 4.0 if grieving else 2.5
 		var reach := minf(340.0, (window - rest - 2.0) * VillagerFigure.WALK_SPEED * 0.5)
-		if f.position.distance_to(focal) > reach + 65.0:
+		if not _start_visit(v.id, f, focal, other if social else null, grieving, rest, reach):
 			continue
-		for offset: Vector2 in [Vector2(-58, 12), Vector2(58, 14), Vector2(0, 60)]:
-			var spot := focal + offset
-			if not _visit_clear(spot, f):
-				continue
-			var arrival := _visit_arrived.bind(f, focal, other if social else null, grieving, rest)
-			if f.stroll(spot - f.position, rest, arrival, reach):
-				_visits[v.id] = slot
-				_visit_targets[v.id] = spot
-				_visit_clock = 3.0
-				return
+		_visit_after[v.id] = Game.day_t + _life_rng.randf_range(14.0, 20.0)
+		_visit_clock = 2.5
+		return
 
+
+func _start_visit(vid: int, visitor: VillagerFigure, focal: Vector2, other: VillagerFigure, grieving: bool, rest: float, reach: float) -> bool:
+	var candidates: Array[Vector2] = []
+	if focal.is_finite() and visitor.position.distance_to(focal) < reach + 65.0:
+		for offset: Vector2 in [Vector2(-58, 12), Vector2(58, 14), Vector2(0, 60)]:
+			candidates.append(focal + offset)
+	if not grieving:
+		var side := _life_rng.randf_range(0.0, TAU)
+		for step in range(8):
+			var offset := Vector2.from_angle(side + step * TAU / 8.0) * Vector2(84.0, 61.0)
+			candidates.append(visitor.position + offset)
+	for point: Vector2 in candidates:
+		if not _visit_clear(point, visitor):
+			continue
+		var focus := focal if focal.is_finite() else point
+		var arrival := _visit_arrived.bind(visitor, focus, other, grieving, rest)
+		if visitor.stroll(point - visitor.position, rest, arrival, reach):
+			_visit_targets[vid] = point
+			return true
+	return false
 
 func _visit_clear(point: Vector2, visitor: VillagerFigure) -> bool:
 	if visitor.position.distance_to(point) < 38 or not navigation().is_walkable(point) or _hidden(point, true):
