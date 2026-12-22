@@ -162,6 +162,7 @@ scripts/ui/widgets/living_portrait.gd
 scripts/ui/widgets/talisman_reveal.gd
 scripts/village/art.gd
 scripts/village/crowd.gd
+scripts/village/field_work_rig.gd
 scripts/village/folk_beast.gd
 scripts/village/folk_motion.gd
 scripts/village/folk_wear.gd
