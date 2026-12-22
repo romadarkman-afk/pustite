@@ -106,6 +106,10 @@ var _work_side := 1.0
 var fishing_water := Vector2.INF
 var _fishing_rod: Node2D
 var _chop_side := 1.0
+var _water_contact := Vector2.INF
+var _water_bench := Vector2.INF
+var _work_duration := 3.0
+var _field_work: FieldWorkRig
 var _split_age := 1.0
 const BARK := preload("res://assets/village/realistic/prop_stump_axe.png")
 var _rig_dimensions := Vector2(52.0, 85.0)
@@ -250,11 +254,9 @@ const HERO_LANTERN := [HERO_M, HERO_F]
 const CARRIED_LAMP_HEIGHT := 0.24
 const CARRIED_LAMP_HANDLE := Vector2(0.5, 0.085)
 const CARRIED_LAMP_WICK_Y := 0.67
-const AXE_EDGE := Vector2(0.91, 0.19)
-const WORK_PROP_HEIGHTS := {"bucket": 0.24, "axe": 0.40, "can": 0.23, "oar": 0.49, "chalk": 0.085}
-## Нормированные точки на исходных PNG: топор и весло крепятся к видимому древку.
-const WORK_PROP_GRIPS := {"bucket": Vector2(0.5, 0.04), "axe": Vector2(0.16, 0.80),
-	"can": Vector2(0.21, 0.43), "oar": Vector2(0.32, 0.33), "chalk": Vector2(0.47, 0.62)}
+const WORK_PROP_HEIGHTS := {"can": 0.23, "oar": 0.49, "chalk": 0.085}
+## Точки крепления реквизита остальных действий к кисти на исходных PNG.
+const WORK_PROP_GRIPS := {"can": Vector2(0.21, 0.43), "oar": Vector2(0.32, 0.33), "chalk": Vector2(0.47, 0.62)}
 static var _folk_tex: Dictionary = {}
 static var _hero_hat_tex: Dictionary = {}
 static var _field_tex: Dictionary = {}
@@ -320,6 +322,9 @@ func setup(name: String, l: LookDef, player: bool) -> void:
 	_grip_overlay.visible = false
 	_grip_overlay.antialiased = true
 	body.add_child(_grip_overlay)
+	_field_work = FieldWorkRig.new()
+	_field_work.hide()
+	body.add_child(_field_work)
 	set_identity_color(0 if player else absi(name.hash()) % IDENTITY_COLORS.size())
 	# имя, отметки и стрелка «Вы» — поверх домов и колодца: житель у угла дома не теряет подпись
 	tag = Node2D.new()
@@ -826,7 +831,7 @@ func set_night(n: float) -> void:
 	if _door_rig != null and _door_rig.material is ShaderMaterial:
 		(_door_rig.material as ShaderMaterial).set_shader_parameter("night", n)
 	if lantern_light != null:
-		lantern_light.visible = n > 0.05
+		lantern_light.visible = n > 0.05 and not _uses_work_rig()
 		lantern_light.energy = 0.62 * n
 
 
@@ -1403,39 +1408,63 @@ func _path_length(path: PackedVector2Array) -> float:
 
 
 ## Встал к делу или отошёл. t — инструмент по виду дела.
-func set_working(on: bool, t: String = "") -> void:
-	if working != on or (on and t != tool):
-		working = on
-		tool = t if on else ""
-		_work = 0.0
-		fishing_water = Vector2.INF
-		if tool == "axe":
-			_chop_side = _face
-			_split_age = 1.0
-			var crowd := get_parent() as Crowd
-			if crowd != null:
-				var nearest := INF
-				for site: JobDef in crowd.day_jobs:
-					if site.kind == JobDef.Kind.WOOD and position.distance_to(site.pos) < nearest:
-						nearest = position.distance_to(site.pos)
-						_chop_side = -1.0 if position.x > site.pos.x else 1.0
-		if is_inside_tree() and get_parent() is Crowd:
-			var workers := get_parent() as Crowd
-			var owner_view := workers.view
-			if owner_view != null and owner_view.jobs_layer != null:
-				var sites := owner_view.jobs_layer
-				sites.invalidate_markers()
-				if tool == "oar":
-					fishing_water = sites.fishing_cast(self)
-		_fishing_rod.visible = working and tool == "oar" and not door_portrait
-		queue_redraw()
-		if working and is_player:
-			_view = FolkMotion.View.FRONT
-			lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
-		elif working and _view == FolkMotion.View.REAR:
-			_face_route(Vector2(_face, 0.0))
-		_work_item.hide()
-		body.queue_redraw()
+func set_working(on: bool, t: String = "", site: JobDef = null, duration: float = 3.0) -> void:
+	if working == on and (not on or t == tool):
+		return
+	working = on
+	tool = t if on else ""
+	_work_duration = maxf(duration, 0.1)
+	_work = 0.0
+	fishing_water = Vector2.INF
+	_water_contact = Vector2.INF
+	_water_bench = Vector2.INF
+	if tool == "axe" or tool == "bucket":
+		_prepare_work_site(site)
+	if get_parent() is Crowd:
+		var owner_view := (get_parent() as Crowd).view
+		if owner_view != null and owner_view.jobs_layer != null:
+			owner_view.jobs_layer.invalidate_markers()
+			if tool == "oar":
+				fishing_water = owner_view.jobs_layer.fishing_cast(self)
+	_fishing_rod.visible = working and tool == "oar" and not door_portrait
+	queue_redraw()
+	if working and is_player:
+		_view = FolkMotion.View.FRONT
+		lantern_light.position = _hero_lantern_pos() * Vector2(_face, 1.0)
+		lantern_light.visible = night > 0.05 and not _uses_work_rig()
+	elif working and _view == FolkMotion.View.REAR:
+		_face_route(Vector2(_face, 0.0))
+	_work_item.hide()
+	if not _uses_work_rig():
+		_field_work.hide()
+	body.queue_redraw()
+
+
+func _prepare_work_site(site: JobDef) -> void:
+	var kind := JobDef.Kind.WOOD if tool == "axe" else JobDef.Kind.WATER
+	var crowd := get_parent() as Crowd
+	if site == null and crowd != null:
+		var nearest := INF
+		for candidate: JobDef in crowd.day_jobs:
+			var distance := position.distance_squared_to(candidate.pos)
+			if candidate.kind == kind and distance < nearest:
+				nearest = distance
+				site = candidate
+	_chop_side = _face
+	_split_age = 1.0
+	if site == null:
+		return
+	if tool == "bucket":
+		var anchor := JobLayer.station_anchor(site)
+		_water_contact = anchor - Vector2(0, JobLayer.station_height(site) * 0.73)
+		_water_bench = anchor + JobLayer.WATER_BENCH_OFFSET - Vector2(0, JobLayer.WATER_BENCH_HEIGHT * 0.75)
+		_chop_side = 1.0 if _water_contact.x >= position.x else -1.0
+	else:
+		_chop_side = -1.0 if position.x > site.pos.x else 1.0
+
+
+func _uses_work_rig() -> bool:
+	return working and not door_portrait and sprite_id > 0 and tool in ["axe", "bucket"]
 
 
 ## Инструмент для вида дела.
@@ -1669,7 +1698,10 @@ func _process(delta: float) -> void:
 		_gait_mix = next_mix
 		body.queue_redraw()
 	if state == State.IDLE and working:
-		_work = fmod(_work + delta * 0.9, 1.0)
+		if tool == "bucket" and _uses_work_rig():
+			_work = minf(_work + delta / _work_duration, 1.0)
+		else:
+			_work = fmod(_work + delta * (0.62 if tool == "axe" else 0.9), 1.0)
 	var pose: Dictionary = pose_now()[1]
 	var speech_target := 1.0 if _talk_t > 0.0 and state == State.IDLE and not working and parcel < 0 else 0.0
 	_speech_pose = move_toward(_speech_pose, speech_target, delta * 5.0)
@@ -1681,7 +1713,9 @@ func _process(delta: float) -> void:
 	_render_tilt = lerpf(_render_tilt, tilt_target, 1.0 - exp(-9.0 * delta))
 	if absf(_render_tilt - tilt_before) > 0.0001:
 		body.queue_redraw()
-	if _rig_live and _rig_mat != null:
+	if _field_work.visible:
+		_update_field_work()
+	elif _rig_live and _rig_mat != null:
 		_rig_step(delta, pose)
 	if _parcel_lift >= 0.0:
 		body.queue_redraw()
@@ -1816,7 +1850,7 @@ func _fidget_pose(pose: Dictionary) -> String:
 ## Движение обновляется каждый игровой кадр. CanvasItem объединяет запросы до отрисовки,
 ## поэтому отдельный предел 24 Гц давал заметные рывки при лимите игры 60 кадров.
 func _anim_step(_delta: float) -> void:
-	if _rig_live and not door_portrait:
+	if (_rig_live or _field_work.visible) and not door_portrait:
 		return       # фотографию двигает шейдер, перерисовывать тело не нужно
 	body.queue_redraw()
 	queue_redraw()
@@ -1853,10 +1887,8 @@ const MEMORIAL := preload("res://assets/village/realistic/prop_graves.png")
 
 
 func strike_point() -> Vector2:
-	# Фиксированная точка рубки. Сторона зависит от того, в какой руке фонарь.
-	var reach := absf(_rig_grip.x) * 0.5 + _rig_dimensions.y * 0.26
-	var top := clampf(-_rig_grip.y * 0.52, 23.0, 34.0)
-	return Vector2(_chop_side * reach, -top)
+	var height := _figure_height() * 0.97
+	return Vector2(_chop_side * height * 0.34, -height * 0.29)
 
 
 func split_log() -> void:
@@ -2051,6 +2083,9 @@ func _bright(c: Color) -> Color:
 
 
 func _draw_body() -> void:
+	if _uses_work_rig() and _draw_field_work():
+		return
+	_field_work.hide()
 	var fp := pose_now()
 	# Если PNG выбранной шапки недоступен, используем запасное рисование героя кодом.
 	# Так шапка остаётся видна на поле; загруженный PNG-вариант сохранит исходный стиль.
@@ -2064,6 +2099,42 @@ func _draw_body() -> void:
 			_draw_brooch(Vector2(-4, -FIG_TOP * 0.63))
 		return
 	_draw_sprite(fp[0], fp[1])
+
+
+func _draw_field_work() -> bool:
+	var source := directional_tex(sprite_id, FolkMotion.View.FRONT)
+	if source == null:
+		source = folk_tex(sprite_id)
+	var item := item_texture("tool", tool)
+	if source == null or item == null:
+		return false
+	var height := _figure_height() * 0.97
+	var hat := hero_hat_texture(sprite_id, hero_hat_id) if is_player and hero_hat_id != "own" else null
+	_field_work.configure(source, hat, sprite_id, height, item)
+	_rig_dimensions = Vector2(height * source.get_width() / source.get_height(), height)
+	_rig_live = false
+	_door_rig.hide()
+	_door_shadow.hide()
+	_cast_poly.hide()
+	_grip_overlay.hide()
+	_work_item.hide()
+	_player_lamp.hide()
+	_brooch.hide()
+	_field_work.show()
+	_update_field_work()
+	return true
+
+
+func _update_field_work() -> void:
+	_face = _chop_side
+	body.scale = Vector2(_face, 1.0)
+	var water := Vector2(_rig_dimensions.y * 0.34, -_rig_dimensions.y * 0.32)
+	var bench := Vector2(water.x, -_rig_dimensions.y * 0.13)
+	if _water_contact.is_finite():
+		water = (_water_contact - position) * Vector2(_face, 1.0)
+		bench = (_water_bench - position) * Vector2(_face, 1.0)
+	_field_work.modulate = Color.WHITE.lerp(fx_fog_tint, fx_fog * 0.35).darkened(fx_wet * 0.08)
+	_field_work.apply_pose(tool, _work, strike_point() * Vector2(_face, 1.0), water, bench)
 
 
 ## Каждая сторона спрайта сохраняет возраст и одежду исходного персонажа.
@@ -2248,9 +2319,6 @@ func _push_rig_anatomy(h: float, w: float) -> void:
 func _rig_step(delta: float, pose: Dictionary) -> void:
 	if not is_visible_in_tree() or not body.visible or state == State.DEAD or state == State.GONE:
 		return
-	if working and tool == "axe":
-		_face = _chop_side * _work_side
-		body.scale.x = _face
 	var info := _rig_info_cur
 	var legs_k := float(info.get("legs", 0.0))
 	# При остановке после покадровой ходьбы не накладываем остаток
@@ -2381,8 +2449,6 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 		_arm_offset = (floor_grip - _posed_wrist(false)) * parcel_reach
 	var arm_angle := _arm_rotation(_arm_offset)
 	_render_arm_angle = lerpf(_render_arm_angle, arm_angle, 1.0 - exp(-18.0 * delta))
-	if working and tool == "axe" and _work_item.texture != null:
-		_render_arm_angle = lerpf(arm_angle, _axe_contact_angle(), _strike_weight())
 	_rig_mat.set_shader_parameter("arm_rotation", _render_arm_angle)
 	_rig_mat.set_shader_parameter("shoulder_at", _arm_shoulder())
 	var head_turn := clampf(turn + idle_glance, -0.8, 0.8) * _face
@@ -2396,7 +2462,7 @@ func _rig_step(delta: float, pose: Dictionary) -> void:
 
 
 func _select_items(bake_lamp: bool, pose: Dictionary) -> void:
-	_work_item.texture = item_texture("tool", tool) if not door_portrait and pose.has("work") and tool != "oar" else null
+	_work_item.texture = item_texture("tool", tool) if not door_portrait and pose.has("work") and WORK_PROP_HEIGHTS.has(tool) and tool != "oar" else null
 	_work_item.visible = _work_item.texture != null
 	_grip_overlay.visible = (_work_item.visible or _fishing_rod.visible) and _rig_live and not door_portrait
 	var spare_hand := not working or HERO_LANTERN.has(sprite_id)
@@ -2426,23 +2492,6 @@ func _draw_fishing_rod() -> void:
 	_fishing_rod.draw_polyline(PackedVector2Array([tip, slack, float_top]), Color(0.91, 0.86, 0.76, 0.69), 0.8, true)
 
 
-## При контакте кисть лежит на пересечении двух дуг: руки от плеча и лезвия от хвата.
-func _axe_contact_angle() -> float:
-	var arm := _rig_grip - _arm_shoulder()
-	var pivot := _posed_wrist(false) - arm
-	var target := strike_point() * Vector2(_face, 1.0) - pivot
-	var size := _work_item.texture.get_size()
-	var blade := (AXE_EDGE - Vector2(WORK_PROP_GRIPS["axe"])) * size
-	var reach := blade.length() * _rig_dimensions.y * float(WORK_PROP_HEIGHTS["axe"]) / size.y
-	var cosine := (target.length_squared() + arm.length_squared() - reach * reach) / maxf(2.0 * target.length() * arm.length(), 1.0)
-	var direction := target.angle() + _work_side * acos(clampf(cosine, -1.0, 1.0))
-	return clampf(wrapf(direction - arm.angle(), -PI, PI), -1.15, 1.15)
-
-
-func _strike_weight() -> float:
-	return smoothstep(0.66, FolkMotion.WOOD_IMPACT, _work) * (1.0 - smoothstep(0.91, 1.0, _work))
-
-
 func _place_items(pose: Dictionary) -> void:
 	if _work_item.visible:
 		var motion := FolkMotion.working_hand(tool, float(pose.get("work", 0.0)))
@@ -2452,14 +2501,7 @@ func _place_items(pose: Dictionary) -> void:
 		var upper := 1.0 - smoothstep(hip - ramp, hip + ramp, _active_wrist_uv.y)
 		var angle := motion.z * _work_side + upper * _rig_body_motion.w
 		var grip: Vector2 = WORK_PROP_GRIPS[tool]
-		_work_item.flip_h = tool == "axe" and _work_side < 0
-		if tool == "axe":
-			if _work_item.flip_h:
-				grip.x = 1.0 - grip.x
-			var edge := Vector2(AXE_EDGE.x if _work_side > 0 else 1.0 - AXE_EDGE.x, AXE_EDGE.y)
-			var blade := (edge - grip) * _work_item.texture.get_size()
-			var to_log := strike_point() * Vector2(_face, 1) - wrist
-			angle = lerp_angle(angle, blade.angle_to(to_log), _strike_weight())
+
 		_set_item_geometry(_work_item, wrist, float(WORK_PROP_HEIGHTS[tool]), grip, angle)
 	if _player_lamp.visible:
 		var sway := 0.08 * sin(_walk * TAU) * _walk_weight

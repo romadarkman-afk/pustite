@@ -66,24 +66,6 @@ static func working_hand(tool: String, phase: float) -> Vector3:
 	var cycle := fposmod(phase, 1.0)
 	var wave := sin(TAU * cycle)
 	match tool:
-		"axe":
-			var ready := Vector3(5.0, 1.0, 1.25)
-			var lifted := Vector3(4.0, -8.0, 0.18)
-			var raised := Vector3(12.0, -27.0, -1.14)
-			var impact := Vector3(16.0, 8.0, 1.20)
-			var recoil := Vector3(12.0, 6.0, 1.43)
-			if cycle < 0.31:
-				return ready.lerp(lifted, smoothstep(0.0, 0.31, cycle))
-			if cycle < 0.63:
-				return lifted.lerp(raised, smoothstep(0.31, 0.63, cycle))
-			if cycle < WOOD_IMPACT:
-				return raised.lerp(impact, smoothstep(0.63, WOOD_IMPACT, cycle))
-			if cycle < 0.94:
-				return impact.lerp(recoil, smoothstep(WOOD_IMPACT, 0.94, cycle))
-			return recoil.lerp(ready, smoothstep(0.94, 1.0, cycle))
-		"bucket":
-			var lift := 0.5 - 0.5 * cos(TAU * cycle)
-			return Vector3(2.0 + 4.0 * lift, 6.0 - 11.0 * lift, -0.18 + 0.38 * lift)
 		"can":
 			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
 			return Vector3(4.0 + 6.0 * pour, -4.0 - 3.0 * pour, pour * 0.88)
@@ -100,13 +82,6 @@ static func working_body(tool: String, phase: float) -> Vector3:
 	var cycle := fposmod(phase, 1.0)
 	var wave := sin(TAU * cycle)
 	match tool:
-		"axe":
-			var load := smoothstep(0.0, 0.54, cycle) * (1.0 - smoothstep(0.64, 0.9, cycle))
-			var impact := exp(-pow((cycle - WOOD_IMPACT) / 0.035, 2.0))
-			return Vector3(-4.2 * load + 5.7 * impact, 3.8 * impact, -0.13 * load + 0.19 * impact)
-		"bucket":
-			var lower := 0.5 - 0.5 * cos(TAU * cycle)
-			return Vector3(3.2 * wave, 4.5 * lower, 0.16 * lower)
 		"can":
 			var pour := smoothstep(0.0, 0.26, cycle) * (1.0 - smoothstep(0.64, 0.99, cycle))
 			return Vector3(4.0 * pour, 1.8 * pour, 0.13 * pour)

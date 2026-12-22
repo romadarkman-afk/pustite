@@ -731,10 +731,6 @@ func _segment_clear(a: Vector2, b: Vector2, _walls: Array[Rect2]) -> bool:
 ## Место у дела: первый работник встаёт на само место, следующие — по бокам.
 func job_spot(ji: int, vid: int) -> Vector2:
 	var job: JobDef = day_jobs[ji] if ji < day_jobs.size() else view.def.jobs[ji]
-	var base := job.pos
-	if job.kind == JobDef.Kind.WOOD:
-		# Работник стоит у колоды, но оставляет место для замаха и контакта топора.
-		base += Vector2(39.0, 0.0)
 	var k := 0
 	for other: int in at_job:
 		if other != vid and at_job[other] == ji:
@@ -745,8 +741,28 @@ func job_spot(ji: int, vid: int) -> Vector2:
 			var bank := _fishing_stand(job.pos, water, ji, vid)
 			if bank.is_finite():
 				return bank
-	var offs := [0.0, -78.0, 52.0, -130.0] if job.kind == JobDef.Kind.WOOD else [0.0, -50.0, 50.0, -100.0]
-	return walk_clamp(base + Vector2(offs[k % offs.size()], 0))
+	if job.kind == JobDef.Kind.WATER:
+		return _visible_work_spot(JobLayer.station_anchor(job), k, [
+			Vector2(34, 10), Vector2(-34, 10), Vector2(49, 18), Vector2(-49, 18)])
+	if job.kind == JobDef.Kind.WOOD:
+		return _visible_work_spot(job.pos, k, [
+			Vector2(-38, 13), Vector2(38, 13), Vector2(-52, 33), Vector2(52, 33)])
+	var offsets := [0.0, -50.0, 50.0, -100.0]
+	return walk_clamp(job.pos + Vector2(offsets[k % offsets.size()], 0.0))
+
+
+func _visible_work_spot(site: Vector2, order: int, offsets: Array[Vector2]) -> Vector2:
+	# Для работы руками важна видимость корпуса над крышей, а не только
+	# свободная клетка под подошвами. Пробуем обе стороны одного места.
+	var candidates: Array[Vector2] = []
+	for offset: Vector2 in offsets:
+		var point := walk_clamp(site + offset)
+		if absf(point.x - site.x) >= 24.0 and not _hidden(point, true):
+			if not candidates.any(func(other: Vector2) -> bool: return other.distance_to(point) < 24.0):
+				candidates.append(point)
+	if order < candidates.size():
+		return candidates[order]
+	return walk_clamp(site + offsets[order % offsets.size()])
 
 
 func _fishing_stand(site: Vector2, shore: Vector2, ji: int, vid: int) -> Vector2:
@@ -781,13 +797,14 @@ func send_to_job(vid: int, ji: int) -> void:
 	var spot := job_spot(ji, vid)
 	at_job[vid] = ji
 	f.set_working(false)
-	var t := VillagerFigure.tool_for(day_jobs[ji].kind) if ji >= 0 and ji < day_jobs.size() else ""
+	var site: JobDef = day_jobs[ji] if ji >= 0 and ji < day_jobs.size() else null
+	var t := VillagerFigure.tool_for(site.kind) if site != null else ""
 	if not f.walk_to(spot, func() -> void:
 		if at_job.get(vid, -1) == ji and f.position.distance_to(spot) < 2.0:
 			if ji >= 0 and ji < day_jobs.size():
 				f.look_at_x(day_jobs[ji].pos.x, 0.25)
 			if Game.bot_job_arrived(vid, ji, true):
-				f.set_working(true, t)
+				f.set_working(true, t, site, Director.WORK_SEC)
 			else:
 				leave_job(vid)):
 		at_job.erase(vid)

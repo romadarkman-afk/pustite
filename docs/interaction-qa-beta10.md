@@ -20,4 +20,26 @@
 | Монастырь | 45 → 45 с | 12 → 12 с |
 | Перрон | 66 → 39 с | 21 → 19 с |
 
-Во всех запусках завершились 6 из 6 запланированных работ. На перроне суммарное время без активности по всей карте выросло примерно с 13 до 16 секунд. В кадре оно сократилось. На монастыре самый долгий простой остался, хотя у остальных жителей паузы стали короче. Логи и кадры исходных циклов в `build/interaction-review-beta10/`. Рубка и вода открыты для переделки. Проверка на физическом Android остаётся открытой.
+Во всех запусках завершились 6 из 6 запланированных работ. На перроне суммарное время без активности по всей карте выросло примерно с 13 до 16 секунд. В кадре оно сократилось. На монастыре самый долгий простой остался, хотя у остальных жителей паузы стали короче. Логи и кадры исходных циклов в `build/interaction-review-beta10/`. Результаты переделки рабочих поз ниже. Проверка на физическом Android остаётся открытой.
+
+
+## Рубка и набор воды после переделки
+
+Рубку и набор воды перевёл на отдельные части фигуры. Плечи, предплечья и верх корпуса поворачиваются как цельные детали. Подошвы сохраняют опору. При рубке обе кисти держат топорище, замах виден над головой, лезвие касается полена. Герой убирает фонарь на время работы двумя руками. У источника руки тянут верёвку, затем держат дужку и опускают ведро на скамью. Рабочие точки у дров и воды проверяют, виден ли корпус рядом с постройкой.
+
+[Рубка до и после, герой и Тимур](qa/20261221-work-motion/wood-before-after.mp4) · [Набор воды до и после, герой и Лида](qa/20261221-work-motion/water-before-after.mp4). [Кадр рубки](qa/20261221-work-motion/wood-comparison.jpg) · [Кадр набора воды](qa/20261221-work-motion/water-comparison.jpg).
+
+Обе записи сняты в Godot 4.6 на Мельничном дворе из одного снимка дня. Камера, рабочие точки и масштаб совпадают. В колонке «До» работает прежняя анимация с той же точкой для сравнения. Кадры скомпонованы без увеличения, 30 кадров в секунду, без звука. Герой начал работу обычной командой, Тимур и Лида по назначенному заданию. Все четыре работы завершились и засчитали порцию.
+
+На 4 646 позах для 23 персонажей проверены длины рук, расстояния между точками корпуса, контакт кистей с предметами и постановка ведра. Замер у полена с обеих сторон в целевом тесте показал нулевую погрешность в точной фазе удара. В записанных кадрах рядом с моментом контакта расстояние от лезвия до полена меньше одной единицы карты. Остальные рабочие позы и проверка на телефоне остаются открытыми. Исходные кадры и логи лежат в `build/rig-work-beta11/`.
+
+[Атлас рукавов и кистей](../game/assets/folk/realistic/items/work_sleeves.png) создан во встроенном генераторе изображений по исходному спрайту героя, с текстурами шерсти и кожи на прозрачном фоне. В игре части атласа накладываются отдельно, в цвете одежды персонажа.
+
+<details>
+<summary>Промпт для рабочего атласа</summary>
+
+```text
+Create an original production 2D game animation asset sheet, 4 separate isolated photoreal cloth/leather elements laid out far apart on a fully transparent background, single horizontal row, equal cell spacing, no ground, no text, no marks, no full figure. The reference is for material and period only: a late 19th-century village worker's coarse brown jacket and warm detailed photographic game sprite. Left cell a short rounded upper-arm coat sleeve section mostly brown wool with a sharply defined edge and no hand, vertically oriented from shoulder on top to elbow at bottom, thick but realistic. Second cell a fitted lower-arm coat sleeve section matching the first, elbow on top, narrow cuff at bottom, vertically oriented, sharply stitched cuff. Third cell a strong work-worn bare hand in side view with bent knuckles closed around a horizontal invisible handle, relaxed realistic subtly shaded brown skin, with only a tiny portion of wrist extending to the left, isolated. Fourth cell the same fist grip in a dark worn leather glove. Crisp hard photographic cutout edges and strong textile detail, rich midtone detail and matte material, photographed from a neutral game-sprite three-quarter side view. Preserve space around all four disconnected pieces so they can be independently cropped. No objects in the hands, no axe, no apparent motion blur, no gradients or halo in alpha around the cutouts.
+```
+
+</details>

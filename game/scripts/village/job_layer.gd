@@ -14,6 +14,9 @@ const TOUCH_SIZE := 84.0
 const MARKER_REACH := 88.0
 const DETAIL_MARKER_REACH := 96.0
 const STATION_OFFSET := Vector2(-19, 2)
+const WATER_BENCH := preload("res://assets/village/realistic/prop_bench.png")
+const WATER_BENCH_OFFSET := Vector2(0, 14)
+const WATER_BENCH_HEIGHT := 19.0
 const STATION_DIR := "res://assets/village/realistic/jobs/"
 const PURPOSE_SIZE := 11
 const PURPOSE_BREAKS := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
@@ -623,7 +626,7 @@ func _step_work_sounds() -> void:
 func _work_sound_cue(tool: String) -> Dictionary:
 	match tool:
 		"axe": return {"phase": FolkMotion.WOOD_IMPACT, "sound": "hammer", "vol": -16.0}
-		"bucket": return {"phase": 0.46, "sound": "water_drip", "vol": -20.0}
+		"bucket": return {"phase": 0.34, "sound": "water_drip", "vol": -20.0}
 		"can": return {"phase": 0.44, "sound": "candle_wick", "vol": -21.0}
 		"oar": return {"phase": 0.25, "sound": "water_drip", "vol": -20.0}
 		"chalk": return {"phase": 0.42, "sound": "scratch", "vol": -19.0}
@@ -654,6 +657,8 @@ func _work_sound_position(figure: VillagerFigure, tool: String) -> Vector2:
 		return figure.fishing_water if figure.fishing_water.is_finite() else fishing_water_point(nearest)
 	if tool == "axe":
 		return view.to_local(figure.to_global(figure.strike_point()))
+	if tool == "bucket" and figure._water_contact.is_finite():
+		return view.to_local(view.crowd.to_global(figure._water_contact))
 	return nearest.pos
 
 
@@ -1000,6 +1005,10 @@ func _paint_station(canvas: CanvasItem, i: int) -> void:
 	Art.shape(canvas, Art.ellipse(p, Vector2(art_size.x * 0.54, 4.3), 14), Color(0.025, 0.022, 0.02, 0.42), Color.TRANSPARENT, 0.0)
 	var tint := Color.WHITE if state <= 0 or job.kind == JobDef.Kind.TALISMAN else Color(0.85, 0.83, 0.80)
 	canvas.draw_texture_rect_region(tex, Rect2(p - Vector2(art_size.x * 0.5, art_size.y), art_size), source, tint)
+	if job.kind == JobDef.Kind.WATER:
+		var bench_size := WATER_BENCH.get_size() * (WATER_BENCH_HEIGHT / WATER_BENCH.get_height())
+		var foot := p + WATER_BENCH_OFFSET
+		canvas.draw_texture_rect(WATER_BENCH, Rect2(foot - Vector2(bench_size.x * 0.5, bench_size.y), bench_size), false)
 
 
 static func station_height(job: JobDef) -> float:

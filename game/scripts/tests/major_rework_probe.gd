@@ -515,15 +515,9 @@ func solo_wood_probe(dir: String) -> void:
 		player._chop_side = side
 		for pose: float in [0.20, 0.59, 0.74, FolkMotion.WOOD_IMPACT, 0.96]:
 			player._work = pose
-			player._rig_step(1.0 / 60.0, player.pose_now()[1])
-			player._place_items(player.pose_now()[1])
+			player._update_field_work()
 			if is_equal_approx(pose, FolkMotion.WOOD_IMPACT):
-				var axe := player._work_item
-				var edge_uv := VillagerFigure.AXE_EDGE
-				if axe.flip_h:
-					edge_uv.x = 1.0 - edge_uv.x
-				var edge := axe.to_global((edge_uv - Vector2(0.5, 0.5)) * axe.texture.get_size() + axe.offset)
-				var error := player.to_local(edge).distance_to(player.strike_point())
+				var error := player._field_work.blade_error()
 				print("SOLO_AXE side=%.0f contact_error=%.2f" % [side, error])
 				expect(error <= 2.0, "axe reaches the log on either side")
 			player.set_process(false)
@@ -1084,12 +1078,18 @@ func wood_activity_probe(dir: String) -> void:
 	view.follow = null
 	view.frame_to(view._field, view._vp_w, 0.0, 2.0, job.pos.x)
 	await wait_frames(3)
-	expect(figure._work_item.visible and figure._work_item.texture != null,
-		"woodcutter shows the axe prop during the contact pose")
-	if figure._work_item.visible:
-		var expected_grip := figure._posed_wrist()
-		expect(figure._work_item.position.distance_to(expected_grip) <= 1.0,
-			"axe handle stays attached to the animated wrist")
+	figure._work = FolkMotion.WOOD_IMPACT
+	figure._update_field_work()
+	var rig := figure._field_work
+	expect(rig.visible and rig._item != null, "woodcutter shows the axe prop during the contact pose")
+	expect(rig.blade_error() <= 2.0, "the blade contacts the log")
+	expect(rig._near_arm[2].distance_to(rig._grip) <= 0.25
+		and rig._far_arm[2].distance_to(rig._other_grip) <= 0.25,
+		"both hands hold the axe at impact")
+	for arm: PackedVector2Array in [rig._near_arm, rig._far_arm]:
+		expect(is_equal_approx(arm[0].distance_to(arm[1]), rig._size.y * FieldWorkRig.UPPER_ARM)
+			and is_equal_approx(arm[1].distance_to(arm[2]), rig._size.y * FieldWorkRig.LOWER_ARM),
+			"arm lengths stay fixed at impact")
 	await photograph(dir, "wood-impact")
 	figure.set_working(false)
 
@@ -1293,7 +1293,7 @@ func work_sound_probe() -> void:
 		return
 	var old_position := actor.position
 	var expected := {
-		JobDef.Kind.WATER: ["bucket", "water_drip", 0.46],
+		JobDef.Kind.WATER: ["bucket", "water_drip", 0.34],
 		JobDef.Kind.WOOD: ["axe", "hammer", 0.88],
 		JobDef.Kind.LAMP: ["can", "candle_wick", 0.44],
 		JobDef.Kind.FISH: ["oar", "water_drip", 0.25],

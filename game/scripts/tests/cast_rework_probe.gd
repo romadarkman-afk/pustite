@@ -178,6 +178,20 @@ func _work(figure: VillagerFigure) -> void:
 				"fishing uses the rod drawn from the hand instead of the oar sprite")
 			await _resident_screen(figure, "tool-" + tool)
 			continue
+		if tool in ["bucket", "axe"]:
+			var rig := figure._field_work
+			_check(rig.visible and rig._item != null and rig._item.resource_path.ends_with("tool_" + tool + ".png"),
+				"rigid work prop visible " + tool)
+			var before := rig._item_at
+			await _time(0.25)
+			_check(before.distance_to(rig._item_at) > 0.2 and figure.position == figure._last_position,
+				"rigid work moves the prop and keeps feet planted " + tool)
+			for arm: PackedVector2Array in [rig._near_arm, rig._far_arm]:
+				_check(is_equal_approx(arm[0].distance_to(arm[1]), rig._size.y * FieldWorkRig.UPPER_ARM)
+					and is_equal_approx(arm[1].distance_to(arm[2]), rig._size.y * FieldWorkRig.LOWER_ARM),
+					"upper arm and forearm keep their lengths " + tool)
+			await _resident_screen(figure, "tool-" + tool)
+			continue
 		_check(figure._work_item.visible and figure._work_item.texture.resource_path.ends_with("tool_" + tool + ".png"),
 			"work prop visible " + tool)
 		var prop_image := figure._work_item.texture.get_image()
@@ -207,7 +221,7 @@ func _work(figure: VillagerFigure) -> void:
 		await _time(0.23)
 	figure.set_working(false)
 	await _time(0.16)
-	_check(not figure._work_item.visible and not figure._fishing_rod.visible, "tool clears after work")
+	_check(not figure._work_item.visible and not figure._fishing_rod.visible and not figure._field_work.visible, "tool clears after work")
 
 
 func _wardrobe() -> void:

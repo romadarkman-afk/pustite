@@ -1181,8 +1181,12 @@ func _on_job_finished(vid: int, ji: int, counted: bool, real: bool) -> void:
 func _on_player_job() -> void:
 	var cr := village.crowd
 	if cr.figures.has(0):
-		var tl := VillagerFigure.tool_for(Game.m.jobs[Game.player_job].kind) if Game.player_job >= 0 else ""
-		(cr.figures[0] as VillagerFigure).set_working(Game.player_job >= 0, tl)
+		var f := cr.figures[0] as VillagerFigure
+		if Game.player_job >= 0:
+			var site: JobDef = Game.m.jobs[Game.player_job]
+			f.set_working(true, VillagerFigure.tool_for(site.kind), site, site.work_sec)
+		else:
+			f.set_working(false)
 	village.jobs_layer.set_progress(Game.player_job, Game.player_job_progress())
 
 
