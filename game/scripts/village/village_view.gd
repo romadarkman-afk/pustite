@@ -57,6 +57,7 @@ var _props: Array[VillageProp] = []        ## дома, колодец, фона
 var _house_props: Dictionary[HouseDef, VillageProp] = {}
 var _revealed_houses: Dictionary[HouseDef, float] = {}
 var _threshold_lights: Dictionary[int, float] = {}
+var _delivery_props: Dictionary[int, VillageProp] = {}
 var _threshold_tweens: Dictionary[int, Tween] = {}
 var _labels: Node2D                        ## таблички убежищ — над толпой
 var _shelter_label_layout_cache: Array[Rect2] = []
@@ -922,6 +923,9 @@ func _build_props() -> void:
 		pulse.kill()
 	_threshold_tweens.clear()
 	_threshold_lights.clear()
+	for delivery: VillageProp in _delivery_props.values():
+		delivery.queue_free()
+	_delivery_props.clear()
 	for i in range(def.shelters.size()):
 		var idx := i
 		var h := def.shelters[i]
@@ -1038,6 +1042,46 @@ func _fade_house(prop: VillageProp, opacity: float) -> void:
 	prop.set_meta("coverage", tween)
 
 
+func threshold_handle(i: int) -> Vector2:
+	var house := def.shelters[i]
+	var door := door_rect(house)
+	return door.position + door.size * Vector2(0.26 if not _flip(house) else 0.74, 0.58)
+
+
+func threshold_inside(i: int, entry: Vector2) -> Vector2:
+	if not entry.is_finite():
+		return entry
+	var door := door_rect(def.shelters[i])
+	var step := Vector2(door.get_center().x, door.end.y - 7.0) - entry
+	return entry + step.limit_length(34.0)
+
+
+func place_delivery(house: int, kind: JobDef.Kind, at: Vector2, facing: float, height: float) -> void:
+	var tex := VillagerFigure.parcel_texture(kind)
+	if tex == null:
+		return
+	var previous := _delivery_props.get(house) as VillageProp
+	if is_instance_valid(previous):
+		previous.queue_free()
+	var layout := FieldWorkRig.parcel_layout(kind)
+	var size := tex.get_size() * height * layout.z / tex.get_height()
+	var foot := at + Vector2(facing * FieldWorkRig.PARCEL_FOOT_X * height, 0.0)
+	var anchor := layout.x if facing > 0 else 1.0 - layout.x
+	var rect := Rect2(foot - Vector2(size.x * anchor, size.y), size)
+	var prop := VillageProp.new()
+	prop.position = foot + Vector2(0, 1)
+	prop.paint = func(ci: CanvasItem) -> void: _blit(ci, tex, rect, facing < 0, _night_mod(_nq()))
+	crowd.add_child(prop)
+	_delivery_props[house] = prop
+	var fade := prop.create_tween()
+	fade.tween_interval(3.2)
+	fade.tween_property(prop, "modulate:a", 0.0, 0.35)
+	fade.tween_callback(func() -> void:
+		if _delivery_props.get(house) == prop:
+			_delivery_props.erase(house)
+		prop.queue_free())
+
+
 func pulse_threshold(i: int) -> void:
 	if Juice.instant or i < 0 or i >= open_count or not _house_props.has(def.shelters[i]):
 		return
@@ -1057,6 +1101,35 @@ func pulse_threshold(i: int) -> void:
 		_threshold_lights.erase(i))
 
 
+func _paint_open_threshold(ci: CanvasItem, h: HouseDef, amount: float, n: float) -> void:
+	var door := door_rect(h)
+	var mirrored := _flip(h)
+	var hinge := door.position.x if mirrored else door.end.x
+	var direction := 1.0 if mirrored else -1.0
+	var edge := hinge + direction * door.size.x * (1.0 - 0.71 * amount)
+	var top := door.position.y
+	var foot := door.end.y
+	ci.draw_rect(door.grow(-1.0), Color(0.07, 0.042, 0.029, 0.97 * smoothstep(0.0, 0.23, amount)))
+	var texture: Texture2D = _tex.get(String(_art(h)[0]) + "_day")
+	var uv: Rect2 = _art(h)[2]
+	if texture != null:
+		var hinge_u := uv.end.x
+		var edge_u := uv.position.x
+		var points := PackedVector2Array([
+			Vector2(hinge, top), Vector2(edge, top + door.size.y * 0.12 * amount),
+			Vector2(edge, foot - door.size.y * 0.19 * amount), Vector2(hinge, foot),
+		])
+		var sample := PackedVector2Array([
+			Vector2(hinge_u, uv.position.y), Vector2(edge_u, uv.position.y),
+			Vector2(edge_u, uv.end.y), Vector2(hinge_u, uv.end.y),
+		])
+		ci.draw_polygon(points, PackedColorArray([_night_mod(n).darkened(0.15 * amount)]), sample, texture)
+	var mid := Vector2(lerpf(door.get_center().x, edge, 0.25), foot - 1.0)
+	ci.draw_colored_polygon(PackedVector2Array([
+		mid + Vector2(-5, 0), mid + Vector2(5, 0), mid + Vector2(11, 10), mid + Vector2(-11, 10),
+	]), Color(0.94, 0.61, 0.24, amount * n * 0.43))
+
+
 ## Убежище с оберегом. Выбранный ночью вход отмечен у порога.
 func _paint_shelter(ci: CanvasItem, i: int) -> void:
 	var h: HouseDef = def.shelters[i]
@@ -1066,14 +1139,7 @@ func _paint_shelter(ci: CanvasItem, i: int) -> void:
 	_draw_house(ci, h, 2 if dead else (1 if i < open_count else 2), n, house_lit(i, n), talismans[i] if i < talismans.size() else 2)
 	if _threshold_lights.has(i):
 		var glow := _threshold_lights[i]
-		var threshold := door_rect(h).grow(-1.0)
-		var slit := Rect2(threshold.position, Vector2(threshold.size.x * (0.23 + glow * 0.40), threshold.size.y))
-		ci.draw_rect(slit, Color(0.08, 0.045, 0.027, glow * 0.90))
-		var mid := Vector2(slit.get_center().x, slit.end.y)
-		ci.draw_colored_polygon(PackedVector2Array([
-			mid + Vector2(-6, 0), mid + Vector2(6, 0), mid + Vector2(14, 13), mid + Vector2(-12, 13),
-		]), Color(0.94, 0.61, 0.24, glow * (0.30 + n * 0.26)))
-		ci.draw_line(slit.position, slit.position + Vector2(0, slit.size.y), Color(1.0, 0.79, 0.46, glow * 0.76), 2.0)
+		_paint_open_threshold(ci, h, glow, n)
 	var loss := int(loss_houses.get(i, 0))
 	if loss > 0:
 		var empty := _empty_loss.has(i)

@@ -1295,8 +1295,8 @@ func work_sound_probe() -> void:
 	var expected := {
 		JobDef.Kind.WATER: ["bucket", "water_drip", 0.34],
 		JobDef.Kind.WOOD: ["axe", "hammer", 0.88],
-		JobDef.Kind.LAMP: ["can", "candle_wick", 0.44],
-		JobDef.Kind.FISH: ["oar", "water_drip", 0.25],
+		JobDef.Kind.LAMP: ["can", "candle_wick", FieldWorkRig.POUR],
+		JobDef.Kind.FISH: ["oar", "water_drip", FieldWorkRig.CAST_LANDS],
 		JobDef.Kind.TALISMAN: ["chalk", "scratch", 0.42],
 	}
 	for kind: int in expected:

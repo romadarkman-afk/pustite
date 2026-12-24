@@ -627,8 +627,8 @@ func _work_sound_cue(tool: String) -> Dictionary:
 	match tool:
 		"axe": return {"phase": FolkMotion.WOOD_IMPACT, "sound": "hammer", "vol": -16.0}
 		"bucket": return {"phase": 0.34, "sound": "water_drip", "vol": -20.0}
-		"can": return {"phase": 0.44, "sound": "candle_wick", "vol": -21.0}
-		"oar": return {"phase": 0.25, "sound": "water_drip", "vol": -20.0}
+		"can": return {"phase": FieldWorkRig.POUR, "sound": "candle_wick", "vol": -21.0}
+		"oar": return {"phase": FieldWorkRig.CAST_LANDS, "sound": "water_drip", "vol": -20.0}
 		"chalk": return {"phase": 0.42, "sound": "scratch", "vol": -19.0}
 	return {}
 
@@ -659,6 +659,9 @@ func _work_sound_position(figure: VillagerFigure, tool: String) -> Vector2:
 		return view.to_local(figure.to_global(figure.strike_point()))
 	if tool == "bucket" and figure._water_contact.is_finite():
 		return view.to_local(view.crowd.to_global(figure._water_contact))
+	if tool == "can":
+		var port := figure._oil_port
+		return view.to_local(view.crowd.to_global(port)) if port.is_finite() else lamp_fill_point(nearest)
 	return nearest.pos
 
 
@@ -771,8 +774,11 @@ func _draw_fishing_activity() -> void:
 	for figure: VillagerFigure in view.crowd.figures.values():
 		if not figure.working or figure.tool != "oar" or not figure.fishing_water.is_finite():
 			continue
+		var real_cast := figure._uses_work_rig()
+		if real_cast and (figure._work < FieldWorkRig.CAST_LANDS or figure._work > FieldWorkRig.CAST_LIFT):
+			continue
 		var point := canvas_from_world * figure.fishing_water
-		var pulse := fposmod(figure._work - 0.25, 1.0)
+		var pulse := fposmod((figure._work - FieldWorkRig.CAST_LANDS) * 2.8, 1.0) if real_cast else fposmod(figure._work - 0.25, 1.0)
 		var alpha := 0.56 * (1.0 - pulse)
 		for ring in 2:
 			var radius := 3.0 + pulse * 13.0 + ring * 4.0
@@ -926,6 +932,11 @@ static func station_anchor(job: JobDef) -> Vector2:
 	if job.kind == JobDef.Kind.FISH:
 		return job.pos + Vector2(-26.0, 2.0)
 	return job.pos + STATION_OFFSET
+
+
+static func lamp_fill_point(job: JobDef) -> Vector2:
+	# Крышка резервуара на фото фонаря в атласе рабочих мест.
+	return station_anchor(job) + Vector2(-0.094, -0.452) * station_height(job)
 
 
 ## Предметы сортируются по глубине вместе с домами и жителями. Метки остаются поверх поля.

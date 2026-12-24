@@ -644,7 +644,7 @@ func _on_phase(phase: Match.Phase) -> void:
 		var boarding_screen := host.current
 		Game.hold(&"threshold_transition")
 		village.crowd.stage_boarding(boarding_match, true)
-		await Juice.wait(0.66)
+		await Juice.wait(VillagerFigure.THRESHOLD_TRANSITION)
 		if Game.m == boarding_match:
 			Game.release(&"threshold_transition")
 		if Game.m != boarding_match or Game.m.phase != phase or host.current != boarding_screen:
@@ -1171,6 +1171,7 @@ func _on_job_finished(vid: int, ji: int, counted: bool, real: bool) -> void:
 	if vid == 0:
 		village.crowd.at_job.erase(0)
 		if counted:
+			village.crowd.deliver_supplies(0, Game.m.jobs[ji].kind)
 			Juice.haptic(Juice.Haptic.SUCCESS)
 			if host.current is DayScreen and not Game.m.resource_kind_key(Game.m.jobs[ji].kind).is_empty():
 				(host.current as DayScreen).work_lesson_done()

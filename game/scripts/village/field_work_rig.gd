@@ -9,6 +9,13 @@ const AXE_EDGE := Vector2(0.91, 0.19)
 const AXE_SIZE := 0.47
 const BUCKET_HANDLE := Vector2(0.5, 0.055)
 const BUCKET_SIZE := 0.225
+const CAN_GRIP := Vector2(0.12, 0.53)
+const CAN_TIP := Vector2(0.97, 0.03)
+const CAN_HEIGHT := 0.165
+const PARCEL_FOOT_X := 0.17
+const POUR := 0.44
+const CAST_LANDS := 0.48
+const CAST_LIFT := 0.83
 const UPPER_ARM := 0.172
 const LOWER_ARM := 0.161
 const SLEEVES := preload("res://assets/folk/realistic/items/work_sleeves.png")
@@ -62,6 +69,14 @@ var _item_angle := 0.0
 var _strike := Vector2.ZERO
 var _water_line := false
 var _is_axe := false
+var _kind := ""
+var _phase := 0.0
+var _target := Vector2.ZERO
+var _parcel_height := 0.0
+var _parcel_anchor := Vector2.ZERO
+var _cast_tip := Vector2.ZERO
+var _cast_float := Vector2.ZERO
+var _stride: Texture2D
 var _sleeve_tint := Color.WHITE
 var _far_arm := PackedVector2Array()
 var _near_arm := PackedVector2Array()
@@ -82,6 +97,9 @@ func configure(source: Texture2D, head: Texture2D, id: int, height: float, item:
 func apply_pose(kind: String, phase: float, strike: Vector2, tap: Vector2, bench: Vector2) -> void:
 	if _source == null or _item == null:
 		return
+	_kind = kind
+	_water_line = false
+	_stride = null
 	_is_axe = kind == "axe"
 	_strike = strike
 	var h := _size.y
@@ -100,15 +118,144 @@ func apply_pose(kind: String, phase: float, strike: Vector2, tap: Vector2, bench
 		_chest_shift = Vector2(0.035 * (reach + set_down), 0.039 * reach + 0.088 * set_down) * h
 	# Руки вращаются от плеч на повернувшемся корпусе. Длина костей задана
 	# от роста один раз для всего цикла, кисти привязаны к реквизиту.
-	_near_shoulder = _upper_point(_point(Vector2(lerpf(_cut.x, _cut.y, 0.77), 0.275)))
-	_far_shoulder = _upper_point(_point(Vector2(lerpf(_cut.x, _cut.y, 0.19), 0.285)))
+	_shoulders()
 	if _is_axe:
 		_axe_pose(p, h)
 	else:
 		_water_pose(p, h, tap, bench)
-	_near_arm = _arm(_near_shoulder, _grip, h, 1.0 if _is_axe else -1.0)
-	_far_arm = _arm(_far_shoulder, _other_grip, h, -1.0)
+	_finish_pose(1.0 if _is_axe else -1.0)
+
+
+func _shoulders() -> void:
+	_near_shoulder = _upper_point(_point(Vector2(lerpf(_cut.x, _cut.y, 0.77), 0.275)))
+	_far_shoulder = _upper_point(_point(Vector2(lerpf(_cut.x, _cut.y, 0.19), 0.285)))
+
+
+func _finish_pose(elbow_side: float = -1.0) -> void:
+	_near_arm = _arm(_near_shoulder, _grip, _size.y, elbow_side)
+	_far_arm = _arm(_far_shoulder, _other_grip, _size.y, -1.0)
 	queue_redraw()
+
+
+func pose_oil(phase: float, port: Vector2) -> void:
+	_kind = "can"
+	_phase = phase
+	_target = port
+	_water_line = false
+	_stride = null
+	var h := _size.y
+	var reach := smoothstep(0.07, 0.38, phase) * (1.0 - smoothstep(0.68, 0.98, phase))
+	var pour := smoothstep(0.31, POUR, phase) * (1.0 - smoothstep(0.62, 0.77, phase))
+	_chest_rotation = 0.49 * reach
+	_chest_shift = Vector2(0.052, 0.164) * h * reach
+	_shoulders()
+	var size := _item_size(CAN_HEIGHT)
+	_item_angle = lerpf(-0.15, 0.63, pour)
+	var tip := ((CAN_TIP - CAN_GRIP) * size).rotated(_item_angle)
+	var brace := Vector2(0.45, 0.72)
+	var offset := ((brace - CAN_GRIP) * size).rotated(_item_angle)
+	var fill := port - Vector2(0, 2.0) - tip
+	var idle := _waist + Vector2(0.12, -0.07) * h
+	_item_at = _reachable(idle.lerp(fill, reach), _near_shoulder, _far_shoulder - offset, h)
+	_grip = _item_at
+	_other_grip = _grip + offset
+	_finish_pose()
+
+
+func pose_fishing(phase: float, water: Vector2) -> void:
+	_kind = "oar"
+	_phase = phase
+	_target = water
+	_water_line = false
+	_stride = null
+	var h := _size.y
+	var draw_back := smoothstep(0.04, 0.23, phase)
+	var cast := smoothstep(0.24, 0.36, phase)
+	var lift := smoothstep(CAST_LIFT, 0.97, phase)
+	_chest_rotation = -0.13 * draw_back + 0.28 * cast - 0.14 * lift
+	_chest_shift = Vector2(-0.013 + 0.036 * cast, 0.014 * cast) * h
+	_shoulders()
+	var wrist := _waist + Vector2(lerpf(0.07, 0.22, cast), -0.22 - 0.12 * draw_back + 0.19 * cast - 0.1 * lift) * h
+	var angle := lerpf(lerpf(-0.93, -2.02, draw_back), -0.27, cast) - 0.72 * lift
+	var direction := Vector2.RIGHT.rotated(angle)
+	var offset := direction * h * 0.105
+	_grip = _reachable(wrist, _near_shoulder, _far_shoulder + offset, h)
+	_other_grip = _grip - offset
+	_cast_tip = _grip + direction * h * 0.73 + Vector2(0, h * 0.025 * cast)
+	var flight := smoothstep(0.31, CAST_LANDS, phase)
+	var flying := _cast_tip.lerp(water, flight) - Vector2(0, sin(flight * PI) * h * 0.13)
+	_cast_float = flying.lerp(_cast_tip + Vector2(0, h * 0.16), lift)
+	_finish_pose()
+
+
+func pose_door(phase: float, latch: Vector2) -> void:
+	_kind = "door"
+	_phase = phase
+	_target = latch
+	_water_line = false
+	_stride = null
+	# Высота ручки меняется от дома к дому. Низкую ручку берут с наклоном,
+	# а у высокой плечо остаётся над опорной ногой.
+	var low := smoothstep(-0.60, -0.29, latch.y / _size.y)
+	_chest_rotation = phase * lerpf(0.14, 0.48, low)
+	_chest_shift = Vector2(0.005, lerpf(0.02, 0.193, low)) * _size.y * phase
+	_shoulders()
+	var near_idle := _near_shoulder + Vector2(0.039, 0.267) * _size.y
+	_grip = near_idle.lerp(latch, phase)
+	_other_grip = _far_shoulder + Vector2(0.043, 0.268) * _size.y
+	_finish_pose()
+
+
+func pose_parcel(lift: float, stride: Texture2D, step: float, parcel: int) -> void:
+	_kind = "parcel"
+	_phase = lift
+	_water_line = false
+	_stride = stride
+	var h := _size.y
+	var bend := smoothstep(0.0, 0.32, lift) * (1.0 - smoothstep(0.43, 0.98, lift))
+	_chest_rotation = 0.66 * bend
+	_chest_shift = Vector2(0.015 * sin(step), 0.252 * bend + 0.011 * absf(sin(step))) * h
+	_shoulders()
+	var layout := parcel_layout(parcel)
+	_parcel_height = layout.z
+	_parcel_anchor = Vector2(layout.x, layout.y)
+	var size := _item_size(_parcel_height)
+	var place := Vector2(PARCEL_FOOT_X * h, -(1.0 - _parcel_anchor.y) * size.y)
+	var carried := _waist + Vector2(0.145, -0.045 + 0.015 * sin(step)) * h
+	var offset := Vector2(-size.x * 0.42, size.y * (0.27 if parcel == JobDef.Kind.WATER else 0.04))
+	var raised := smoothstep(0.38, 0.96, lift)
+	var desired := place.lerp(carried, raised)
+	var release := 1.0 - smoothstep(0.05, 0.31, lift)
+	if raised == 0.0:
+		# У земли дальняя рука доходит до груза за счёт наклона, пока сам груз стоит.
+		var reach := (UPPER_ARM + LOWER_ARM - 0.002) * h
+		var far := place + offset - _far_shoulder
+		_chest_shift += (far - far.limit_length(reach)) * (1.0 - release)
+		_shoulders()
+	_item_at = _reachable(desired, _near_shoulder, _far_shoulder - offset, h) if raised > 0.0 else place
+	_grip = _item_at.lerp(_near_shoulder + Vector2(0.09, 0.24) * h, release)
+	_other_grip = (_item_at + offset).lerp(_far_shoulder + Vector2(0.06, 0.25) * h, release)
+	_item_angle = 0.0
+	_finish_pose()
+
+
+static func parcel_layout(parcel: int) -> Vector3:
+	match parcel:
+		JobDef.Kind.WATER: return Vector3(BUCKET_HANDLE.x, BUCKET_HANDLE.y, 0.215)
+		JobDef.Kind.FISH: return Vector3(0.70, 0.41, 0.19)
+	return Vector3(0.72, 0.56, 0.27)
+
+
+## Ошибка контакта измеряется в самой позе, в координатах спрайта.
+func contact_error() -> float:
+	if _kind == "can" and _phase >= POUR and _phase <= 0.60:
+		var tip := _item_at + ((CAN_TIP - CAN_GRIP) * _item_size(CAN_HEIGHT)).rotated(_item_angle)
+		return tip.distance_to(_target - Vector2(0, 2.0))
+	if _kind == "oar" and _phase >= CAST_LANDS and _phase <= CAST_LIFT:
+		return _cast_float.distance_to(_target)
+	if _kind == "door" and _phase >= 0.999:
+		return _near_arm[2].distance_to(_target)
+	return INF
 
 
 func _axe_pose(p: float, h: float) -> void:
@@ -231,11 +378,17 @@ func _draw() -> void:
 	if _source == null or _near_arm.is_empty():
 		return
 	var edge: Vector2 = LOWER_CUTS.get(_id, Vector2(0.02, 0.98))
-	_cutout(PackedVector2Array([
-		Vector2(_cut.z, 0.565), Vector2(_cut.w, 0.565),
-		Vector2(edge.y, 0.70), Vector2(edge.y, 1.0),
-		Vector2(edge.x, 1.0), Vector2(edge.x, 0.71),
-	]), false)
+	if _stride != null:
+		var gait_size := _stride.get_size()
+		var width := gait_size.x * _size.y / gait_size.y
+		draw_texture_rect_region(_stride, Rect2(-width * 0.5, -_size.y * 0.48, width, _size.y * 0.48),
+			Rect2(0.0, gait_size.y * 0.52, gait_size.x, gait_size.y * 0.48))
+	else:
+		_cutout(PackedVector2Array([
+			Vector2(_cut.z, 0.565), Vector2(_cut.w, 0.565),
+			Vector2(edge.y, 0.70), Vector2(edge.y, 1.0),
+			Vector2(edge.x, 1.0), Vector2(edge.x, 0.71),
+		]), false)
 	_draw_sleeve(_far_arm, Color(0.79, 0.77, 0.73))
 	_cutout(PackedVector2Array([
 		Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 0.213),
@@ -252,13 +405,37 @@ func _draw() -> void:
 		var top := _other_grip if _other_grip.y < _grip.y else _grip
 		draw_line(top, _item_at, Color("2c2015"), 2.15, true)
 		draw_line(top - Vector2(0.35, 0.0), _item_at - Vector2(0.35, 0.0), Color("a89471"), 0.7, true)
-	var size := _item_size(AXE_SIZE if _is_axe else BUCKET_SIZE)
-	var handle := AXE_REAR if _is_axe else BUCKET_HANDLE
-	draw_set_transform(_item_at, _item_angle)
-	draw_texture_rect(_item, Rect2(-handle * size, size), false)
-	draw_set_transform(Vector2.ZERO)
+	match _kind:
+		"axe": _draw_held_item(AXE_SIZE, AXE_REAR)
+		"bucket": _draw_held_item(BUCKET_SIZE, BUCKET_HANDLE)
+		"can":
+			_draw_held_item(CAN_HEIGHT, CAN_GRIP)
+			if _phase >= POUR and _phase <= 0.62:
+				var tip := _item_at + ((CAN_TIP - CAN_GRIP) * _item_size(CAN_HEIGHT)).rotated(_item_angle)
+				draw_line(tip, _target, Color("d7ac62"), 0.95, true)
+		"oar": _draw_cast()
+		"parcel": _draw_held_item(_parcel_height, _parcel_anchor)
 	_draw_hand(_far_arm[2], _far_arm[2] - _far_arm[1], Color(0.82, 0.80, 0.76))
 	_draw_hand(_near_arm[2], _near_arm[2] - _near_arm[1], Color.WHITE)
+
+
+func _draw_held_item(height: float, anchor: Vector2) -> void:
+	var size := _item_size(height)
+	draw_set_transform(_item_at, _item_angle)
+	draw_texture_rect(_item, Rect2(-anchor * size, size), false)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_cast() -> void:
+	var butt := _other_grip.lerp(_grip, -0.8)
+	var bend := _grip.lerp(_cast_tip, 0.68) - Vector2(0, _size.y * 0.025)
+	var points := PackedVector2Array([butt, _other_grip, _grip, bend, _cast_tip])
+	draw_polyline(points, Color("342519"), 2.15, true)
+	draw_polyline(points, Color("a5814e"), 0.85, true)
+	var sag := _cast_tip.lerp(_cast_float, 0.55) + Vector2(0, 2.8)
+	draw_polyline(PackedVector2Array([_cast_tip, sag, _cast_float]), Color(0.92, 0.89, 0.81, 0.75), 0.84, true)
+	if _phase < CAST_LANDS or _phase > CAST_LIFT:
+		draw_line(_cast_float - Vector2(0, 2.6), _cast_float, Color("bd6b47"), 1.8, true)
 
 
 func _draw_clear_apron() -> void:

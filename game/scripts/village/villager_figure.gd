@@ -53,7 +53,10 @@ var tool: String = ""       ## чем работает: bucket, axe, oar, can, c
 var parcel := -1
 var _parcel_lift := -1.0
 const PARCEL_HANDLING_TIME := 0.7
+const THRESHOLD_TRANSITION := 0.94
+const THRESHOLD_STEP := 0.27
 const CATCH_BASKET := preload("res://assets/village/realistic/jobs/fish.png")
+static var _wood_parcel: AtlasTexture
 var cold := false           ## ночью у двери: ёжится и дрожит
 var turn: float = 0.0       ## куда повёрнута голова: −1 влево … 1 вправо (к тому, кто говорит)
 var _walk: float = 0.0
@@ -108,6 +111,9 @@ var _fishing_rod: Node2D
 var _chop_side := 1.0
 var _water_contact := Vector2.INF
 var _water_bench := Vector2.INF
+var _oil_port := Vector2.INF
+var _door_latch := Vector2.INF
+var _door_reach := 0.0
 var _work_duration := 3.0
 var _field_work: FieldWorkRig
 var _split_age := 1.0
@@ -1233,6 +1239,8 @@ func walk_to(target: Vector2, finished: Callable = Callable()) -> bool:
 
 
 func carry_to(kind: JobDef.Kind, destination: Vector2, finished: Callable) -> bool:
+	if kind not in [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.FISH]:
+		return false
 	if state in [State.DEAD, State.GONE] or shelter_position == ShelterPosition.INSIDE:
 		return false
 	var path := _path_to(destination)
@@ -1243,6 +1251,8 @@ func carry_to(kind: JobDef.Kind, destination: Vector2, finished: Callable) -> bo
 	var carry := func() -> void:
 		if _move_path(path, _path_length(path) / WALK_SPEED, 0.0, set_down):
 			parcel = kind
+	if absf(path[0].x - position.x) > 2.0:
+		_face_route(path[0] - position)
 	_handle_parcel(kind, 0.0, 1.0, carry)
 	return true
 
@@ -1251,6 +1261,7 @@ func _handle_parcel(kind: JobDef.Kind, from: float, to: float, finished: Callabl
 	parcel = kind
 	_parcel_lift = from
 	_route_active = true
+	body.queue_redraw()
 	_tw = create_tween()
 	_tw.tween_property(self, "_parcel_lift", to, PARCEL_HANDLING_TIME).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tw.tween_callback(func() -> void:
@@ -1264,6 +1275,7 @@ func _handle_parcel(kind: JobDef.Kind, from: float, to: float, finished: Callabl
 
 ## Отменяет текущий маршрут, сохраняя фигуру на достигнутом месте.
 func stop_route() -> void:
+	_interrupt_threshold_exit()
 	parcel = -1
 	_parcel_lift = -1.0
 	if not _route_active or state in [State.DEAD, State.GONE]:
@@ -1296,6 +1308,7 @@ func _move_path(path: PackedVector2Array, duration: float, delay: float, finishe
 		_route_active = false
 		_settle_idle()
 		return false
+	_interrupt_threshold_exit()
 	var target := path[path.size() - 1]
 	var total := _path_length(path)
 	if Juice.instant or total < 0.25:
@@ -1382,7 +1395,7 @@ func _finish_motion(callback: Callable) -> void:
 	# После прогулки или короткого перемещения житель не должен навсегда
 	# сохранять направление последнего отрезка маршрута. Дела и новые пути
 	# ниже зададут собственное направление через callback.
-	if state == State.IDLE and not working and not door_portrait:
+	if state == State.IDLE and not working and not door_portrait and not _door_latch.is_finite():
 		var holder := get_parent()
 		if holder is Crowd and (holder as Crowd).view != null:
 			look_at_x((holder as Crowd).view.def.square_center.x, 1.6)
@@ -1418,7 +1431,8 @@ func set_working(on: bool, t: String = "", site: JobDef = null, duration: float 
 	fishing_water = Vector2.INF
 	_water_contact = Vector2.INF
 	_water_bench = Vector2.INF
-	if tool == "axe" or tool == "bucket":
+	_oil_port = Vector2.INF
+	if tool in ["axe", "bucket", "can"]:
 		_prepare_work_site(site)
 	if get_parent() is Crowd:
 		var owner_view := (get_parent() as Crowd).view
@@ -1426,7 +1440,8 @@ func set_working(on: bool, t: String = "", site: JobDef = null, duration: float 
 			owner_view.jobs_layer.invalidate_markers()
 			if tool == "oar":
 				fishing_water = owner_view.jobs_layer.fishing_cast(self)
-	_fishing_rod.visible = working and tool == "oar" and not door_portrait
+				_chop_side = _face if absf(fishing_water.x - position.x) < 3.0 or not fishing_water.is_finite() else signf(fishing_water.x - position.x)
+	_fishing_rod.visible = working and tool == "oar" and not _uses_work_rig() and not door_portrait
 	queue_redraw()
 	if working and is_player:
 		_view = FolkMotion.View.FRONT
@@ -1441,7 +1456,10 @@ func set_working(on: bool, t: String = "", site: JobDef = null, duration: float 
 
 
 func _prepare_work_site(site: JobDef) -> void:
-	var kind := JobDef.Kind.WOOD if tool == "axe" else JobDef.Kind.WATER
+	var kind := JobDef.Kind.WATER
+	match tool:
+		"axe": kind = JobDef.Kind.WOOD
+		"can": kind = JobDef.Kind.LAMP
 	var crowd := get_parent() as Crowd
 	if site == null and crowd != null:
 		var nearest := INF
@@ -1459,12 +1477,17 @@ func _prepare_work_site(site: JobDef) -> void:
 		_water_contact = anchor - Vector2(0, JobLayer.station_height(site) * 0.73)
 		_water_bench = anchor + JobLayer.WATER_BENCH_OFFSET - Vector2(0, JobLayer.WATER_BENCH_HEIGHT * 0.75)
 		_chop_side = 1.0 if _water_contact.x >= position.x else -1.0
+	elif tool == "can":
+		_oil_port = JobLayer.lamp_fill_point(site)
+		_chop_side = 1.0 if _oil_port.x >= position.x else -1.0
 	else:
 		_chop_side = -1.0 if position.x > site.pos.x else 1.0
 
 
 func _uses_work_rig() -> bool:
-	return working and not door_portrait and sprite_id > 0 and tool in ["axe", "bucket"]
+	return not door_portrait and sprite_id > 0 and (
+		(working and (tool in ["axe", "bucket", "can"] or (tool == "oar" and fishing_water.is_finite())))
+		or parcel >= 0 or _door_latch.is_finite())
 
 
 ## Инструмент для вида дела.
@@ -1496,6 +1519,7 @@ func scare(seconds: float = 1.2) -> void:
 func die() -> void:
 	if state == State.DEAD or state == State.GONE:
 		return
+	_reset_threshold_pose()
 	if _tw != null:
 		_tw.kill()
 	_route_active = false
@@ -1552,11 +1576,15 @@ func wait_at_shelter() -> void:
 	shelter_position = ShelterPosition.THRESHOLD
 
 
-func enter_shelter(point: Vector2, animated: bool, opened: Callable = Callable()) -> void:
+func enter_shelter(point: Vector2, animated: bool, opened: Callable = Callable(),
+		latch: Vector2 = Vector2.INF, inside: Vector2 = Vector2.INF) -> void:
 	if shelter_position == ShelterPosition.INSIDE:
 		return
 	wait_at_shelter()
 	var cross_threshold := func() -> void:
+		if latch.is_finite() and inside.is_finite():
+			_reach_threshold(latch, inside, opened)
+			return
 		if opened.is_valid():
 			opened.call()
 		if animated and not Juice.instant:
@@ -1578,27 +1606,85 @@ func enter_shelter(point: Vector2, animated: bool, opened: Callable = Callable()
 	_sit_inside()
 
 
+func _reach_threshold(latch: Vector2, inside: Vector2, opened: Callable) -> void:
+	_door_latch = latch
+	_door_reach = 0.0
+	_face = 1.0 if latch.x >= position.x else -1.0
+	body.queue_redraw()
+	_door_fade = create_tween()
+	_door_fade.tween_property(self, "_door_reach", 1.0, 0.23).set_trans(Tween.TRANS_SINE)
+	_door_fade.tween_callback(func() -> void:
+		if opened.is_valid():
+			opened.call())
+	_door_fade.tween_interval(0.04)
+	_door_fade.tween_property(self, "_door_reach", 0.0, 0.08)
+	_door_fade.tween_callback(func() -> void:
+		_door_latch = Vector2.INF
+		_threshold_stride(inside))
+	_door_fade.tween_property(self, "position", inside, THRESHOLD_STEP)
+	_door_fade.parallel().tween_property(self, "modulate:a", 0.0, 0.17).set_delay(0.10)
+	_door_fade.tween_callback(_sit_inside)
+
+
+func _threshold_stride(target: Vector2) -> void:
+	_face_route(target - position)
+	state = State.RUN
+	_gait_span = FolkMotion.cycle_distance(WALK_SPEED)
+	_last_position = position
+	body.queue_redraw()
+
+
 func _sit_inside() -> void:
+	_door_latch = Vector2.INF
+	_door_reach = 0.0
 	shelter_position = ShelterPosition.INSIDE
 	state = State.IDLE
 	hide()
 
 
-func exit_shelter(point: Vector2, target: Vector2) -> void:
+func exit_shelter(point: Vector2, target: Vector2, inside: Vector2 = Vector2.INF) -> void:
 	if not point.is_finite():
 		return
-	restore_alive(point)
+	var animated := not Juice.instant
+	restore_alive(inside if animated and inside.is_finite() else point)
 	shelter_position = ShelterPosition.EXITING
-	if not Juice.instant:
-		modulate.a = 0.0
-		_door_fade = create_tween()
-		_door_fade.tween_property(self, "modulate:a", 1.0, 0.23)
+	if not animated:
+		_walk_from_threshold(target)
+		return
+	modulate.a = 0.0
+	_door_fade = create_tween()
+	_door_fade.tween_property(self, "modulate:a", 1.0, 0.19)
+	if position.distance_to(point) > 1.0:
+		_threshold_stride(point)
+		_door_fade.parallel().tween_property(self, "position", point, THRESHOLD_STEP)
+	_door_fade.tween_callback(_walk_from_threshold.bind(target))
+
+
+func _walk_from_threshold(target: Vector2) -> void:
+	_door_fade = null
 	if not walk_to(target, _finish_exit):
 		_finish_exit()
 
 
 func _finish_exit() -> void:
 	shelter_position = ShelterPosition.OUTSIDE
+
+
+func _interrupt_threshold_exit() -> void:
+	if shelter_position != ShelterPosition.EXITING or _door_fade == null:
+		return
+	_reset_threshold_pose()
+	modulate.a = 1.0
+	_finish_exit()
+	_settle_idle()
+
+
+func _reset_threshold_pose() -> void:
+	if _door_fade != null:
+		_door_fade.kill()
+		_door_fade = null
+	_door_latch = Vector2.INF
+	_door_reach = 0.0
 
 
 ## Модель матча имеет приоритет над старой анимацией ухода или смерти.
@@ -1610,9 +1696,7 @@ func restore_alive(target: Vector2) -> void:
 	parcel = -1
 	_parcel_lift = -1.0
 	_route_speed = 0.0
-	if _door_fade != null:
-		_door_fade.kill()
-		_door_fade = null
+	_reset_threshold_pose()
 	shelter_position = ShelterPosition.OUTSIDE
 	_departing = false
 	state = State.IDLE
@@ -1698,7 +1782,7 @@ func _process(delta: float) -> void:
 		_gait_mix = next_mix
 		body.queue_redraw()
 	if state == State.IDLE and working:
-		if tool == "bucket" and _uses_work_rig():
+		if tool in ["bucket", "can", "oar"] and _uses_work_rig():
 			_work = minf(_work + delta / _work_duration, 1.0)
 		else:
 			_work = fmod(_work + delta * (0.62 if tool == "axe" else 0.9), 1.0)
@@ -1713,11 +1797,11 @@ func _process(delta: float) -> void:
 	_render_tilt = lerpf(_render_tilt, tilt_target, 1.0 - exp(-9.0 * delta))
 	if absf(_render_tilt - tilt_before) > 0.0001:
 		body.queue_redraw()
-	if _field_work.visible:
+	if _field_work.visible and _uses_work_rig():
 		_update_field_work()
 	elif _rig_live and _rig_mat != null:
 		_rig_step(delta, pose)
-	if _parcel_lift >= 0.0:
+	if _parcel_lift >= 0.0 or _door_latch.is_finite():
 		body.queue_redraw()
 	if _work_item.visible or _player_lamp.visible or _brooch.visible:
 		_place_items(pose)
@@ -2101,12 +2185,23 @@ func _draw_body() -> void:
 	_draw_sprite(fp[0], fp[1])
 
 
+static func parcel_texture(kind: int) -> Texture2D:
+	match kind:
+		JobDef.Kind.WATER: return item_texture("tool", "bucket")
+		JobDef.Kind.FISH: return CATCH_BASKET
+		JobDef.Kind.WOOD:
+			if _wood_parcel == null:
+				_wood_parcel = PhotoArt.icon("wood")
+			return _wood_parcel
+	return null
+
+
 func _draw_field_work() -> bool:
 	var source := directional_tex(sprite_id, FolkMotion.View.FRONT)
 	if source == null:
 		source = folk_tex(sprite_id)
-	var item := item_texture("tool", tool)
-	if source == null or item == null:
+	var item := parcel_texture(parcel) if parcel >= 0 else item_texture("tool", tool)
+	if source == null or (item == null and (parcel >= 0 or tool in ["axe", "bucket", "can"])):
 		return false
 	var height := _figure_height() * 0.97
 	var hat := hero_hat_texture(sprite_id, hero_hat_id) if is_player and hero_hat_id != "own" else null
@@ -2126,15 +2221,31 @@ func _draw_field_work() -> bool:
 
 
 func _update_field_work() -> void:
-	_face = _chop_side
+	if working:
+		_face = _chop_side
 	body.scale = Vector2(_face, 1.0)
+	var mirror := Vector2(_face, 1.0)
+	_field_work.modulate = Color.WHITE.lerp(fx_fog_tint, fx_fog * 0.35).darkened(fx_wet * 0.08)
+	if parcel >= 0:
+		var stride := gait_tex(sprite_id, _view, _gait_frame) if state == State.RUN else null
+		_field_work.pose_parcel(_parcel_lift if _parcel_lift >= 0.0 else 1.0, stride, _walk * TAU * _walk_weight, parcel)
+		return
+	if _door_latch.is_finite():
+		_field_work.pose_door(_door_reach, (_door_latch - position) * mirror)
+		return
+	if tool == "can":
+		var port := (_oil_port - position) * mirror if _oil_port.is_finite() else Vector2(30, -29)
+		_field_work.pose_oil(_work, port)
+		return
+	if tool == "oar":
+		_field_work.pose_fishing(_work, (fishing_water - position) * mirror)
+		return
 	var water := Vector2(_rig_dimensions.y * 0.34, -_rig_dimensions.y * 0.32)
 	var bench := Vector2(water.x, -_rig_dimensions.y * 0.13)
 	if _water_contact.is_finite():
 		water = (_water_contact - position) * Vector2(_face, 1.0)
 		bench = (_water_bench - position) * Vector2(_face, 1.0)
-	_field_work.modulate = Color.WHITE.lerp(fx_fog_tint, fx_fog * 0.35).darkened(fx_wet * 0.08)
-	_field_work.apply_pose(tool, _work, strike_point() * Vector2(_face, 1.0), water, bench)
+	_field_work.apply_pose(tool, _work, strike_point() * mirror, water, bench)
 
 
 ## Каждая сторона спрайта сохраняет возраст и одежду исходного персонажа.

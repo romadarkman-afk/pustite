@@ -747,6 +747,9 @@ func job_spot(ji: int, vid: int) -> Vector2:
 	if job.kind == JobDef.Kind.WOOD:
 		return _visible_work_spot(job.pos, k, [
 			Vector2(-38, 13), Vector2(38, 13), Vector2(-52, 33), Vector2(52, 33)])
+	if job.kind == JobDef.Kind.LAMP:
+		return _visible_work_spot(JobLayer.station_anchor(job), k, [
+			Vector2(33, 6), Vector2(-36, 7), Vector2(49, 18), Vector2(-47, 19)])
 	var offsets := [0.0, -50.0, 50.0, -100.0]
 	return walk_clamp(job.pos + Vector2(offsets[k % offsets.size()], 0.0))
 
@@ -818,16 +821,18 @@ func leave_job(vid: int, counted: bool = false) -> void:
 	var f: VillagerFigure = figures[vid]
 	f.set_working(false)
 	if vid != 0 and ring.has(vid):
-		if counted and not Juice.instant and day_life and ji >= 0 and ji < day_jobs.size():
-			var kind := day_jobs[ji].kind
-			if kind in [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.FISH] and _deliver(vid, f, kind):
+		if counted and ji >= 0 and ji < day_jobs.size():
+			if deliver_supplies(vid, day_jobs[ji].kind):
 				return
 		f.walk_to(ring[vid])
 
 
-func _deliver(vid: int, f: VillagerFigure, kind: JobDef.Kind) -> bool:
+func deliver_supplies(vid: int, kind: JobDef.Kind) -> bool:
 	var m := Game.m
-	if m == null or m.phase != Match.Phase.DAY or m.village != view.def:
+	if not day_life or Juice.instant or m == null or m.phase != Match.Phase.DAY or m.village != view.def:
+		return false
+	var f := figures.get(vid) as VillagerFigure
+	if not is_instance_valid(f) or kind not in [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.FISH]:
 		return false
 	var available := float(m.config.day_seconds) - Game.day_t
 	for task: Director.JobTask in Game.tasks:
@@ -859,10 +864,11 @@ func _deliver(vid: int, f: VillagerFigure, kind: JobDef.Kind) -> bool:
 		return false
 	var dropped := func() -> void:
 		_visit_targets.erase(vid)
-		if not day_life or at_job.has(vid) or not ring.has(vid):
+		if not day_life or Game.m != m or m.phase != Match.Phase.DAY:
 			return
-		view.pulse_threshold(house)
-		f.walk_to(ring[vid])
+		view.place_delivery(house, kind, f.position, f._face, f._figure_height() * 0.97)
+		if vid != 0 and not at_job.has(vid) and ring.has(vid):
+			f.walk_to(ring[vid])
 	if not f.carry_to(kind, destination, dropped):
 		return false
 	_visit_targets[vid] = destination
@@ -1022,7 +1028,9 @@ func stage_boarding(m: Match, animated: bool) -> void:
 				continue
 			_indoors[resident.id] = entry_id
 			var open_door := func() -> void: view.pulse_threshold(entry_id)
-			figures[resident.id].enter_shelter(threshold, animated, open_door if animated else Callable())
+			var latch := view.threshold_handle(entry_id) if threshold.is_finite() else Vector2.INF
+			var inside := view.threshold_inside(entry_id, threshold)
+			figures[resident.id].enter_shelter(threshold, animated, open_door if animated else Callable(), latch, inside)
 func sync(m: Match, phase: Match.Phase) -> void:
 	stop_all_work()
 	if day_life and phase != Match.Phase.DAY:
@@ -1058,7 +1066,8 @@ func sync(m: Match, phase: Match.Phase) -> void:
 				var house: int = _indoors[v.id]
 				_indoors.erase(v.id)
 				view.pulse_threshold(house)
-				f.exit_shelter(navigation().entry(house), ring[v.id])
+				var entry := navigation().entry(house)
+				f.exit_shelter(entry, ring[v.id], view.threshold_inside(house, entry))
 			else:
 				continue
 			f.fidgets_on = true
