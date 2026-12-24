@@ -83,7 +83,9 @@ func build() -> void:
 		_show_page(return_page)
 	else:
 		_show_page(0)
-		if _comics_end_due():
+		if Campaign.story_preview() and bool(result.get("passed", false)) and String(result.get("id", "")) == "a1c3":
+			_play_ferry_departure.call_deferred()
+		elif _comics_end_due():
 			_play_comics_end.call_deferred()
 		Juice.haptic(Juice.Haptic.SUCCESS if won else Juice.Haptic.DEATH)
 		Sfx.play(&"win" if won else &"lose")
@@ -348,6 +350,10 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 	var box := W.vbox(8)
 	card.add_child(box)
 	var id := String(res.id)
+	if compact and Campaign.story_demo() and id == "a1c2" and bool(res.passed):
+		var demo := W.label(L.t("sc.v2.demo.end"), &"Small")
+		demo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(demo)
 	var head := W.label(L.t("camp.passed" if bool(res.passed) else "camp.failed", {"title": L.t("camp.%s.title" % id)}), &"Speaker")
 	head.add_theme_color_override("font_color", ThemeFactory.LAMP if bool(res.passed) else ThemeFactory.BLOOD)
 	box.add_child(head)
@@ -387,10 +393,13 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 	elif not bool(res.passed):
 		box.add_child(W.label(L.t("camp.retry_note"), &"Hint"))
 	if compact and bool(res.passed) and id == "a4c3":
-		var final_button := W.button(L.t("fin.btn"))
-		final_button.name = "FinalNight"
-		final_button.pressed.connect(func() -> void: _final_night(box, final_button))
-		box.add_child(final_button)
+		if Campaign.story_preview() and not Save.campaign_preview_final.is_empty():
+			box.add_child(_preview_outcome_card(Save.campaign_preview_final))
+		else:
+			var final_button := W.button(L.t("fin.btn"))
+			final_button.name = "FinalNight"
+			final_button.pressed.connect(func() -> void: _final_night(box, final_button))
+			box.add_child(final_button)
 	if not compact and bool(res.passed) and Campaign.last_of_act(id):
 		var end := W.label(Campaign.act_ending(int(Game.chapter.get("act", 1))), &"Tale")
 		end.name = "ActEnd"
@@ -404,7 +413,32 @@ func chapter_card(res: Dictionary, compact: bool = false) -> PanelContainer:
 			var bx := W.label(String(b[1]), &"Tale")
 			bx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			box.add_child(bx)
+	if compact and Campaign.story_preview() and bool(res.passed) and id == "a1c3":
+		var shipment: Dictionary = Save.campaign_cargo.get(id, {})
+		if shipment.has("ferry"):
+			var report := W.label("\n".join(ActOne.ferry_summary(shipment.ferry)), &"Small")
+			report.name = "FerryOutcome"
+			report.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			box.add_child(report)
 	return card
+
+
+func _play_ferry_departure() -> void:
+	if Game.scenes_done.has("ferry_departure"):
+		return
+	var shipment: Dictionary = Save.campaign_cargo.get("a1c3", {})
+	if not shipment.has("ferry"):
+		return
+	var frames := [
+		{"art": Scenes.art("a1c1"), "light": "dusk", "lines": [{"text": L.t("sc.v2.ferry.photo")}]},
+		{"art": Scenes.art("a1c3"), "light": "night", "lines": [{"text": L.t("sc.v2.ferry.departure")}],
+			"sound": [Scenes.snd_play("bell", 0.5, -12.0)]},
+	]
+	for line: String in ActOne.ferry_summary(shipment.ferry):
+		frames.append({"art": Scenes.art("a2c1"), "light": "dawn", "lines": [{"text": line}]})
+	var answer := await ScenePlayer.play(self, Scenes.sealed({"id": "a1c3_departure", "frames": frames}), m)
+	if answer != ScenePlayer.CANCELLED:
+		Game.scenes_done["ferry_departure"] = true
 
 
 ## Последняя ночь (TASK-035): сцена у двери, выбор, концовка в книгу концовок и эпилог по всем жителям.
@@ -413,7 +447,26 @@ func _final_night(box: Control, btn: Button) -> void:
 	var choice: String = await ScenePlayer.play(self, Scenes.final_door(), m)
 	if choice == ScenePlayer.CANCELLED or is_locked() or not is_instance_valid(box):
 		return
+	var preview := Campaign.story_preview()
 	var ending := Campaign.final_ending("open" if choice == "open" else "train", m)
+	if preview and choice == "train":
+		var knock := await ScenePlayer.play(self, Scenes.train_door_preview(), m)
+		if knock == ScenePlayer.CANCELLED or is_locked() or not is_instance_valid(box):
+			return
+		var vote := Campaign.door_testimony(m, true)
+		if not bool(vote.opens) and ending != "final_upyr":
+			ending = "final_v2_refused"
+		Save.campaign_preview_final = ending
+		Save.flush()
+		var result := await ScenePlayer.play(self, Scenes.train_verdict_preview(vote), m)
+		if result == ScenePlayer.CANCELLED or is_locked() or not is_instance_valid(box):
+			return
+		if ending == "final_v2_refused":
+			box.add_child(_preview_outcome_card(ending))
+			return
+	elif preview:
+		Save.campaign_preview_final = ending
+		Save.flush()
 	if not Save.endings.has(ending):
 		Save.record_progress(0, [], PackedStringArray([ending]), PackedStringArray())
 	var shown_final := false
@@ -422,13 +475,20 @@ func _final_night(box: Control, btn: Button) -> void:
 		await SlidePlayer.play(self, Slides.final_deck(ending), true)      # финал показывается всегда: он конец кампании
 		if is_locked() or not is_instance_valid(box):
 			return
-	if not shown_final:
+	if not shown_final and (not preview or choice == "open"):
 		var final_scene := await ScenePlayer.play(self, Scenes.final_shore() if choice == "open" else Scenes.final_train(), m)
 		if final_scene == ScenePlayer.CANCELLED:
 			return
 	if not is_instance_valid(box):
 		return
 	box.add_child(final_card(m, choice))
+
+
+static func _preview_outcome_card(ending: String) -> PanelContainer:
+	var card := W.panel(&"Sheet")
+	card.name = "FinalEnding"
+	card.add_child(W.label(L.t("ending." + ending), &"Speaker"))
+	return card
 
 
 static func final_card(mm: Match, choice: String) -> PanelContainer:

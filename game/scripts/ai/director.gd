@@ -895,7 +895,7 @@ func act_two_lines() -> Array[ChatLine]:
 		"a2c1":
 			out.append(npc_line("miller", L.t("npc.miller.rule")))
 			var board := Campaign.board_choice()
-			if not board.is_empty():
+			if board in ["confess", "deny", "silent"]:
 				out.append(npc_line("miller", L.t("npc.miller.board_" + board)))   # ответ у доски меняет мельника (TASK-025)
 			out.append_array(carry_lines())
 		"a2c2":
@@ -1392,6 +1392,8 @@ func board_answer(teller: Villager, choice: String) -> void:
 				_bump(0, 0.3)                     # посёлок насторожился: пришёл с той стороны
 			"deny":
 				brains[teller.id].private_delta[0] = brains[teller.id].private_delta.get(0, 0.0) + 0.3
+			"private":
+				brains[teller.id].private_delta[0] = brains[teller.id].private_delta.get(0, 0.0) - 0.3
 	if teller != null:
 		var l := ChatLine.say(teller, L.t("sc.board.r_" + choice, {"me": teller}))
 		l.emotion = "sad"

@@ -453,6 +453,15 @@ func _end_frames() -> void:
 	_text.text = String(ch.get("prompt", ""))
 	for c: Node in _choices.get_children():
 		c.queue_free()
+	var container: Container = _choices
+	if opts.size() > 5:
+		var scroller := ScrollContainer.new()
+		scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroller.custom_minimum_size.y = minf(get_viewport_rect().size.y * 0.44, 320.0)
+		_choices.add_child(scroller)
+		container = W.vbox(6)
+		container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroller.add_child(container)
 	for o: Dictionary in opts:
 		var b := W.button(String(o.text), &"Row")
 		if bool(scene.get("compact_subtitles", false)):
@@ -460,7 +469,7 @@ func _end_frames() -> void:
 		b.name = "Choice_" + String(o.id)
 		var oid := String(o.id)
 		b.pressed.connect(func() -> void: choose(oid))
-		_choices.add_child(b)
+		container.add_child(b)
 	_choices.visible = true
 	_sub.mouse_filter = Control.MOUSE_FILTER_STOP
 	(find_child("TapHint", true, false) as Control).visible = false

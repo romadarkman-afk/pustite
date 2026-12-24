@@ -322,7 +322,7 @@ func start_chapter(id: String = "", force: bool = false) -> void:
 		return
 	Save.mark_howto()
 	# Предыстория должна предшествовать стуку: первая глава обходит экран пролога.
-	if id == "a1c1" and not Juice.instant and Save.comics_on and (not Save.comics_skip_seen or not Slides.seen("prologue")):
+	if id == "a1c1" and not Campaign.story_preview() and not Juice.instant and Save.comics_on and (not Save.comics_skip_seen or not Slides.seen("prologue")):
 		_launching_chapter = true
 		var source := host.current
 		await SlidePlayer.play(source, "prologue", true)

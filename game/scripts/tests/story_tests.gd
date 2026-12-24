@@ -659,6 +659,104 @@ static func train_betrayal(fails: PackedStringArray) -> int:
 	return ok
 
 
+static func door_memory_preview(fails: PackedStringArray) -> int:
+	var m := _match("a1c1")
+	var bots := m.alive_bots()
+	if bots.size() < 3:
+		return _ok(fails, false, "для проверки двери нужны гость и два свидетеля")
+	var visitor: Villager = bots[0]
+	var eyewitness: Villager = bots[1]
+	var listener: Villager = bots[2]
+	visitor.is_upyr = false
+	var viewer_key := CampaignDoorMemory.identity(eyewitness)
+	var listener_key := CampaignDoorMemory.identity(listener)
+	var witnesses: Array[Villager] = [eyewitness, listener]
+	var admitted := m.world.add(WorldLog.Kind.ADMIT, 1, m.player().id, visitor.id, 0, [visitor.id, eyewitness.id])
+	m.world.tell(admitted, listener.id, eyewitness.id)
+	m.world.add(WorldLog.Kind.PROMISE_KEPT, 1, m.player().id, visitor.id, -1, [visitor.id], false, {"promise": "open"})
+	var doors := CampaignDoorMemory.clean_chapter(CampaignDoorMemory.capture(m))
+	var ok := _ok(fails, doors.size() == 1, "решение у двери не попало в память кампании")
+	if doors.is_empty():
+		return ok
+	ok += _ok(fails, doors[0].promised and doors[0].knowledge[viewer_key].how == WorldLog.SAW
+		and doors[0].knowledge[listener_key] == {"how": WorldLog.TOLD, "via": viewer_key},
+		"потерян источник сведений: очевидец и пересказ должны различаться")
+	var chapter := {"a1c1": doors}
+	var positive := CampaignDoorMemory.testimony(chapter, witnesses)
+	ok += _ok(fails, positive.opens and positive.defense.size() == 2, "спасение не даёт довод пассажирам")
+
+	m.world.clear()
+	m.world.add(WorldLog.Kind.REFUSE, 1, m.player().id, visitor.id, 0, [visitor.id, eyewitness.id])
+	m.world.add(WorldLog.Kind.PROMISE_BROKEN, 1, m.player().id, visitor.id, -1, [visitor.id], false, {"promise": "open"})
+	var refused := CampaignDoorMemory.testimony({"a1c1": CampaignDoorMemory.capture(m)}, witnesses)
+	ok += _ok(fails, refused.accusation.is_empty(), "свидетель не видел частного обещания и гость выжил")
+	m.world.add(WorldLog.Kind.DIED, 1, -1, visitor.id, 0, [], true, {"refused_by": m.player().id})
+	doors = CampaignDoorMemory.capture(m)
+	var negative := CampaignDoorMemory.testimony({"a1c1": doors}, witnesses)
+	ok += _ok(fails, not negative.opens and negative.accusation.size() == 1 and negative.accusation[0].who == eyewitness,
+		"отказ со смертью должен учитываться только известным очевидцам или получателям пересказа")
+	var absent_witnesses: Array[Villager] = [listener]
+	ok += _ok(fails, CampaignDoorMemory.testimony({"a1c1": doors}, absent_witnesses).opens,
+		"пассажир, которому никто не рассказал об отказе, не должен осудить")
+	eyewitness.alive = false
+	ok += _ok(fails, CampaignDoorMemory.testimony({"a1c1": doors}, witnesses).accusation.is_empty(),
+		"погибший очевидец не может голосовать")
+	eyewitness.alive = true
+	var saved: Variant = Save.get_script().new()
+	saved.SETTINGS_PATH = Diag.test_path("story_v2_doors.cfg")
+	saved.BACKUP_PATH = Diag.test_path("story_v2_doors.v%d.bak")
+	saved.load_all()
+	ok += _ok(fails, saved.campaign_door_memory.is_empty(), "старое сохранение не должно получать выдуманные показания")
+	var lost: Array[int] = []
+	var memory: Array[Dictionary] = []
+	saved.record_chapter("a1c1", 1, lost, PackedStringArray(), memory, {}, doors)
+	saved.campaign_door_memory.clear()
+	saved.load_all()
+	ok += _ok(fails, saved.campaign_door_memory.get("a1c1", []) == doors,
+		"сведения меняются после записи и загрузки главы")
+	Save.campaign_door_memory = saved.campaign_door_memory.duplicate(true)
+	var old_stars := Save.campaign_stars.duplicate()
+	Save.campaign_stars["a1c1"] = 1
+	m.train_list.assign([{"who": listener.id}])
+	ok += _ok(fails, not Scenes.trial(m, true).acquit and Campaign.door_testimony(m, true).opens,
+		"очевидец участвует в суде, но не голосует у вагона без места")
+	m.train_list.assign([{"who": eyewitness.id}])
+	ok += _ok(fails, not Campaign.door_testimony(m, true).opens,
+		"пассажир-очевидец не повлиял на решение у вагона")
+	saved.campaign_preview_final = "final_v2_refused"
+	saved.raise_stars("a1c1", 3)
+	saved.load_all()
+	ok += _ok(fails, saved.campaign_stars["a1c1"] == 3 and saved.campaign_door_memory.get("a1c1", []) == doors
+		and saved.campaign_preview_final == "final_v2_refused",
+		"повтор главы ради звёзд меняет закреплённые показания")
+	saved.campaign_reset()
+	saved.load_all()
+	ok += _ok(fails, saved.campaign_door_memory.is_empty() and saved.campaign_preview_final.is_empty(),
+		"новая кампания наследует старые решения у дверей или итог у вагона")
+	saved.free()
+	var crypt := _match("a3c3")
+	var court := Director.new()
+	court.attach(crypt)
+	court.trial_result(false)
+	ok += _ok(fails, Campaign.goal_done(crypt, "leave_after_trial"), "изгнание судом не открывает путь к станции")
+	if Campaign.story_preview():
+		var goals := Campaign.goals(crypt, Campaign.chapter("a3c3"))
+		ok += _ok(fails, goals[0].done and goals[0].key == "leave_after_trial",
+			"в предпросмотре основная цель «Крипты» не меняется после изгнания")
+		var old_memory := Save.campaign_memory
+		_journal([_mem("trial_lost", -1, "a3c3")])
+		var beats := PrologueScreen.chapter_beats("a4c1")
+		ok += _ok(fails, beats[0][1] == L.t("sc.v2.station.exile"), "изгнанный герой не получает отдельное вступление станции")
+		Save.campaign_memory = old_memory
+	Save.campaign_door_memory.clear()
+	Save.campaign_stars = old_stars
+	ok += _ok(fails, Scenes.river_preview(m).choice.options.size() == 3 and Scenes.train_door_preview().choice.options[0].id == "knock",
+		"в предпросмотре отсутствуют вопрос на пароме или стук в вагон")
+	ok += _ok(fails, _frames_text(Scenes.train_verdict_preview(positive)) != _frames_text(Scenes.train_verdict_preview(negative)),
+		"стук в вагон показывает одинаковый исход")
+	return ok
+
+
 static func run() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var t0 := Time.get_ticks_msec()
@@ -678,6 +776,7 @@ static func run() -> void:
 	ok += kept_promise(fails)
 	ok += varied_crossroads_cast(fails)
 	ok += train_betrayal(fails)
+	ok += door_memory_preview(fails)
 	SimChapters.restore_campaign(snap)
 	for f: String in fails:
 		print("  ✗ " + f)

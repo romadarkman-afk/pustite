@@ -47,6 +47,9 @@ scripts/autoload/save.gd
 scripts/autoload/sfx.gd
 scripts/boot.gd
 scripts/core/campaign.gd
+scripts/core/act_one.gd
+scripts/core/campaign_door_memory.gd
+scripts/core/campaign_supplies.gd
 scripts/core/challenge.gd
 scripts/core/chat_line.gd
 scripts/core/clues.gd

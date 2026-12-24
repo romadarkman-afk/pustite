@@ -176,6 +176,11 @@ func build() -> void:
 		skip.pressed.connect(func() -> void: commit(Intent.END_DAY))
 		footer.add_child(skip)
 		return
+	if Campaign.story_preview() and m.chapter_id == "a1c3":
+		var ferry_plan := W.button(L.t("sc.v2.ferry.plan"), &"Row")
+		ferry_plan.name = "FerryPlan"
+		ferry_plan.pressed.connect(_edit_ferry_plan)
+		body.add_child(ferry_plan)
 	_question_button = W.wrap(W.button("", &"RowOn", ACTION_HEIGHT))
 	_question_button.name = "AnswerResident"
 	_question_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -523,6 +528,10 @@ func _supply_info() -> Array:
 	var out: Array = [["", L.t("supply.info.title")], ["info", L.t("supply.info.campaign")]]
 	if m != null:
 		out.append_array(m.resource_info_lines())
+		if Campaign.story_preview() and not m.chapter_id.is_empty():
+			out.append(["info", CampaignSupplies.summary(m.campaign_stock_at_departure())])
+			if m.chapter_id == "a1c3":
+				out.append(["info", L.t("sc.v2.ferry.extra_price")])
 		# Текущий эффект равен нулю до первой работы. Показываем пользу следующей
 		# порции отдельно, чтобы игрок видел смысл сбора до нажатия на дело.
 		for kind: int in [JobDef.Kind.WATER, JobDef.Kind.WOOD, JobDef.Kind.LAMP, JobDef.Kind.FISH]:
@@ -530,6 +539,25 @@ func _supply_info() -> Array:
 				continue
 			out.append([m.resource_kind_key(kind), m.resource_task_tip(kind)])
 	return out
+
+
+func _edit_ferry_plan() -> void:
+	var plan := {}
+	for step: Dictionary in [
+		{"key": "rower", "scene": ActOne.choose_person(m, "ferry_rower", "ferry.rower")},
+		{"key": "passenger", "scene": ActOne.choose_person(m, "ferry_passenger", "ferry.passenger")},
+		{"key": "cargo", "scene": ActOne.scene("ferry_cargo", "a1c3", [
+			{"text": L.t("sc.v2.ferry.cargo_explain")}], null,
+			[ActOne.option("keep", "ferry.keep_cargo"), ActOne.option("light", "ferry.light_cargo")])},
+		{"key": "route", "scene": ActOne.plan_scene(m)},
+	]:
+		var answer := await ScenePlayer.play(self, step.scene, m)
+		if answer.is_empty() or answer == ScenePlayer.CANCELLED or is_locked():
+			return
+		plan[step.key] = answer
+	m.act_one_choices.merge(plan, true)
+	Game.save_campaign_day()
+	Nav.toast(L.t("sc.v2.ferry.plan_saved"), 2.0)
 
 
 func hint_id() -> String:

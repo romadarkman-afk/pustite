@@ -39,6 +39,10 @@ func build() -> void:
 		footer.reparent(chrome, false)
 	W.clear(body)
 	W.clear(footer)
+	if Campaign.story_demo():
+		var demo := W.label(L.t("sc.v2.demo.campaign"), &"Small")
+		demo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.add_child(demo)
 	_map = CampaignMap.new()
 	_map.build()
 	_map.act_picked.connect(_select_act)

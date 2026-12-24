@@ -4,7 +4,7 @@ extends Node
 ## Флаг «игра работает» снимается при нормальном выходе и при сворачивании —
 ## поэтому выгрузка системой в фоне за вылет не считается.
 
-const TEST_FLAGS: PackedStringArray = ["--sim", "--flow", "--layout", "--lifecycle", "--field", "--crowd",
+const TEST_FLAGS: PackedStringArray = ["--sim", "--story", "--chapter1", "--flow", "--layout", "--lifecycle", "--field", "--crowd",
 	"--bubbles", "--marks", "--input", "--hints", "--difficulty", "--howto", "--night", "--eyes", "--lights", "--checkpoint", "--sound",
 	"--village", "--talisman", "--bell", "--events", "--mimic", "--sabotage", "--box", "--roles",
 	"--meeting", "--tunnel", "--diary", "--resource-art", "--recap", "--folk", "--loc", "--access", "--daily",
@@ -35,6 +35,8 @@ func _enter_tree() -> void:
 						test_scope += "_" + value.get_slice("=", 1)
 			_reset_test_directory()
 			break
+	if test_scope.is_empty() and Campaign.story_preview():
+		test_scope = "story_v2_preview"
 	CRUMBS = test_path("crumbs.txt")
 	FLAG = test_path("running.flag")
 	LOG = test_path("logs/godot.log")

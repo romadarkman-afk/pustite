@@ -356,7 +356,8 @@ func _start_knocks() -> void:
 		_opening_scene = true
 		var night_music := Sfx.capture_music()
 		var night_ambience := Sfx.capture_ambience()
-		var choice: String = await ScenePlayer.play(self, Scenes.river(m), m)
+		var preview := Campaign.story_preview()
+		var choice: String = await ScenePlayer.play(self, Scenes.river_preview(m) if preview else Scenes.river(m), m)
 		if choice == ScenePlayer.CANCELLED:
 			return
 		if director != null:
@@ -364,6 +365,12 @@ func _start_knocks() -> void:
 				director.river_answered()
 			elif choice == "silent":
 				director.river_silent()
+		if preview and choice == "ask":
+			if await ScenePlayer.play(self, Scenes.ferry_story_preview(m), m) == ScenePlayer.CANCELLED:
+				return
+		if preview:
+			if await ScenePlayer.play(self, Scenes.school_preview(m), m) == ScenePlayer.CANCELLED:
+				return
 		var knock := await ScenePlayer.play(self, Scenes.first_knock(choice == "answer"), m)
 		if knock == ScenePlayer.CANCELLED:
 			return

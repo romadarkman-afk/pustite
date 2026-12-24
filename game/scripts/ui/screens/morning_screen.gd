@@ -196,6 +196,21 @@ func _scene_then_reveal(r: NightReport) -> void:
 				return
 			if Game.director != null:
 				Game.director.promise_kept_response(m.get_villager(int(kept.target)), thanks)
+	if Campaign.story_preview() and not you_died() and m.player().alive:
+		var stages: Array[Dictionary] = []
+		if m.chapter_id == "a1c2":
+			stages = ActOne.inquiries(m)
+		elif m.chapter_id == "a1c3":
+			stages = ActOne.ferry_inspection(m)
+		for stage: Dictionary in stages:
+			if m.act_one_choices.has(stage.id):
+				continue
+			var answer := await ScenePlayer.play(self, stage, m)
+			if answer == ScenePlayer.CANCELLED:
+				return
+			var reply := ActOne.fog_reply(m, stage, answer) if m.chapter_id == "a1c2" else ActOne.ferry_reply(m, stage, answer)
+			if not reply.is_empty() and await ScenePlayer.play(self, reply, m) == ScenePlayer.CANCELLED:
+				return
 	await _guest_comics()
 	if not is_instance_valid(self):
 		return
@@ -262,7 +277,7 @@ static func morning_scene(mm: Match, r: NightReport) -> Dictionary:
 		return Scenes.betrayal(mm, mm.get_villager(mm.betrayer_id))
 	if ch == "a3c3" and not Game.scenes_done.has("trial") and mm.day >= 2:
 		Game.scenes_done["trial"] = true
-		return Scenes.trial(mm)
+		return Scenes.trial(mm, Campaign.story_preview())
 	return _grief_scene(mm, r)
 
 
@@ -288,7 +303,16 @@ static func scene_chosen(sc: Dictionary, choice: String) -> void:
 	match id:
 		"a1c3_board":
 			if d != null and not choice.is_empty():
-				d.board_answer(Game.m.get_villager(int(sc.get("teller", -1))), choice)
+				var teller := Game.m.get_villager(int(sc.get("teller", -1)))
+				if Campaign.story_preview():
+					var knowledge := {}
+					if choice == "confess":
+						for person: Villager in Game.m.alive_bots():
+							knowledge[CampaignDoorMemory.identity(person)] = true
+					elif choice == "private" and teller != null:
+						knowledge[CampaignDoorMemory.identity(teller)] = true
+					Game.m.act_one_choices["board"] = {"choice": choice, "knows": knowledge}
+				d.board_answer(teller, choice)
 		"a2c1_ledger":
 			if d != null and not choice.is_empty():
 				d.ledger_first_answer(Game.m.get_villager(int(sc.get("target", -1))), choice)

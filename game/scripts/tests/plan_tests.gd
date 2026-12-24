@@ -821,12 +821,18 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 	river.choose("answer")
 	for i in range(200):
 		await tree.process_frame
-		if ds.find_children("*", "ScenePlayer", true, false).filter(func(n: Node) -> bool: return not n.is_queued_for_deletion()).is_empty():
+		if not ds._opening_scene:
 			break
 	ok += _expect(fails, Game.m.world.last(WorldLog.Kind.CHOICE) != null and not Game.director.scene_lines.is_empty(),
 		"глава «Стук»: ответ на зов не записан или перевозчица о нём не вспомнит")
 	# у двери: вопрос «Кто там?» один за ночь
 	var g: Villager = ds.seat.knockers()[0]
+	if Campaign.story_preview() and g.is_upyr:
+		for v: Villager in Game.m.alive_bots():
+			if v != g and not v.is_upyr:
+				v.is_upyr = true
+				g.is_upyr = false
+				break
 	ds.ask_who(g.id)
 	var note: Label = ds._observations.get(g.id)
 	ok += _expect(fails, note != null and note.visible and not note.text.is_empty() and ds._asked, "глава «Стук»: на «Кто там?» никто не ответил")
@@ -966,6 +972,9 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 	Nav.show(EndScreen.new())
 	await _frames(tree, 4)
 	ok += _expect(fails, Nav.host.current.find_child("TheirMemory", true, false) != null, "итог главы: нет карточки «Их память»")
+	if Campaign.story_preview():
+		ok += await _story_preview_screens(tree, fails, CampaignDoorMemory.identity(g))
+		ok += await _act_one_preview_screens(tree, fails)
 	Nav.show_menu()
 	await _frames(tree, 3)
 	if backup.is_empty():
@@ -976,6 +985,197 @@ static func chapter_one(tree: SceneTree, fails: PackedStringArray) -> int:
 		f.close()
 	Save.load_all()
 	return ok
+
+
+static func _story_preview_screens(tree: SceneTree, fails: PackedStringArray, witness: String) -> int:
+	var records: Array = Save.campaign_door_memory.get("a1c1", [])
+	var recorded := records.any(func(rec: Dictionary) -> bool:
+		return rec.visitor == witness and rec.human and rec.knowledge.has(witness))
+	var ok := _expect(fails, recorded, "порог «Стука»: свидетель исчез после загрузки")
+	if not recorded:
+		return ok
+	var comics := Save.comics_on
+	Save.comics_on = false
+	Nav.start_chapter("a3c3", true)
+	Game.m.day = 2
+	Game.m.phase = Match.Phase.MORNING
+	Game.m.report = NightReport.new()
+	Game.scenes_done["crypt"] = true
+	Nav.show(MorningScreen.new())
+	var testimony := false
+	for tick in range(160):
+		await tree.process_frame
+		var current := Nav.host.current as MorningScreen
+		if current == null:
+			continue
+		var scene := current.find_child("Scene_a3c3_trial", true, false) as ScenePlayer
+		if scene != null:
+			testimony = int(scene.scene.defenders) > 0
+			scene.skip()
+		if current.revealed:
+			break
+	ok += _expect(fails, testimony and Game.m.world.last(WorldLog.Kind.CHOICE) != null,
+		"утро «Крипты»: суд не услышал живого свидетеля «Стука»")
+
+	Nav.start_chapter("a4c3", true)
+	Game.m.phase = Match.Phase.OVER
+	Game.m.winner = Match.Team.PEOPLE
+	Game.chapter_result = {"passed": true, "replay": false, "stars": 1, "id": "a4c3", "goals": []}
+	var boarded := false
+	for v: Villager in Game.m.villagers:
+		if CampaignDoorMemory.identity(v) == witness:
+			v.is_upyr = false
+			boarded = Game.m.train_add(Game.m.player(), v)
+			break
+	ok += _expect(fails, boarded, "станция: свидетель не попал в список")
+	Nav.show(EndScreen.new())
+	await _frames(tree, 5)
+	var end := Nav.host.current as EndScreen
+	var button := end.find_child("FinalNight", true, false) as Button if end != null else null
+	ok += _expect(fails, button != null, "станция: нет кнопки последней ночи")
+	if button != null:
+		button.pressed.emit()
+	var knocked := false
+	var defended := false
+	for tick in range(240):
+		await tree.process_frame
+		if end == null:
+			break
+		for node: Node in end.find_children("*", "ScenePlayer", true, false):
+			var scene := node as ScenePlayer
+			if scene.is_queued_for_deletion():
+				continue
+			if scene._in_choice:
+				if scene.scene.id == "final_door":
+					scene.choose("train")
+				elif scene.scene.id == "a4c3_wagon_knock":
+					scene.choose("knock")
+					knocked = true
+			else:
+				if scene.scene.id == "a4c3_wagon_verdict":
+					for frame: Dictionary in scene.scene.frames:
+						defended = defended or frame.get("lines", []).any(func(line: Dictionary) -> bool:
+							return String(line.text).contains(L.t("sc.v2.witness.admitted")))
+				scene.skip()
+		if end.find_child("FinalEnding", true, false) != null:
+			break
+	Save.load_all()
+	ok += _expect(fails, knocked and defended and Save.campaign_preview_final == "final_many",
+		"вагон: стук, показание и сохранённый исход не совпали")
+	Save.comics_on = comics
+	return ok
+
+
+static func _act_one_preview_screens(tree: SceneTree, fails: PackedStringArray) -> int:
+	Nav.start_chapter("a1c2")
+	await _frames(tree, 3)
+	Game.proceed()
+	_prepared_morning()
+	await _play_act_one_choices(tree, {"chapter_crossroads": "trust", "fog_coat": "inspect",
+		"fog_cart": "ask", "fog_asya": "promise", "fog_witnesses": "protect"}, "fog_witnesses")
+	var fog := Game.m
+	var ok := _expect(fails, fog.act_one_choices.get("fog_coat") == "inspect"
+		and fog.act_one_choices.get("fog_cart") == "ask" and fog.act_one_choices.get("fog_asya") == "promise"
+		and fog.act_one_choices.get("fog_witnesses") == "protect", "«Туман»: часть решений не дошла до состояния главы")
+	for v: Villager in fog.villagers:
+		if v.is_upyr:
+			fog.vote_log.append({"day": fog.day, "exiled": v})
+			break
+	fog.winner = Match.Team.PEOPLE
+	Game.proceed()
+	await _frames(tree, 5)
+	var next := Nav.host.current.find_child("ChapterNext", true, false) as Button
+	if next == null or not Campaign.unlocked("a1c3"):
+		return ok + _expect(fails, false, "после «Тумана» недоступно «Прощание»")
+	next.pressed.emit()
+	await _frames(tree, 5)
+	Game.proceed()
+	var ferry := Game.m
+	for ji in range(ferry.jobs.size()):
+		if ferry.jobs[ji].kind in [JobDef.Kind.WOOD, JobDef.Kind.LAMP, JobDef.Kind.WATER, JobDef.Kind.FISH]:
+			ferry.do_job(ferry.player(), ji, true)
+	var merchant := ActOne.resident(ferry, "guest:merchant")
+	if merchant != null:
+		merchant.is_upyr = false
+	ferry._record_resource_day()
+	_prepared_morning()
+	await _play_act_one_choices(tree, {"a1c3_board": "private", "chapter_crossroads": "trust",
+		"ferry_knot": "rope", "ferry_merchant": "inspect" if merchant != null else "salvage"}, "ferry_merchant")
+	var board: Dictionary = ferry.act_one_choices.get("board", {})
+	ok += _expect(fails, board.get("choice") == "private" and board.get("knows", {}).size() == 1
+		and int(ferry.campaign_stock.get("rope", 0)) == 1 and int(ferry.campaign_stock.get("iron", 0)) == 1,
+		"«Прощание»: признание разглашено или не выданы материалы со склада")
+	Game.proceed()
+	await _frames(tree, 5)
+	var plan := Nav.host.current.find_child("FerryPlan", true, false) as Button
+	if plan == null:
+		return ok + _expect(fails, false, "дневной экран: план переправы недоступен")
+	plan.pressed.emit()
+	await _play_act_one_choices(tree, {"ferry_rower": "auto", "ferry_passenger": "auto",
+		"ferry_cargo": "keep", "ferry_route": "return"}, "ferry_route")
+	var stock := ferry.campaign_stock.duplicate()
+	Nav.show_menu()
+	await _frames(tree, 3)
+	var resumed := Game.resume_day_checkpoint()
+	ok += _expect(fails, resumed and Game.m.campaign_stock == stock and Game.m.act_one_choices.get("route") == "return"
+		and Game.m.act_one_choices.get("board", {}) == board, "перезапуск переправы: восстановлен %s, запас %s, маршрут %s, доска %s" %
+		[str(resumed), str(Game.m.campaign_stock) if resumed else "", str(Game.m.act_one_choices.get("route")) if resumed else "",
+			str(Game.m.act_one_choices.get("board")) if resumed else ""])
+	if not resumed:
+		return ok
+	_prepared_morning()
+	await _play_act_one_choices(tree, {}, "")
+	Game.m.winner = Match.Team.PEOPLE
+	Game.proceed()
+	await _play_act_one_choices(tree, {}, "", "FerryOutcome")
+	var shipment: Dictionary = Save.campaign_cargo.get("a1c3", {})
+	var crossing: Dictionary = shipment.get("ferry", {})
+	ok += _expect(fails, crossing.get("trips") == 2 and int(shipment.get("stock", {}).get("rope", 0)) == 0,
+		"второй рейс не выполнен или верёвка не списана")
+	next = Nav.host.current.find_child("ChapterNext", true, false) as Button
+	if next != null:
+		next.pressed.emit()
+	await _frames(tree, 5)
+	ok += _expect(fails, Game.m.chapter_id == "a2c1" and Game.m.campaign_stock == shipment.get("stock", {}),
+		"переход к «Броду»: глава %s, запас %s, ожидалось %s" % [Game.m.chapter_id, str(Game.m.campaign_stock), str(shipment.get("stock", {}))])
+	return ok
+
+
+static func _prepared_morning() -> void:
+	Game.m.phase = Match.Phase.MORNING
+	Game.m.report = NightReport.new()
+	Nav.show(MorningScreen.new())
+
+
+static func _play_act_one_choices(tree: SceneTree, answers: Dictionary, last: String, result_control: String = "") -> void:
+	var seen_last := last.is_empty()
+	for tick in range(500):
+		await tree.process_frame
+		var current := Nav.host.current
+		if not is_instance_valid(current):
+			continue
+		var active := false
+		for node: Node in current.find_children("*", "ScenePlayer", true, false):
+			var player := node as ScenePlayer
+			if player.is_queued_for_deletion():
+				continue
+			active = true
+			var id := String(player.scene.id)
+			if player._in_choice:
+				var choices: Array = player.scene.choice.options
+				var preferred := String(answers.get(id, String(choices[0].id)))
+				if not choices.any(func(c: Dictionary) -> bool: return c.id == preferred):
+					preferred = String(choices[0].id)
+				player.choose(preferred)
+				seen_last = seen_last or id == last
+			else:
+				player.skip()
+		if not seen_last or active:
+			continue
+		if current is MorningScreen and current.revealed:
+			return
+		if current is DayScreen or (not result_control.is_empty() and current.find_child(result_control, true, false) != null):
+			return
 
 
 # =============================================================

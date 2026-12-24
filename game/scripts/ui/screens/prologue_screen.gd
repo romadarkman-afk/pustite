@@ -276,6 +276,11 @@ func _show_narrator() -> void:
 static func chapter_beats(id: String, mm: Match = null) -> Array:
 	var out := [[L.t("camp.%s.beat1_title" % id), L.t("camp.%s.beat1" % id)],
 		[L.t("camp.%s.beat2_title" % id), L.t("camp.%s.beat2" % id)]]
+	if id == "a4c1" and Campaign.story_preview() and Campaign.trial_lost():
+		out[0][1] = L.t("sc.v2.station.exile")
+	var ferry := Campaign.ferry_arrivals(id)
+	if not ferry.is_empty():
+		out[0][1] = String(out[0][1]) + "\n\n" + "\n".join(ActOne.ferry_summary(ferry))
 	for rid: String in Revelations.for_chapter(id):
 		out.append(Revelations.beat(rid, mm))
 	return out

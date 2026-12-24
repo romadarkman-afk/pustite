@@ -130,6 +130,12 @@ func start(cfg: GameConfig, daily_date: String = "", chapter_data: Dictionary = 
 		m.guests = PackedStringArray([Guests.IDS[randi() % Guests.IDS.size()]])
 	m.start(cfg, Challenge.seed_for(daily) if daily != "" else 0)
 	if not chapter.is_empty():
+		if Campaign.story_preview():
+			m.campaign_stock = CampaignSupplies.before(String(chapter.id))
+			var arrivals := Campaign.ferry_arrivals(String(chapter.id))
+			for v: Villager in m.alive_bots():
+				if arrivals.get("tired", []).has(CampaignDoorMemory.identity(v)):
+					m.feelings.add(v.id, Feelings.F.EXHAUSTION, 0.3)
 		m.provision_legacy = Campaign.provision_before(String(chapter.id))
 		Campaign.apply_provision_legacy(m)
 		for v: Villager in m.villagers:
@@ -551,6 +557,7 @@ func resume_day_checkpoint() -> bool:
 	if not DayCheckpoint.apply(m, director, payload):
 		abandon(true)
 		return false
+	m.campaign_stock = CampaignSupplies.clean(m.campaign_stock)
 	_keep_screen(true)
 	_restoring_checkpoint = true
 	_on_phase(Match.Phase.DAY)
@@ -562,6 +569,11 @@ func resume_day_checkpoint() -> bool:
 
 func _checkpoint_path() -> String:
 	return Diag.test_path("day_checkpoint.json")
+
+
+func save_campaign_day() -> void:
+	if m != null and m.phase == Match.Phase.DAY and Campaign.story_preview():
+		_write_day_checkpoint()
 
 
 func _write_day_checkpoint() -> void:

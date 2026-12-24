@@ -110,6 +110,8 @@ var resource_day_sum := 0.0
 var resource_day_count := 0
 var resource_prepared_mask := 0       ## виды припасов, подготовленные хотя бы в один день главы
 var resource_day_active := false
+var campaign_stock: Dictionary = {}
+var act_one_choices: Dictionary = {}
 var resource_report_visible := false
 var resource_tips_seen: Dictionary = {}
 var provision_legacy := ""
@@ -375,6 +377,8 @@ func start(cfg: GameConfig, seed_value: int = 0) -> void:
 	resource_day_count = 0
 	resource_prepared_mask = 0
 	resource_day_active = false
+	campaign_stock.clear()
+	act_one_choices.clear()
 	resource_report_visible = false
 	resource_tips_seen.clear()
 	provision_legacy = ""
@@ -922,11 +926,22 @@ func resource_grade() -> String:
 func _record_resource_day() -> void:
 	if not resource_day_active:
 		return
+	if Campaign.story_preview() and not chapter_id.is_empty():
+		for kind: int in PROVISION_KINDS:
+			CampaignSupplies.add(campaign_stock, resource_kind_key(kind), resource_count(kind))
 	resource_prepared_mask |= _resource_day_readiness()
 	resource_day_sum += resource_ratio()
 	resource_day_count += 1
 	resource_day_active = false
 	resource_report_visible = true
+
+
+func campaign_stock_at_departure() -> Dictionary:
+	var stock := CampaignSupplies.clean(campaign_stock)
+	if resource_day_active:
+		for kind: int in PROVISION_KINDS:
+			CampaignSupplies.add(stock, resource_kind_key(kind), resource_count(kind))
+	return stock
 
 
 func _apply_morning_resources() -> void:

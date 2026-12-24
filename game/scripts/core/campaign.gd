@@ -74,6 +74,26 @@ static func first_lost() -> int:
 const FINAL_ENDINGS: PackedStringArray = ["final_shore", "final_upyr", "final_many", "final_few"]
 
 
+static func story_preview() -> bool:
+	return story_demo() or (OS.is_debug_build() and OS.get_cmdline_user_args().has("--story-v2-preview"))
+
+
+static func story_demo() -> bool:
+	return OS.has_feature("story_v2_demo")
+
+
+static func door_testimony(m: Match, passengers_only: bool) -> Dictionary:
+	var chapters := Save.campaign_door_memory.duplicate()
+	var witnesses: Array[Villager] = []
+	if m != null:
+		if not Save.campaign_stars.has(m.chapter_id):
+			chapters[m.chapter_id] = CampaignDoorMemory.capture(m)
+		for v: Villager in m.villagers:
+			if not v.is_player and (not passengers_only or m.on_train(v.id)):
+				witnesses.append(v)
+	return CampaignDoorMemory.testimony(chapters, witnesses)
+
+
 ## Концовка из четырёх актов: открыл дверь — ушёл на тот берег; сел в поезд — с упырём в вагоне,
 ## если тот остался в списке, иначе по тому, сколько людей дожило за всю кампанию.
 static func final_ending(choice: String, m: Match) -> String:
@@ -451,9 +471,12 @@ static func cast(id: String, extra: int = 0) -> Array[int]:
 	var order: Array[int] = []
 	for i in range(mini(3, names)):
 		order.append(i)
+	if story_preview() and id in ["a1c2", "a1c3"] and names > 3:
+		order.append(3)  # Костя участвует в истории о пропавшей сестре.
 	var rest: Array[int] = []
 	for i in range(3, names):
-		rest.append(i)
+		if not order.has(i):
+			rest.append(i)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = maxi(1, Save.campaign_seed)
 	for i in range(rest.size() - 1, 0, -1):
@@ -464,8 +487,13 @@ static func cast(id: String, extra: int = 0) -> Array[int]:
 	order.append_array(rest)
 	var out: Array[int] = []
 	var dead := lost_before(id).get("n", Save.campaign_dead) as Array
+	var ferry := ferry_arrivals(id)
+	if not ferry.is_empty():
+		var arrived: Array = ferry.boat + ferry.road
+		order.sort_custom(func(a: int, b: int) -> bool:
+			return arrived.has("resident:%d" % a) and not arrived.has("resident:%d" % b))
 	for idx: int in order:
-		if dead.has(idx) or _same_as_player(idx):
+		if dead.has(idx) or _same_as_player(idx) or ferry.get("delayed", []).has("resident:%d" % idx):
 			continue
 		out.append(idx)
 		if out.size() >= n:
@@ -482,10 +510,17 @@ static func _same_as_player(idx: int) -> bool:
 static func guests(id: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	var dead := lost_before(id).get("g", Save.campaign_dead_guests) as PackedStringArray
+	var delayed: Array = ferry_arrivals(id).get("delayed", [])
 	for g: String in chapter(id).get("guests", []):
-		if not dead.has(g):
+		if not dead.has(g) and not delayed.has("guest:" + g):
 			out.append(g)
 	return out
+
+
+static func ferry_arrivals(id: String) -> Dictionary:
+	if story_preview() and id == "a2c1":
+		return Save.campaign_cargo.get("a1c3", {}).get("ferry", {})
+	return {}
 
 
 ## Пройдена ли глава: её можно переиграть.
@@ -540,12 +575,16 @@ static func story_before(chapter_id: String, story_id: int) -> int:
 ## Открыта ли глава: первая — всегда, остальные — после прохождения предыдущей.
 static func unlocked(id: String) -> bool:
 	var i := ORDER.find(id)
+	if story_demo() and i >= 2:
+		return false
 	return i == 0 or (i > 0 and Save.campaign_stars.has(ORDER[i - 1]))
 
 
 ## Глава, с которой продолжать: первая непройденная, иначе последняя.
 static func current() -> String:
 	for id: String in ORDER:
+		if story_demo() and id == "a1c3":
+			return "a1c2"
 		if not Save.campaign_stars.has(id):
 			return id
 	return ORDER[ORDER.size() - 1]
@@ -578,6 +617,8 @@ static func act_state(act: int) -> Dictionary:
 
 static func next_of(id: String) -> String:
 	var i := ORDER.find(id)
+	if story_demo() and i >= 1:
+		return ""
 	return ORDER[i + 1] if i >= 0 and i + 1 < ORDER.size() else ""
 
 
@@ -588,7 +629,10 @@ static func is_new() -> bool:
 ## Цели главы: [основная, доп. 1, доп. 2] — ключ и выполнена ли.
 static func goals(m: Match, ch: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var keys: Array = [String(ch.get("goal", "people_win"))]
+	var main := String(ch.get("goal", "people_win"))
+	if story_preview() and String(ch.get("id", "")) == "a3c3" and court_exiled(m):
+		main = "leave_after_trial"
+	var keys: Array = [main]
 	keys.append_array(ch.get("extra", []))
 	for k: String in keys:
 		out.append({"key": k, "done": goal_done(m, k)})
@@ -597,6 +641,8 @@ static func goals(m: Match, ch: Dictionary) -> Array[Dictionary]:
 
 static func goal_done(m: Match, key: String) -> bool:
 	match key:
+		"leave_after_trial":
+			return court_exiled(m)
 		"people_win":
 			return m.winner == Match.Team.PEOPLE
 		"survive":
@@ -668,12 +714,24 @@ static func finish(m: Match, ch: Dictionary, d: Director = null) -> Dictionary:
 		var provision_average := m.resource_average()
 		mem.append({"kind": "provisions_" + m.resource_grade(), "who": -1,
 			"day": roundi(provision_average * 100.0), "knew": [], "ready": m.resource_readiness()})
-		Save.record_chapter(String(ch.id), stars, lost, lost_guests, mem, d.campaign_bonds() if d != null else {})
+		if story_preview():
+			Save.campaign_cargo[String(ch.id)] = ActOne.chapter_state(m)
+		Save.record_chapter(String(ch.id), stars, lost, lost_guests, mem,
+			d.campaign_bonds() if d != null else {}, CampaignDoorMemory.capture(m))
 	return {"passed": passed, "stars": stars, "goals": g, "lost": lost, "lost_guests": lost_guests, "id": String(ch.id),
 		"replay": replay, "best": int(Save.campaign_stars.get(String(ch.id), 0))}
 
 
 ## Проигран ли суд в крипте (акт III): у акта тогда своя концовка и свой комикс.
+static func court_exiled(m: Match) -> bool:
+	if not m.player().exiled:
+		return false
+	for event: WorldLog.Event in m.world.of(WorldLog.Kind.CHOICE):
+		if event.info.get("scene") == "a3c3_trial" and event.info.get("choice") == "lost":
+			return true
+	return false
+
+
 static func trial_lost() -> bool:
 	for rec: Dictionary in Save.campaign_memory:
 		if String(rec.kind) == "trial_lost":
@@ -689,7 +747,7 @@ static func act_ending(act: int) -> String:
 		# акт I помнит загадки (TASK-018, 019): разгадана ли лодка и что игрок ответил у доски
 		text += " " + L.t("camp.act1.boat" if boat_clues() >= BOAT_SOLVED else "camp.act1.boat_open")
 		var board := board_choice()
-		if not board.is_empty():
+		if board in ["confess", "deny", "silent"]:
 			text += " " + L.t("camp.act1.board_" + board)
 	if act == 2 and not text.is_empty():
 		# акт II считается по двум актам (TASK-025): тайна мельника и сколько людей потеряно за оба

@@ -163,6 +163,37 @@ static func river(m: Match) -> Dictionary:
 	}
 
 
+static func river_preview(m: Match) -> Dictionary:
+	var scene := river(m)
+	var frames: Array = scene.frames
+	frames.push_front({"art": art("door_inside_night"), "light": "night",
+		"lines": [{"text": L.t("sc.v2.river.memory")}],
+		"sound": [snd_silence(0.0, 0.4), snd_play("knock", 0.5, -4.0)]})
+	frames.insert(2, {"art": art("river"), "light": "dusk",
+		"lines": [{"text": L.t("sc.v2.river.letter")}]})
+	scene.choice.options.append({"id": "ask", "text": L.t("sc.v2.river.ask")})
+	return sealed(scene)
+
+
+static func ferry_story_preview(m: Match) -> Dictionary:
+	var ferry := _anchor(m, 0)
+	return sealed({"id": "a1c1_ferry_story", "frames": [
+		cast_shot(ferry, "river_dawn", art("river"), "dusk",
+			[{"who": ferry.name if ferry != null else L.t("sc.v2.river.ferry"), "text": L.t("sc.v2.river.empty_ferry")}]),
+	]})
+
+
+static func school_preview(m: Match) -> Dictionary:
+	var teacher := _anchor(m, 2)
+	if teacher == null or not teacher.alive:
+		return sealed({"id": "a1c1_school", "frames": [{"art": art("a1c1"), "light": "dusk",
+			"lines": [{"text": L.t("sc.v2.school.empty")}]}]})
+	return sealed({"id": "a1c1_school", "frames": [
+		cast_shot(teacher, "house_lamplight", "", "warm", [{"text": L.t("sc.v2.school.arrival")},
+			{"who": teacher.name, "text": L.t("sc.v2.school.lida")}]),
+	]})
+
+
 ## Сразу после выбора у реки: темнота и стук. Длинный звук тишины перед первым ударом.
 static func first_knock(answered: bool) -> Dictionary:
 	var frames: Array = [
@@ -231,6 +262,9 @@ static func first_morning(m: Match) -> Dictionary:
 			{"text": L.t("mo.street_return_clue")}])
 		return_shot["sound"] = [snd_start("amb", "amb_river", 0.0, 1.4)]
 		frames.append(return_shot)
+	if Campaign.story_preview():
+		frames.append({"art": art("door_inside_night"), "light": "dawn",
+			"lines": [{"text": L.t("sc.v2.morning.traces")}]})
 	var result := {"id": "a1c1_morning_" + String(kind.kind), "frames": frames,
 		"person_id": who.id if who != null else -1, "target": who.id if who != null else -1, "compact_subtitles": true}
 	if who != null and who.alive:
@@ -359,10 +393,16 @@ static func board(m: Match) -> Dictionary:
 		lines.append({"text": L.t("sc.board.alone")})
 		frames.append({"art": art("a1c3"), "light": "dawn", "lines": lines})
 		frames.append({"art": art("a1c3"), "light": "dawn", "lines": [{"text": carved}], "sound": [{"at": 0.4, "do": "play", "id": "creak", "vol": -6.0}]})
+	var options: Array = [{"id": "confess", "text": L.t("sc.board.c_confess")},
+		{"id": "deny", "text": L.t("sc.board.c_deny")}, {"id": "silent", "text": L.t("sc.board.c_silent")}]
+	if Campaign.story_preview():
+		frames.append({"art": art("a1c3"), "light": "dawn", "lines": [{"text": L.t("sc.v2.ferry.board_age")}]})
+		options = [ActOne.option("confess", "ferry.tell_all")]
+		if teller != null:
+			options.append(ActOne.option("private", "ferry.tell_one"))
+		options.append(ActOne.option("silent", "ferry.hide_name"))
 	return sealed({"id": "a1c3_board", "teller": teller.id if teller != null else -1, "frames": frames,
-		"choice": {"prompt": L.t("sc.board.ask"), "options": [
-			{"id": "confess", "text": L.t("sc.board.c_confess")}, {"id": "deny", "text": L.t("sc.board.c_deny")},
-			{"id": "silent", "text": L.t("sc.board.c_silent")}]}})
+		"choice": {"prompt": L.t("sc.board.ask"), "options": options}})
 
 
 ## Пролог акта II–IV (TASK-084–086): три кадра, когда деревня приходит на новое место. Погоду и сезон даёт глава.
@@ -615,11 +655,21 @@ static func crypt(m: Match) -> Dictionary:
 const TRIAL_SHOWN := 2
 
 
-static func trial(m: Match) -> Dictionary:
+static func trial(m: Match, preview: bool = false) -> Dictionary:
 	var t := Campaign.trial(m)
 	var open := npc_frame("ignat", L.t("sc.trial.open"), "warm")
 	open["sound"] = [snd_silence(0.0, 0.5), snd_play("bell", 0.4, -16.0)]
 	var frames: Array = [open]
+	if preview:
+		var vote := Campaign.door_testimony(m, false)
+		frames.append_array(_door_testimony_frames(vote, "hearing_room"))
+		if vote.defense.is_empty() and vote.accusation.is_empty():
+			frames.append(cast_shot(null, "hearing_room", "", "warm", [{"text": L.t("sc.trial.nobody")}]))
+		var decision := npc_frame("ignat", L.t("sc.trial.acquit" if bool(vote.opens) else "sc.trial.convict"), "warm")
+		decision["sound"] = [snd_play("door_open" if bool(vote.opens) else "latch", 0.8, -10.0)]
+		frames.append(decision)
+		return sealed({"id": "a3c3_trial", "acquit": bool(vote.opens), "defenders": vote.defense.size(),
+			"accusers": vote.accusation.size(), "frames": frames})
 	for side: String in ["def", "acc"]:
 		var shown := 0
 		for rec: Dictionary in t[side]:
@@ -855,6 +905,41 @@ static func final_door() -> Dictionary:
 
 
 ## Утро после утраты (TASK-014): кадры по предмету из истории того, кто остался, затем реплика реакции днём.
+static func train_door_preview() -> Dictionary:
+	return sealed({"id": "a4c3_wagon_knock", "frames": [
+		{"art": art("final_train"), "light": "dawn", "lines": [{"text": L.t("sc.v2.train.platform")}]},
+	], "choice": {"prompt": L.t("sc.v2.train.knock_question"), "options": [
+		{"id": "knock", "text": L.t("sc.v2.train.knock")},
+	]}})
+
+
+static func train_verdict_preview(vote: Dictionary) -> Dictionary:
+	var frames: Array = [{"art": art("final_train"), "light": "dawn",
+		"lines": [{"text": L.t("sc.v2.train.ask_name")},
+			{"who": Save.player_display_name(), "text": L.t("sc.v2.train.let_in", {"name": Save.player_display_name()})}],
+		"sound": [snd_play("knock", 0.2, -4.0)]}]
+	frames.append_array(_door_testimony_frames(vote, "train_arrival"))
+	var opens := bool(vote.opens)
+	frames.append({"art": art("final_train"), "light": "dawn",
+		"lines": [{"text": L.t("sc.v2.train.open" if opens else "sc.v2.train.closed")}],
+		"sound": [snd_play("door_open" if opens else "latch", 0.5, -9.0)]})
+	return sealed({"id": "a4c3_wagon_verdict", "frames": frames})
+
+
+static func _door_testimony_frames(vote: Dictionary, setting: String) -> Array:
+	var frames: Array = []
+	for side: String in ["defense", "accusation"]:
+		var reasons: Array = vote[side]
+		for reason: Dictionary in reasons.slice(0, TRIAL_SHOWN):
+			var witness: Villager = reason.who
+			var record: Dictionary = reason.record
+			var key := "sc.v2.witness." + String(record.outcome)
+			var source_key := "sc.v2.witness." + ("heard" if reason.source.how == WorldLog.TOLD else "saw")
+			frames.append(cast_shot(witness, setting, "", "warm", [{"who": witness.name,
+				"text": L.t(source_key) + " " + L.t(key)}]))
+	return frames
+
+
 static func grief(kin: Villager, lost: Villager) -> Dictionary:
 	var g := GriefReactions.scene_frames(kin, lost)
 	var fr: PackedStringArray = g.frames

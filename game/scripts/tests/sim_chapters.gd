@@ -43,11 +43,15 @@ const REFERENCE_DIFFICULTY := "normal"
 ## Файл сохранения не трогаем.
 static func fresh_campaign(diff: String = REFERENCE_DIFFICULTY) -> Dictionary:
 	var snap := {"config": Save.config, "difficulty": Save.difficulty, "stars": Save.campaign_stars.duplicate(), "dead": Save.campaign_dead.duplicate(), "seed": Save.campaign_seed,
-		"memory": Save.campaign_memory.duplicate(true), "bonds": Save.campaign_bonds.duplicate(true),
+		"memory": Save.campaign_memory.duplicate(true), "doors": Save.campaign_door_memory.duplicate(true),
+		"preview_final": Save.campaign_preview_final,
+		"bonds": Save.campaign_bonds.duplicate(true),
 		"dead_guests": Save.campaign_dead_guests.duplicate(), "name": Save.player_name}
 	Save.campaign_stars.clear()
 	Save.campaign_dead.clear()
 	Save.campaign_memory.clear()
+	Save.campaign_door_memory.clear()
+	Save.campaign_preview_final = ""
 	Save.campaign_bonds.clear()
 	Save.campaign_dead_guests.clear()
 	Save.campaign_seed = 1
@@ -64,6 +68,8 @@ static func restore_campaign(snap: Dictionary) -> void:
 	Save.campaign_dead = snap.dead
 	Save.campaign_seed = int(snap.seed)
 	Save.campaign_memory = snap.memory
+	Save.campaign_door_memory = snap.doors
+	Save.campaign_preview_final = snap.preview_final
 	Save.campaign_bonds = snap.bonds
 	Save.campaign_dead_guests = snap.dead_guests
 	Save.player_name = String(snap.name)

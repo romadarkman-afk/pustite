@@ -62,6 +62,10 @@ var campaign_lost_in: Dictionary = {}
 ## Жители — номерами имён (как campaign_dead), поэтому смена языка ничего не ломает.
 ## {"ch": id главы, "kind": WorldLog.RANK, "who": номер, "day": n, "knew": [номера]}
 var campaign_memory: Array[Dictionary] = []
+## Решения у дверей по главам. Полный источник свидетельства нужен суду и пассажирам.
+var campaign_door_memory: Dictionary = {}
+var campaign_preview_final: String = ""
+var campaign_cargo: Dictionary = {}
 ## Отношения жителей кампании (TASK-007): «a>b» -> −3..3, номера историй; «a>p» — к игроку. Пишется в конце главы.
 var campaign_bonds: Dictionary = {}
 var loaded_schema: int = 0                        ## версия формата прочитанного файла; 0 — файла не было
@@ -166,8 +170,26 @@ func load_all() -> void:
 				if Campaign.ORDER.has(String(k)):
 					campaign_lost_in[String(k)] = String(raw_lost[k])
 	campaign_memory.clear()
+	campaign_door_memory.clear()
+	campaign_preview_final = ""
+	campaign_cargo.clear()
 	campaign_bonds.clear()
 	if has:
+		var cargo: Variant = cf.get_value("campaign", "cargo", {})
+		if cargo is Dictionary:
+			for chapter: String in Campaign.ORDER:
+				var shipment: Variant = cargo.get(chapter, {})
+				if shipment is Dictionary and shipment.has("stock"):
+					campaign_cargo[chapter] = shipment
+		var saved_final: Variant = cf.get_value("campaign", "preview_final", "")
+		if saved_final is String and (saved_final in Campaign.FINAL_ENDINGS or saved_final == "final_v2_refused"):
+			campaign_preview_final = saved_final
+		var raw_doors: Variant = cf.get_value("campaign", "door_memory", {})
+		if raw_doors is Dictionary:
+			for chapter: String in Campaign.ORDER:
+				var records := CampaignDoorMemory.clean_chapter(raw_doors.get(chapter, []))
+				if not records.is_empty():
+					campaign_door_memory[chapter] = records
 		var raw_bonds: Variant = cf.get_value("campaign", "bonds", {})
 		if raw_bonds is Dictionary:
 			for k: Variant in raw_bonds:
@@ -518,6 +540,9 @@ func flush() -> void:
 	cf.set_value("campaign", "lost_in", campaign_lost_in)
 	cf.set_value("campaign", "dead_guests", ",".join(campaign_dead_guests))
 	cf.set_value("campaign", "memory", campaign_memory)
+	cf.set_value("campaign", "door_memory", campaign_door_memory)
+	cf.set_value("campaign", "preview_final", campaign_preview_final)
+	cf.set_value("campaign", "cargo", campaign_cargo)
 	cf.set_value("campaign", "bonds", campaign_bonds)
 	cf.set_value("progress", "xp", xp)
 	cf.set_value("progress", "diary_seen", diary_seen_signature)
@@ -537,7 +562,7 @@ func flush() -> void:
 
 ## Глава пройдена: звёзды — лучший результат, погибшие больше не придут.
 func record_chapter(id: String, stars: int, lost: Array[int], lost_guests: PackedStringArray = PackedStringArray(),
-		memory: Array[Dictionary] = [], bonds: Dictionary = {}) -> void:
+		memory: Array[Dictionary] = [], bonds: Dictionary = {}, doors: Array[Dictionary] = []) -> void:
 	if not bonds.is_empty():
 		campaign_bonds = bonds.duplicate()
 	campaign_stars[id] = maxi(int(campaign_stars.get(id, 0)), clampi(stars, 1, 3))
@@ -558,6 +583,10 @@ func record_chapter(id: String, stars: int, lost: Array[int], lost_guests: Packe
 		if not campaign_dead_guests.has(g):
 			campaign_dead_guests.append(g)
 	campaign_lost_in[id] = ",".join(PackedStringArray(lost.map(func(x: int) -> String: return str(x)))) + "|" + ",".join(lost_guests)
+	if doors.is_empty():
+		campaign_door_memory.erase(id)
+	else:
+		campaign_door_memory[id] = doors
 	flush()
 
 
@@ -616,6 +645,9 @@ func campaign_reset() -> void:
 	campaign_dead_guests.clear()
 	campaign_lost_in.clear()
 	campaign_memory.clear()
+	campaign_door_memory.clear()
+	campaign_preview_final = ""
+	campaign_cargo.clear()
 	campaign_bonds.clear()
 	campaign_seed = 0
 	flush()
